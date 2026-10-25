@@ -1,0 +1,412 @@
+using UnityEngine;
+
+namespace Worlzz.Car
+{
+    /// <summary>
+    /// Module điều khiển xe 2D Top-Down vật lý chuẩn xác dựa trên Rigidbody2D.
+    /// Thiết kế độc lập để dễ dàng tích hợp Netcode for GameObjects (NGO) hoặc Client Prediction sau này.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody2D))]
+    public class TopDownCarController : MonoBehaviour
+    {
+        [Header("Engine & Speed")]
+        [Tooltip("Lực tăng tốc khi tiến.")]
+        [SerializeField] private float accelerationFactor = 38f;
+
+        [Tooltip("Tốc độ tối đa khi tiến (đơn vị unit/giây).")]
+        [SerializeField] private float maxSpeed = 22f;
+
+        [Tooltip("Lực gia tốc khi lùi.")]
+        [SerializeField] private float reverseFactor = 18f;
+
+        [Tooltip("Tốc độ lùi tối đa.")]
+        [SerializeField] private float maxReverseSpeed = 8f;
+
+        [Tooltip("Lực phanh khi xe đang tiến mà người chơi nhấn lùi (hoặc ngược lại).")]
+        [SerializeField] private float brakeFactor = 50f;
+
+        [Header("Drift & Friction")]
+        [Tooltip("Hệ số khử trượt ngang khi lái bình thường (0 = bám đường 100%, 1 = trượt như băng).")]
+        [Range(0f, 1f)]
+        [SerializeField] private float normalDriftFactor = 0.90f;
+
+        [Tooltip("Hệ số trượt ngang khi kích hoạt phanh tay/drift.")]
+        [Range(0f, 1f)]
+        [SerializeField] private float handbrakeDriftFactor = 0.97f;
+
+        [Tooltip("Hệ số cản tự nhiên (linear drag) khi không nhấn ga để xe từ từ dừng lại.")]
+        [SerializeField] private float idleDrag = 2.0f;
+
+        [Header("Steering")]
+        [Tooltip("Tốc độ bẻ lái (độ xoay góc tối đa mỗi giây).")]
+        [SerializeField] private float turnFactor = 190f;
+
+        [Tooltip("Tốc độ tối thiểu để bắt đầu cho phép xe chuyển hướng.")]
+        [SerializeField] private float minSpeedToTurn = 0.2f;
+
+        [Tooltip("Độ nhạy đáp ứng góc lái (Lerp rate).")]
+        [SerializeField] private float steeringResponsiveness = 15f;
+
+        [Tooltip("Đảo chiều đánh lái khi lùi giống xe thật.")]
+        [SerializeField] private bool invertSteeringOnReverse = true;
+
+        [Header("Wheel Visuals (Optional)")]
+        [Tooltip("Transform các bánh trước để xoay góc theo vô lăng (nếu xe tách sprite bánh xe).")]
+        [SerializeField] private Transform[] frontWheels;
+
+        [Tooltip("Góc bẻ lái tối đa của bánh xe trước (độ).")]
+        [SerializeField] private float maxWheelSteerAngle = 30f;
+
+        [Tooltip("Tốc độ bẻ lái trực quan của bánh xe.")]
+        [SerializeField] private float wheelTurnLerpSpeed = 15f;
+
+        // References & State
+        private Rigidbody2D rb;
+        private Vector2 currentInput;
+        private bool isHandbrake;
+        private float defaultLinearDrag;
+        private float currentWheelAngle;
+        private float baseMaxSpeed;
+        private bool isSpinningOut;
+        private Coroutine nitroCoroutine;
+        private Coroutine spinOutCoroutine;
+        private float surfaceSpeedMultiplier = 1.0f;
+        private float surfaceDriftMultiplier = 1.0f;
+
+        #region Public Properties / Telemetry
+        /// <summary>
+        /// Wrapper tương thích cả Unity 2022 LTS (rb.velocity) và Unity 6 (rb.linearVelocity).
+        /// </summary>
+        public Vector2 Velocity
+        {
+            get
+            {
+                if (rb == null) EnsureComponents();
+                if (rb == null) return Vector2.zero;
+#if UNITY_6000_0_OR_NEWER
+                return rb.linearVelocity;
+#else
+                return rb.velocity;
+#endif
+            }
+            set
+            {
+                if (rb == null) EnsureComponents();
+                if (rb == null) return;
+#if UNITY_6000_0_OR_NEWER
+                rb.linearVelocity = value;
+#else
+                rb.velocity = value;
+#endif
+            }
+        }
+
+        /// <summary>
+        /// Vận tốc tiến/lùi dọc theo hướng mũi xe (transform.up).
+        /// Dương = đang tiến, Âm = đang lùi.
+        /// </summary>
+        public float ForwardVelocity => Vector2.Dot(transform.up, Velocity);
+
+        /// <summary>
+        /// Vận tốc trượt ngang của xe (transform.right).
+        /// </summary>
+        public float LateralVelocity => Vector2.Dot(transform.right, Velocity);
+
+        /// <summary>
+        /// Tốc độ hiện tại của xe (|Velocity|).
+        /// </summary>
+        public float CurrentSpeed => Velocity.magnitude;
+
+        /// <summary>
+        /// Tốc độ tối đa khi tiến của xe.
+        /// </summary>
+        public float MaxSpeed => maxSpeed;
+
+        /// <summary>
+        /// Góc quay hiển thị trực quan hiện tại của bánh trước (tính theo độ).
+        /// </summary>
+        public float CurrentWheelAngle => currentWheelAngle;
+
+        /// <summary>
+        /// Đang xảy ra trượt bánh ngang ở mức độ đáng kể (phục vụ sinh khói/vết bánh xe).
+        /// </summary>
+        public bool IsSkidding => Mathf.Abs(LateralVelocity) > 2.5f || (isHandbrake && CurrentSpeed > 1f);
+
+        public bool IsHandbrakeActive => isHandbrake;
+
+        /// <summary>
+        /// Input chân ga/lùi hiện tại (-1 lùi, 0 thả ga, 1 đạp ga tiến).
+        /// </summary>
+        public float ThrottleInput => currentInput.y;
+
+        /// <summary>
+        /// Input bẻ lái hiện tại (-1 trái, 1 phải).
+        /// </summary>
+        public float SteerInput => currentInput.x;
+
+        /// <summary>
+        /// Đang trong trạng thái kích hoạt tăng tốc Nitro.
+        /// </summary>
+        public bool IsNitroActive => nitroCoroutine != null;
+        #endregion
+
+        public void EnsureComponents()
+        {
+            if (rb == null)
+            {
+                rb = GetComponent<Rigidbody2D>();
+            }
+            if (rb != null)
+            {
+                // Chuẩn hóa trọng lượng xe trong 2D physics: nếu mass bị set 1000f hay > 5f, hạ về 1.0f
+                if (rb.mass > 5f)
+                {
+                    rb.mass = 1f;
+                }
+                defaultLinearDrag = rb.linearDamping;
+            }
+            if (baseMaxSpeed <= 0f) baseMaxSpeed = maxSpeed;
+        }
+
+        private void Awake()
+        {
+            EnsureComponents();
+            if (rb != null && rb.mass > 5f)
+            {
+                rb.mass = 1f;
+            }
+        }
+
+        private void Update()
+        {
+            UpdateWheelVisuals();
+        }
+
+        /// <summary>
+        /// Cập nhật góc quay trực quan của các bánh trước dựa theo input bẻ lái và tốc độ di chuyển.
+        /// </summary>
+        private void UpdateWheelVisuals()
+        {
+            // Tốc độ càng cao thì góc ngoặt bánh xe trực quan đầm lại một chút
+            float speedRatio = Mathf.Clamp01(CurrentSpeed / (maxSpeed * 0.7f));
+            float dynamicMaxAngle = Mathf.Lerp(maxWheelSteerAngle, maxWheelSteerAngle * 0.65f, speedRatio);
+
+            float targetAngle = -currentInput.x * dynamicMaxAngle;
+            currentWheelAngle = Mathf.Lerp(currentWheelAngle, targetAngle, Time.deltaTime * wheelTurnLerpSpeed);
+
+            if (frontWheels != null && frontWheels.Length > 0)
+            {
+                for (int i = 0; i < frontWheels.Length; i++)
+                {
+                    if (frontWheels[i] != null)
+                    {
+                        frontWheels[i].localRotation = Quaternion.Euler(0f, 0f, currentWheelAngle);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cung cấp dữ liệu điều khiển từ Input Handler hoặc từ Netcode RPC/NetworkVariable.
+        /// </summary>
+        /// <param name="input">input.x: bẻ lái (-1 trái, 1 phải); input.y: ga/lùi (-1 lùi, 1 tiến)</param>
+        /// <param name="handbrake">Trạng thái giữ phanh tay / nút drift</param>
+        public void SetInput(Vector2 input, bool handbrake = false)
+        {
+            currentInput = new Vector2(
+                Mathf.Clamp(input.x, -1f, 1f),
+                Mathf.Clamp(input.y, -1f, 1f)
+            );
+            isHandbrake = handbrake;
+        }
+
+        /// <summary>
+        /// Đặt lại vận tốc và quán tính về 0 (dùng khi hồi sinh hoặc dừng khẩn cấp).
+        /// </summary>
+        public void ResetPhysics()
+        {
+            EnsureComponents();
+            Velocity = Vector2.zero;
+            if (rb != null)
+            {
+                rb.angularVelocity = 0f;
+            }
+            currentInput = Vector2.zero;
+            isHandbrake = false;
+            isSpinningOut = false;
+            maxSpeed = baseMaxSpeed;
+            surfaceSpeedMultiplier = 1.0f;
+            surfaceDriftMultiplier = 1.0f;
+            if (nitroCoroutine != null) StopCoroutine(nitroCoroutine);
+            if (spinOutCoroutine != null) StopCoroutine(spinOutCoroutine);
+        }
+
+        /// <summary>
+        /// Thay đổi thông số mặt đường (dùng cho bãi cỏ, cát lún, đường nhựa).
+        /// </summary>
+        public void SetSurfaceModifier(float speedMultiplier, float driftMultiplier)
+        {
+            surfaceSpeedMultiplier = Mathf.Clamp(speedMultiplier, 0.1f, 1.5f);
+            surfaceDriftMultiplier = Mathf.Clamp(driftMultiplier, 0.5f, 1.5f);
+        }
+
+        private void FixedUpdate()
+        {
+            if (isSpinningOut) return;
+
+            ApplyEngineForce();
+            KillOrthogonalVelocity();
+            ApplySteering();
+        }
+
+        /// <summary>
+        /// Tính toán lực gia tốc tiến, lùi và phanh chống trôi.
+        /// </summary>
+        private void ApplyEngineForce()
+        {
+            float forwardSpeed = ForwardVelocity;
+            float throttle = currentInput.y;
+            float effectiveMaxSpeed = maxSpeed * surfaceSpeedMultiplier;
+
+            // Xử lý cản tự nhiên khi thả chân ga
+            if (Mathf.Approximately(throttle, 0f))
+            {
+                rb.linearDamping = Mathf.Lerp(rb.linearDamping, idleDrag, Time.fixedDeltaTime * 3f);
+            }
+            else
+            {
+                rb.linearDamping = defaultLinearDrag;
+            }
+
+            // Trường hợp 1: Nhấn ga tiến (throttle > 0)
+            if (throttle > 0f)
+            {
+                // Nếu đang trôi lùi mà nhấn tiến -> Áp dụng lực phanh hãm lại trước
+                if (forwardSpeed < -0.1f)
+                {
+                    rb.AddForce(transform.up * (throttle * brakeFactor), ForceMode2D.Force);
+                }
+                // Nếu tốc độ chưa chạm ngưỡng maxSpeed thì tăng tốc dứt khoát
+                else if (forwardSpeed < effectiveMaxSpeed)
+                {
+                    rb.AddForce(transform.up * (throttle * accelerationFactor), ForceMode2D.Force);
+                }
+            }
+            // Trường hợp 2: Nhấn lùi/phanh (throttle < 0)
+            else if (throttle < 0f)
+            {
+                // Nếu đang tiến mà nhấn lùi -> Đóng vai trò là PHANH chân dứt khoát
+                if (forwardSpeed > 0.1f)
+                {
+                    rb.AddForce(transform.up * (throttle * brakeFactor), ForceMode2D.Force);
+                }
+                // Nếu xe đã dừng hoặc đang lùi -> Vào số lùi
+                else if (forwardSpeed > -maxReverseSpeed * surfaceSpeedMultiplier)
+                {
+                    rb.AddForce(transform.up * (throttle * reverseFactor), ForceMode2D.Force);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cơ chế KHỬ TRƯỢT NGANG (Lateral Friction Cancellation).
+        /// Giữ lại toàn bộ vận tốc hướng tiến/lùi (Forward Velocity) và triệt tiêu vận tốc vuông góc (Lateral Velocity)
+        /// theo hệ số driftFactor để tạo độ bám đường như lốp xe cao su.
+        /// </summary>
+        private void KillOrthogonalVelocity()
+        {
+            // Chiếu vận tốc lên 2 trục của xe
+            Vector2 forwardVelocity = transform.up * Vector2.Dot(Velocity, transform.up);
+            Vector2 rightVelocity = transform.right * Vector2.Dot(Velocity, transform.right);
+
+            // Xác định hệ số drift hiện tại (kéo phanh tay thì trượt nhiều hơn, cát lún/cỏ cũng trượt hơn)
+            float baseDrift = isHandbrake ? handbrakeDriftFactor : normalDriftFactor;
+            float activeDriftFactor = Mathf.Clamp01(baseDrift * surfaceDriftMultiplier);
+
+            // Vận tốc mới = hướng tiến + (hướng ngang * driftFactor)
+            Velocity = forwardVelocity + (rightVelocity * activeDriftFactor);
+        }
+
+        /// <summary>
+        /// Tính toán góc xoay xe theo tốc độ thực tế.
+        /// Xe đứng yên không thể quay vô-lăng làm xe tự xoay tại chỗ.
+        /// </summary>
+        private void ApplySteering()
+        {
+            float speed = Velocity.magnitude;
+
+            // Nếu xe di chuyển quá chậm thì không thể đánh lái xoay thân xe
+            if (speed < minSpeedToTurn)
+            {
+                rb.angularVelocity = Mathf.Lerp(rb.angularVelocity, 0f, Time.fixedDeltaTime * steeringResponsiveness);
+                return;
+            }
+
+            // Tỉ lệ tốc độ ảnh hưởng độ nhạy bẻ lái (ở tốc độ vừa phải xe cua mượt nhất)
+            float speedFactor = Mathf.Clamp01(speed / (maxSpeed * 0.4f));
+
+            // Xác định hướng tiến hay lùi để đảo lái khi lùi nếu bật invertSteeringOnReverse
+            float directionSign = 1f;
+            if (invertSteeringOnReverse && ForwardVelocity < -0.1f)
+            {
+                directionSign = -1f;
+            }
+
+            // Tính toán Angular Velocity mục tiêu
+            // input.x: -1 (trái) -> góc quay Z dương; 1 (phải) -> góc quay Z âm
+            float targetAngularVelocity = -currentInput.x * turnFactor * speedFactor * directionSign;
+
+            // Áp dụng độ trễ điều khiển mượt mà (chống giật góc)
+            rb.angularVelocity = Mathf.Lerp(
+                rb.angularVelocity,
+                targetAngularVelocity,
+                Time.fixedDeltaTime * steeringResponsiveness
+            );
+        }
+
+        #region Combat Effects (Nitro & Spin Out)
+        /// <summary>
+        /// Kích hoạt tăng tốc tức thì (Nitro Impulse & tạm tăng tốc độ tối đa).
+        /// </summary>
+        public void ApplyNitro(float impulse = 18f, float speedMultiplier = 1.35f, float duration = 2.5f)
+        {
+            if (nitroCoroutine != null) StopCoroutine(nitroCoroutine);
+            nitroCoroutine = StartCoroutine(NitroRoutine(impulse, speedMultiplier, duration));
+        }
+
+        private System.Collections.IEnumerator NitroRoutine(float impulse, float speedMultiplier, float duration)
+        {
+            EnsureComponents();
+            maxSpeed = baseMaxSpeed * speedMultiplier;
+            if (rb != null)
+            {
+                rb.AddForce(transform.up * impulse, ForceMode2D.Impulse);
+            }
+            yield return new WaitForSeconds(duration);
+            maxSpeed = baseMaxSpeed;
+            nitroCoroutine = null;
+        }
+
+        /// <summary>
+        /// Kích hoạt hiệu ứng trượt xoay tròn mất lái khi dẫm phải vũng dầu (Oil Slick).
+        /// </summary>
+        public void ApplySpinOut(float duration = 1.5f)
+        {
+            if (spinOutCoroutine != null) StopCoroutine(spinOutCoroutine);
+            spinOutCoroutine = StartCoroutine(SpinOutRoutine(duration));
+        }
+
+        private System.Collections.IEnumerator SpinOutRoutine(float duration)
+        {
+            isSpinningOut = true;
+            float spinDir = (UnityEngine.Random.value > 0.5f) ? 1f : -1f;
+            rb.angularVelocity = spinDir * 650f;
+            Velocity *= 0.7f; // Giảm tốc độ do trượt xoay
+            yield return new WaitForSeconds(duration);
+            rb.angularVelocity = 0f;
+            isSpinningOut = false;
+            spinOutCoroutine = null;
+        }
+        #endregion
+    }
+}

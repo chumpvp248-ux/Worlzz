@@ -1,0 +1,288 @@
+using System.Collections.Generic;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+
+namespace Worlzz.Network
+{
+    /// <summary>
+    /// Quản lý vòng đời mạng (Host, Client, Server), giới hạn phòng 8 người chơi
+    /// và spawn xe tại các ô xuất phát (Starting Grid) tương ứng.
+    /// </summary>
+    public class GameNetworkManager : MonoBehaviour
+    {
+        [Header("Car Prefab & Spawning")]
+        [Tooltip("Prefab của xe đua (phải có NetworkObject, NetworkTransform, TopDownCarController, NetworkCarController).")]
+        [SerializeField] private GameObject carPrefab;
+
+        [Tooltip("Danh sách tối đa 8 vị trí xuất phát trên vạch xuất phát.")]
+        [SerializeField] private Transform[] spawnPoints;
+
+        [Tooltip("Số người chơi tối đa được phép vào phòng.")]
+        [SerializeField] private int maxPlayers = 8;
+
+        [Header("Connection Defaults")]
+        [SerializeField] private string ipAddress = "127.0.0.1";
+        [SerializeField] private ushort port = 7777;
+
+        [Header("Netcode Performance")]
+        [Tooltip("Tần số cập nhật đồng bộ mạng (Tick Rate). Đề xuất 50 hoặc 60 ticks/giây cho game đua xe vật lý mượt mà.")]
+        [SerializeField] private uint networkTickRate = 60;
+
+        public static GameNetworkManager Instance { get; private set; }
+        public GameObject CarPrefab { get => carPrefab; set => carPrefab = value; }
+
+        // Lưu danh sách xe đã spawn tương ứng với từng ClientId
+        private readonly Dictionary<ulong, GameObject> spawnedCars = new Dictionary<ulong, GameObject>();
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+        }
+
+        private void Start()
+        {
+            if (NetworkManager.Singleton == null)
+            {
+                Debug.LogError("[GameNetworkManager] Không tìm thấy NetworkManager trong Scene! Hãy thêm component NetworkManager.");
+                return;
+            }
+
+            // Thiết lập Network Tick Rate tối ưu
+            if (networkTickRate > 0 && NetworkManager.Singleton.NetworkConfig != null)
+            {
+                NetworkManager.Singleton.NetworkConfig.TickRate = networkTickRate;
+            }
+
+            if (NetworkManager.Singleton.NetworkConfig != null)
+            {
+                NetworkManager.Singleton.NetworkConfig.ConnectionApproval = true;
+            }
+
+            // Đăng ký các sự kiện kết nối
+            NetworkManager.Singleton.ConnectionApprovalCallback += ApprovalCheck;
+            NetworkManager.Singleton.OnClientConnectedCallback += OnClientConnected;
+            NetworkManager.Singleton.OnClientDisconnectCallback += OnClientDisconnected;
+        }
+
+        private void OnDestroy()
+        {
+            if (NetworkManager.Singleton != null)
+            {
+                NetworkManager.Singleton.ConnectionApprovalCallback -= ApprovalCheck;
+                NetworkManager.Singleton.OnClientConnectedCallback -= OnClientConnected;
+                NetworkManager.Singleton.OnClientDisconnectCallback -= OnClientDisconnected;
+            }
+        }
+
+        /// <summary>
+        /// Duyệt quyền kết nối: Từ chối nếu phòng đã đủ 8 người và tắt cơ chế tự sinh Player mặc định của NGO
+        /// để chúng ta chủ động sinh xe tại đúng ô xuất phát.
+        /// </summary>
+        private void ApprovalCheck(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
+        {
+            // Kiểm tra sĩ số phòng
+            if (NetworkManager.Singleton.ConnectedClientsIds.Count >= maxPlayers)
+            {
+                response.Approved = false;
+                response.Reason = $"Phòng thi đấu đã đầy ({maxPlayers}/{maxPlayers} người chơi)!";
+                response.Pending = false;
+                return;
+            }
+
+            response.Approved = true;
+            response.CreatePlayerObject = false; // Tắt auto-spawn mặc định để tự quản lý
+            response.Pending = false;
+        }
+
+        /// <summary>
+        /// Chạy trên Server/Host khi một Client kết nối thành công vào phòng.
+        /// </summary>
+        private void OnClientConnected(ulong clientId)
+        {
+            // Chỉ Server mới có quyền Instantiate và Spawn NetworkObject
+            if (!NetworkManager.Singleton.IsServer) return;
+
+            // Nếu có LobbyManager hoặc GameSceneLoader quản lý vòng đời chuyển cảnh, xe sẽ được spawn khi vào đường đua
+            if (LobbyManager.Instance != null || Worlzz.SceneManagement.GameSceneLoader.Instance != null)
+            {
+                return;
+            }
+
+            if (carPrefab == null)
+            {
+                Debug.LogError("[GameNetworkManager] Chưa gán Car Prefab trong Inspector!");
+                return;
+            }
+
+            int slotIndex = spawnedCars.Count;
+            GetSpawnPose(slotIndex, out Vector3 spawnPos, out Quaternion spawnRot);
+
+            // Sinh xe tại vị trí xuất phát
+            GameObject carInstance = Instantiate(carPrefab, spawnPos, spawnRot);
+            NetworkObject netObj = carInstance.GetComponent<NetworkObject>();
+
+            if (netObj != null)
+            {
+                // Cấp quyền sở hữu xe cho clientId này
+                netObj.SpawnAsPlayerObject(clientId, true);
+                spawnedCars[clientId] = carInstance;
+                Debug.Log($"[GameNetworkManager] Đã spawn xe cho Client [{clientId}] tại ô {slotIndex + 1} ({spawnPos}).");
+            }
+            else
+            {
+                Debug.LogError("[GameNetworkManager] Car Prefab thiếu component NetworkObject!");
+            }
+        }
+
+        /// <summary>
+        /// Thu dọn xe khi người chơi rời khỏi phòng.
+        /// </summary>
+        private void OnClientDisconnected(ulong clientId)
+        {
+            if (!NetworkManager.Singleton.IsServer) return;
+
+            if (spawnedCars.TryGetValue(clientId, out GameObject car))
+            {
+                if (car != null && car.TryGetComponent<NetworkObject>(out var netObj))
+                {
+                    netObj.Despawn(true);
+                }
+                spawnedCars.Remove(clientId);
+                Debug.Log($"[GameNetworkManager] Đã thu hồi xe của Client [{clientId}].");
+            }
+        }
+
+        /// <summary>
+        /// Tính toán vị trí và góc quay xuất phát theo thứ tự vào phòng hoặc hồi sinh.
+        /// Ưu tiên lấy từ mảng spawnPoints; nếu chưa gán thì tự tính toán lưới xuất phát 2 hàng sole (F1 grid).
+        /// </summary>
+        public void GetSpawnPose(int slotIndex, out Vector3 position, out Quaternion rotation)
+        {
+            if (spawnPoints != null && spawnPoints.Length > 0 && slotIndex < spawnPoints.Length)
+            {
+                Transform point = spawnPoints[slotIndex];
+                if (point != null)
+                {
+                    position = point.position;
+                    rotation = point.rotation;
+                    return;
+                }
+            }
+
+            // Lưới xuất phát sole tự động (2 cột: Trái x=-2, Phải x=2; khoảng cách hàng y=-3.5)
+            int col = slotIndex % 2;
+            int row = slotIndex / 2;
+            float xOffset = (col == 0) ? -2f : 2f;
+            float yOffset = -(row * 3.5f) - (col * 1.5f); // Sole so le giữa 2 cột
+
+            position = new Vector3(xOffset, yOffset, 0f);
+            rotation = Quaternion.identity; // Hướng lên trên (Vector3.up)
+        }
+
+        private void SetTransportConnectionData()
+        {
+            if (NetworkManager.Singleton.NetworkConfig.NetworkTransport is UnityTransport utp)
+            {
+                utp.SetConnectionData(ipAddress, port);
+            }
+        }
+
+        #region GUI Menu Điều khiển
+        [Header("Debug IMGUI Overlay")]
+        [SerializeField] private bool showDebugGUI = false;
+
+        private void OnGUI()
+        {
+            if (!showDebugGUI) return;
+            if (NetworkManager.Singleton == null) return;
+
+            GUILayout.BeginArea(new Rect(15, 15, 320, 360));
+            GUI.Box(new Rect(0, 0, 320, 360), string.Empty);
+
+            GUILayout.BeginVertical("box");
+            GUILayout.Label("<size=16><b>🏎️ WORLZZ CAR COMBAT (NGO)</b></size>");
+            GUILayout.Label($"Hỗ trợ tối đa: {maxPlayers} người chơi (2D Top-Down)");
+            GUILayout.Space(6);
+
+            // Khi chưa kết nối vào phòng nào
+            if (!NetworkManager.Singleton.IsClient && !NetworkManager.Singleton.IsServer)
+            {
+                GUILayout.Label("<b>Cấu hình mạng:</b>");
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("IP:", GUILayout.Width(35));
+                ipAddress = GUILayout.TextField(ipAddress);
+                GUILayout.EndHorizontal();
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("Port:", GUILayout.Width(35));
+                string portStr = GUILayout.TextField(port.ToString());
+                if (ushort.TryParse(portStr, out ushort parsedPort)) port = parsedPort;
+                GUILayout.EndHorizontal();
+
+                GUILayout.Space(8);
+
+                // Nút CHƠI ĐƠN VỚI BOT
+                GUI.backgroundColor = new Color(1f, 0.85f, 0.2f);
+                if (GUILayout.Button("<b>🏎️ CHƠI ĐƠN VỚI BOT (QUICK RACE)</b>", GUILayout.Height(38)))
+                {
+                    SetTransportConnectionData();
+                    NetworkManager.Singleton.StartHost();
+                }
+
+                // Nút START HOST
+                GUI.backgroundColor = new Color(0.3f, 0.9f, 0.4f);
+                if (GUILayout.Button("<b>1. START HOST (Tạo phòng Multiplayer)</b>", GUILayout.Height(32)))
+                {
+                    SetTransportConnectionData();
+                    NetworkManager.Singleton.StartHost();
+                }
+
+                // Nút START CLIENT
+                GUI.backgroundColor = new Color(0.3f, 0.7f, 1f);
+                if (GUILayout.Button("<b>2. START CLIENT (Tham gia phòng)</b>", GUILayout.Height(32)))
+                {
+                    SetTransportConnectionData();
+                    NetworkManager.Singleton.StartClient();
+                }
+
+                // Nút CÀI ĐẶT
+                GUI.backgroundColor = Color.white;
+                if (GUILayout.Button("⚙️ Cài đặt (Settings)", GUILayout.Height(26)))
+                {
+                    Worlzz.UI.SettingsMenuUI.Instance?.Toggle();
+                }
+            }
+            // Khi đã kết nối (Đang là Host hoặc Client)
+            else
+            {
+                string role = NetworkManager.Singleton.IsHost ? "HOST (Máy chủ)" :
+                              NetworkManager.Singleton.IsServer ? "DEDICATED SERVER" : "CLIENT (Khách)";
+
+                int currentCount = NetworkManager.Singleton.ConnectedClientsIds.Count;
+                ulong myId = NetworkManager.Singleton.LocalClientId;
+
+                GUILayout.Label($"<b>Trạng thái:</b> <color=yellow>{role}</color>");
+                GUILayout.Label($"<b>ID Cục bộ:</b> Client [{myId}]");
+                GUILayout.Label($"<b>Số người trong phòng:</b> <color=cyan>{currentCount}/{maxPlayers}</color>");
+
+                GUILayout.Space(12);
+
+                GUI.backgroundColor = new Color(1f, 0.4f, 0.4f);
+                if (GUILayout.Button("<b>RỜI PHÒNG (DISCONNECT)</b>", GUILayout.Height(36)))
+                {
+                    NetworkManager.Singleton.Shutdown();
+                }
+            }
+
+            GUILayout.EndVertical();
+            GUILayout.EndArea();
+        }
+        #endregion
+    }
+}

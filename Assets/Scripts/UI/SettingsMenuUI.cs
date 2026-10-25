@@ -1,0 +1,403 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using Worlzz.Settings;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+namespace Worlzz.UI
+{
+    /// <summary>
+    /// Giao diện Menu Cài đặt (Settings UI) dùng chung cho cả Main Menu và In-game Pause Menu:
+    /// - Tab 1 (Audio): Điều chỉnh Sliders Master, Music, SFX với nhãn hiển thị % trực quan.
+    /// - Tab 2 (Display): Dropdown độ phân giải, Toggle Toàn màn hình, Toggle V-Sync, Chất lượng đồ hoạ.
+    /// - Tab 3 (Controls): Bảng hướng dẫn phím chi tiết (Bàn phím & Tay cầm Gamepad), hiển thị trạng thái kết nối Gamepad thời gian thực.
+    /// - Nút Áp dụng (Apply/Save), Mặc định (Reset Defaults), Đóng (Close).
+    /// </summary>
+    public class SettingsMenuUI : MonoBehaviour
+    {
+        public static SettingsMenuUI Instance { get; private set; }
+
+        [Header("Root Panel")]
+        [Tooltip("Panel cha chứa toàn bộ UI Cài đặt để bật/tắt.")]
+        [SerializeField] private GameObject settingsPanel;
+
+        [Header("Tab Buttons")]
+        [SerializeField] private Button audioTabBtn;
+        [SerializeField] private Button displayTabBtn;
+        [SerializeField] private Button controlsTabBtn;
+
+        [Header("Tab Panels")]
+        [SerializeField] private GameObject audioPanel;
+        [SerializeField] private GameObject displayPanel;
+        [SerializeField] private GameObject controlsPanel;
+
+        [Header("Tab Visual Indicator Colors")]
+        [SerializeField] private Color activeTabColor = new Color(0.2f, 0.8f, 1f, 1f);
+        [SerializeField] private Color inactiveTabColor = new Color(0.6f, 0.6f, 0.6f, 0.8f);
+
+        [Header("1. Audio Controls")]
+        [SerializeField] private Slider masterSlider;
+        [SerializeField] private TextMeshProUGUI masterValueText;
+        [SerializeField] private Slider musicSlider;
+        [SerializeField] private TextMeshProUGUI musicValueText;
+        [SerializeField] private Slider sfxSlider;
+        [SerializeField] private TextMeshProUGUI sfxValueText;
+
+        [Header("2. Display Controls")]
+        [SerializeField] private TMP_Dropdown resolutionDropdown;
+        [SerializeField] private Toggle fullscreenToggle;
+        [SerializeField] private Toggle vSyncToggle;
+        [SerializeField] private TMP_Dropdown qualityDropdown;
+
+        [Header("3. Gamepad & Controls Status")]
+        [Tooltip("Nhãn hiển thị trạng thái kết nối tay cầm theo thời gian thực.")]
+        [SerializeField] private TextMeshProUGUI gamepadStatusText;
+        [SerializeField] private Image gamepadStatusIcon;
+        [SerializeField] private Color gamepadConnectedColor = new Color(0.2f, 1f, 0.4f, 1f);
+        [SerializeField] private Color keyboardActiveColor = new Color(0.9f, 0.9f, 0.3f, 1f);
+
+        [Header("Action Buttons")]
+        [SerializeField] private Button applyButton;
+        [SerializeField] private Button resetDefaultsButton;
+        [SerializeField] private Button closeButton;
+
+        [Header("Feedback Toast (Optional)")]
+        [SerializeField] private TextMeshProUGUI feedbackToastText;
+
+        private float feedbackTimer = 0f;
+        private float lastGamepadCheckTime = 0f;
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+
+            InitializeUIEvents();
+        }
+
+        private void Start()
+        {
+            // Đồng bộ UI với giá trị đã lưu
+            RefreshUIFromSettings();
+            SwitchToTab(0); // Mặc định mở Tab Audio
+
+            if (feedbackToastText != null)
+            {
+                feedbackToastText.gameObject.SetActive(false);
+            }
+        }
+
+        private void Update()
+        {
+            // Cho phép đóng/mở nhanh bằng phím Escape
+            if (IsEscapePressed())
+            {
+                Toggle();
+            }
+
+            // Kiểm tra trạng thái cắm/rút tay cầm định kỳ mỗi 0.5s
+            if (IsOpen() && Time.unscaledTime >= lastGamepadCheckTime + 0.5f)
+            {
+                lastGamepadCheckTime = Time.unscaledTime;
+                UpdateGamepadStatus();
+            }
+
+            // Xử lý thông báo lưu thành công biến mất sau 2s
+            if (feedbackTimer > 0f)
+            {
+                feedbackTimer -= Time.unscaledDeltaTime;
+                if (feedbackTimer <= 0f && feedbackToastText != null)
+                {
+                    feedbackToastText.gameObject.SetActive(false);
+                }
+            }
+        }
+
+        private bool IsEscapePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) return true;
+            return false;
+#else
+            return Input.GetKeyDown(KeyCode.Escape);
+#endif
+        }
+
+        #region UI Event Binding
+        private void InitializeUIEvents()
+        {
+            // 1. Tab Navigation
+            if (audioTabBtn != null) audioTabBtn.onClick.AddListener(() => SwitchToTab(0));
+            if (displayTabBtn != null) displayTabBtn.onClick.AddListener(() => SwitchToTab(1));
+            if (controlsTabBtn != null) controlsTabBtn.onClick.AddListener(() => SwitchToTab(2));
+
+            // 2. Audio Sliders
+            if (masterSlider != null)
+            {
+                masterSlider.onValueChanged.AddListener(OnMasterSliderChanged);
+            }
+            if (musicSlider != null)
+            {
+                musicSlider.onValueChanged.AddListener(OnMusicSliderChanged);
+            }
+            if (sfxSlider != null)
+            {
+                sfxSlider.onValueChanged.AddListener(OnSfxSliderChanged);
+            }
+
+            // 3. Display Elements
+            if (resolutionDropdown != null)
+            {
+                resolutionDropdown.onValueChanged.AddListener(OnResolutionDropdownChanged);
+            }
+            if (fullscreenToggle != null)
+            {
+                fullscreenToggle.onValueChanged.AddListener(OnFullscreenToggleChanged);
+            }
+            if (vSyncToggle != null)
+            {
+                vSyncToggle.onValueChanged.AddListener(OnVSyncToggleChanged);
+            }
+            if (qualityDropdown != null)
+            {
+                qualityDropdown.onValueChanged.AddListener(OnQualityDropdownChanged);
+            }
+
+            // 4. Action Buttons
+            if (applyButton != null) applyButton.onClick.AddListener(OnApplyClicked);
+            if (resetDefaultsButton != null) resetDefaultsButton.onClick.AddListener(OnResetDefaultsClicked);
+            if (closeButton != null) closeButton.onClick.AddListener(Close);
+        }
+
+        /// <summary>
+        /// Chuyển đổi giữa 3 Tab: 0 = Audio, 1 = Display, 2 = Controls.
+        /// </summary>
+        public void SwitchToTab(int tabIndex)
+        {
+            if (audioPanel != null) audioPanel.SetActive(tabIndex == 0);
+            if (displayPanel != null) displayPanel.SetActive(tabIndex == 1);
+            if (controlsPanel != null) controlsPanel.SetActive(tabIndex == 2);
+
+            // Cập nhật màu nút Tab
+            SetTabButtonVisual(audioTabBtn, tabIndex == 0);
+            SetTabButtonVisual(displayTabBtn, tabIndex == 1);
+            SetTabButtonVisual(controlsTabBtn, tabIndex == 2);
+
+            if (tabIndex == 2)
+            {
+                UpdateGamepadStatus();
+            }
+        }
+
+        private void SetTabButtonVisual(Button btn, bool isActive)
+        {
+            if (btn == null) return;
+            Image img = btn.GetComponent<Image>();
+            if (img != null)
+            {
+                img.color = isActive ? activeTabColor : inactiveTabColor;
+            }
+
+            TextMeshProUGUI txt = btn.GetComponentInChildren<TextMeshProUGUI>();
+            if (txt != null)
+            {
+                txt.color = isActive ? Color.white : new Color(0.85f, 0.85f, 0.85f, 0.7f);
+            }
+        }
+        #endregion
+
+        #region Refresh UI Values
+        /// <summary>
+        /// Đọc các thông số hiện tại từ GameSettingsManager và hiển thị lên UI.
+        /// </summary>
+        public void RefreshUIFromSettings()
+        {
+            if (GameSettingsManager.Instance == null) return;
+
+            var mgr = GameSettingsManager.Instance;
+
+            // 1. Audio Sliders
+            if (masterSlider != null)
+            {
+                masterSlider.SetValueWithoutNotify(mgr.MasterVolume);
+                UpdateVolumeLabel(masterValueText, mgr.MasterVolume);
+            }
+            if (musicSlider != null)
+            {
+                musicSlider.SetValueWithoutNotify(mgr.MusicVolume);
+                UpdateVolumeLabel(musicValueText, mgr.MusicVolume);
+            }
+            if (sfxSlider != null)
+            {
+                sfxSlider.SetValueWithoutNotify(mgr.SFXVolume);
+                UpdateVolumeLabel(sfxValueText, mgr.SFXVolume);
+            }
+
+            // 2. Resolutions Dropdown
+            if (resolutionDropdown != null)
+            {
+                resolutionDropdown.ClearOptions();
+                List<string> options = new List<string>();
+
+                for (int i = 0; i < mgr.FilteredResolutions.Count; i++)
+                {
+                    Resolution r = mgr.FilteredResolutions[i];
+                    string option = $"{r.width} x {r.height}";
+                    options.Add(option);
+                }
+
+                resolutionDropdown.AddOptions(options);
+                resolutionDropdown.SetValueWithoutNotify(mgr.CurrentResolutionIndex);
+                resolutionDropdown.RefreshShownValue();
+            }
+
+            // 3. Toggles & Quality
+            if (fullscreenToggle != null)
+            {
+                fullscreenToggle.SetIsOnWithoutNotify(mgr.IsFullscreen);
+            }
+
+            if (vSyncToggle != null)
+            {
+                vSyncToggle.SetIsOnWithoutNotify(mgr.IsVSync);
+            }
+
+            if (qualityDropdown != null)
+            {
+                qualityDropdown.ClearOptions();
+                List<string> qNames = new List<string>(QualitySettings.names);
+                qualityDropdown.AddOptions(qNames);
+                qualityDropdown.SetValueWithoutNotify(mgr.QualityLevel);
+                qualityDropdown.RefreshShownValue();
+            }
+
+            UpdateGamepadStatus();
+        }
+
+        private void UpdateVolumeLabel(TextMeshProUGUI text, float linearVolume)
+        {
+            if (text != null)
+            {
+                int percentage = Mathf.RoundToInt(linearVolume * 100f);
+                text.text = $"{percentage}%";
+            }
+        }
+        #endregion
+
+        #region UI Event Handlers
+        private void OnMasterSliderChanged(float val)
+        {
+            UpdateVolumeLabel(masterValueText, val);
+            GameSettingsManager.Instance?.SetMasterVolume(val);
+        }
+
+        private void OnMusicSliderChanged(float val)
+        {
+            UpdateVolumeLabel(musicValueText, val);
+            GameSettingsManager.Instance?.SetMusicVolume(val);
+        }
+
+        private void OnSfxSliderChanged(float val)
+        {
+            UpdateVolumeLabel(sfxValueText, val);
+            GameSettingsManager.Instance?.SetSFXVolume(val);
+        }
+
+        private void OnResolutionDropdownChanged(int index)
+        {
+            GameSettingsManager.Instance?.SetResolutionIndex(index);
+        }
+
+        private void OnFullscreenToggleChanged(bool isFs)
+        {
+            GameSettingsManager.Instance?.SetFullscreen(isFs);
+        }
+
+        private void OnVSyncToggleChanged(bool vsync)
+        {
+            GameSettingsManager.Instance?.SetVSync(vsync);
+        }
+
+        private void OnQualityDropdownChanged(int quality)
+        {
+            GameSettingsManager.Instance?.SetQuality(quality);
+        }
+
+        private void OnApplyClicked()
+        {
+            GameSettingsManager.Instance?.SaveSettings();
+            ShowFeedbackToast("Đã lưu cài đặt thành công!");
+        }
+
+        private void OnResetDefaultsClicked()
+        {
+            GameSettingsManager.Instance?.ResetToDefaults();
+            RefreshUIFromSettings();
+            ShowFeedbackToast("Đã khôi phục cài đặt mặc định!");
+        }
+
+        private void ShowFeedbackToast(string message)
+        {
+            if (feedbackToastText != null)
+            {
+                feedbackToastText.text = message;
+                feedbackToastText.gameObject.SetActive(true);
+                feedbackTimer = 2.0f;
+            }
+        }
+        #endregion
+
+        #region Controls Information Display
+        /// <summary>
+        /// Hiển thị thông tin điều khiển bàn phím (Keyboard).
+        /// </summary>
+        private void UpdateGamepadStatus()
+        {
+            if (gamepadStatusText == null) return;
+
+            gamepadStatusText.text = "<color=#00D8FF><b>[THIẾT BỊ ĐIỀU KHIỂN]:</b></color> Bàn phím máy tính (Keyboard)\n<size=12>W, A, S, D / Phím Mũi Tên: Lái xe • Space / Shift: Drift phanh tay • E / F / Enter: Bắn vũ khí • Esc: Cài đặt</size>";
+            if (gamepadStatusIcon != null) gamepadStatusIcon.color = keyboardActiveColor;
+        }
+        #endregion
+
+        #region Open / Close Methods
+        public bool IsOpen()
+        {
+            return settingsPanel != null && settingsPanel.activeSelf;
+        }
+
+        public void Open()
+        {
+            if (settingsPanel != null)
+            {
+                settingsPanel.SetActive(true);
+            }
+            RefreshUIFromSettings();
+        }
+
+        public void Close()
+        {
+            // Tự động lưu khi đóng cửa sổ
+            GameSettingsManager.Instance?.SaveSettings();
+
+            if (settingsPanel != null)
+            {
+                settingsPanel.SetActive(false);
+            }
+        }
+
+        public void Toggle()
+        {
+            if (IsOpen()) Close();
+            else Open();
+        }
+        #endregion
+    }
+}

@@ -1,0 +1,507 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &8571510420331737380
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8347966718909370205}
+  - component: {fileID: 844659395591320316}
+  - component: {fileID: 212776798142219002}
+  - component: {fileID: 1218906871666888932}
+  - component: {fileID: 7379229190260160127}
+  - component: {fileID: 5396757976617037953}
+  - component: {fileID: 8286910434153238707}
+  - component: {fileID: 3043870629556333131}
+  - component: {fileID: 1990603553621064621}
+  - component: {fileID: 8958566715223700549}
+  - component: {fileID: 2227879444521107246}
+  - component: {fileID: 7557641550446058103}
+  - component: {fileID: 8401588062809150502}
+  - component: {fileID: 1831451545444826178}
+  - component: {fileID: 1316478168237125729}
+  - component: {fileID: 686912049216372097}
+  - component: {fileID: 4002204236157605540}
+  - component: {fileID: 2038147366707680262}
+  m_Layer: 0
+  m_Name: CarPrefab
+  m_TagString: Player
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8347966718909370205
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!212 &844659395591320316
+SpriteRenderer:
+  serializedVersion: 3
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_CastShadows: 0
+  m_ReceiveShadows: 0
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 0
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 0
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 5
+  m_MaskInteraction: 0
+  m_Sprite: {fileID: -5437245472208867166, guid: b1b65822562f48e4e9a938556e647d50, type: 3}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_FlipX: 0
+  m_FlipY: 0
+  m_DrawMode: 0
+  m_Size: {x: 1.78125, y: 3.84375}
+  m_AdaptiveModeThreshold: 0.5
+  m_SpriteTileMode: 0
+  m_WasSpriteAssigned: 1
+  m_SpriteSortPoint: 0
+  m_BlendShapeWeights: []
+--- !u!61 &212776798142219002
+BoxCollider2D:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Density: 1
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_ForceSendLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ForceReceiveLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ContactCaptureLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_CallbackLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_IsTrigger: 0
+  m_UsedByEffector: 0
+  m_CompositeOperation: 0
+  m_CompositeOrder: 0
+  m_Offset: {x: 0, y: 0}
+  m_SpriteTilingProperty:
+    border: {x: 0, y: 0, z: 0, w: 0}
+    pivot: {x: 0.5, y: 0.5}
+    oldSize: {x: 1.78125, y: 3.84375}
+    newSize: {x: 1.78125, y: 3.84375}
+    adaptiveTilingThreshold: 0.5
+    drawMode: 0
+    adaptiveTiling: 0
+  m_AutoTiling: 0
+  m_Size: {x: 1.3, y: 2.6}
+  m_EdgeRadius: 0
+--- !u!50 &1218906871666888932
+Rigidbody2D:
+  serializedVersion: 5
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_BodyType: 0
+  m_Simulated: 1
+  m_UseFullKinematicContacts: 0
+  m_UseAutoMass: 0
+  m_Mass: 1
+  m_LinearDamping: 2.5
+  m_AngularDamping: 3.5
+  m_GravityScale: 0
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_Interpolate: 1
+  m_SleepingMode: 1
+  m_CollisionDetection: 1
+  m_Constraints: 0
+--- !u!114 &7379229190260160127
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 3507101923
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 1
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &5396757976617037953
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e96cb6065543e43c4a752faaa1468eb1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.Components.NetworkTransform
+  ShowTopMostFoldoutHeaderGroup: 1
+  NetworkTransformExpanded: 0
+  AuthorityMode: 0
+  TickSyncChildren: 0
+  UseUnreliableDeltas: 0
+  SyncPositionX: 1
+  SyncPositionY: 1
+  SyncPositionZ: 1
+  SyncRotAngleX: 1
+  SyncRotAngleY: 1
+  SyncRotAngleZ: 1
+  SyncScaleX: 1
+  SyncScaleY: 1
+  SyncScaleZ: 1
+  PositionThreshold: 0.001
+  RotAngleThreshold: 0.01
+  ScaleThreshold: 0.01
+  UseQuaternionSynchronization: 0
+  UseQuaternionCompression: 0
+  UseHalfFloatPrecision: 0
+  InLocalSpace: 0
+  SwitchTransformSpaceWhenParented: 0
+  Interpolate: 1
+  SlerpPosition: 0
+--- !u!114 &8286910434153238707
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cf5bb480a207dcb4198e7e6d5e9d89ac, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Car.TopDownCarController
+  accelerationFactor: 38
+  maxSpeed: 22
+  reverseFactor: 18
+  maxReverseSpeed: 8
+  brakeFactor: 50
+  normalDriftFactor: 0.9
+  handbrakeDriftFactor: 0.97
+  idleDrag: 2
+  turnFactor: 190
+  minSpeedToTurn: 0.2
+  steeringResponsiveness: 15
+  invertSteeringOnReverse: 1
+  frontWheels: []
+  maxWheelSteerAngle: 30
+  wheelTurnLerpSpeed: 15
+--- !u!114 &3043870629556333131
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 362dd751c943858488ea12471c20936f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Car.CarInputHandler
+--- !u!114 &1990603553621064621
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6d649e17936af684ab71d9c505baf7d9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.AI.CarAIController
+  trackWaypoints: {fileID: 0}
+  waypointReachDistance: 4.5
+  lookaheadRatio: 0.25
+  maxSteerAngle: 45
+  straightAngleThreshold: 15
+  sharpTurnAngleThreshold: 40
+  maxCorneringSpeed: 9.5
+  corneringThrottle: 0.35
+  skillFactor: 1
+  centerRayDistance: 7.5
+  sideRayDistance: 5.5
+  sideRayAngle: 26
+  frontBumperOffset: 1.6
+  carHalfWidth: 0.75
+  avoidanceForce: 1.4
+  obstacleLayerMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  enableCombatAI: 1
+  rocketRange: 22
+  rocketMaxStraightAngle: 18
+  oilSlickRearDetectionDistance: 7
+  oilSlickRearAngle: 38
+  combatCheckInterval: 0.15
+  stuckDetectionTime: 1.6
+  unstuckReverseDuration: 1.2
+  showSensorsGizmos: 1
+--- !u!114 &8958566715223700549
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 307c984731d4f794db188951268945a1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Network.NetworkCarController
+  ShowTopMostFoldoutHeaderGroup: 1
+  carController: {fileID: 0}
+  rb: {fileID: 0}
+  inputSendRate: 0.033
+--- !u!114 &2227879444521107246
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 82c33cd9adfb6ca4899de1d084133ec6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Network.CarHealthAndCombat
+  ShowTopMostFoldoutHeaderGroup: 1
+  maxHealth: 100
+  currentHealth:
+    m_InternalValue: 100
+  minImpactVelocity: 5
+  damagePerVelocityUnit: 3.5
+  frontRammerDamageRatio: 0.25
+  flankVictimDamageRatio: 1.6
+  obstacleDamageRatio: 0.8
+  respawnDelay: 3
+  explosionPrefab: {fileID: 0}
+  showDebugGUI: 0
+--- !u!114 &7557641550446058103
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c5773fbb585cc0d4aa8c80d1c3b51c0f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Combat.CarWeaponController
+  ShowTopMostFoldoutHeaderGroup: 1
+  rocketPrefab: {fileID: 192316422209826432, guid: 21d2b58b2686e374098611c499e53d1d, type: 3}
+  oilSlickPrefab: {fileID: 7092686064586005868, guid: 413b9c3ae4050d344ad229f2b6de0d61, type: 3}
+  nitroImpulse: 20
+  nitroSpeedMultiplier: 1.35
+  nitroDuration: 2.5
+  nitroVfxPrefab: {fileID: 0}
+  currentItem:
+    m_InternalValue: 0
+  showDebugGUI: 0
+--- !u!114 &8401588062809150502
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fc3a0b9ecb8a0a145920db8fad4c4e58, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Race.RaceProgressTracker
+  ShowTopMostFoldoutHeaderGroup: 1
+  maxLaps: 3
+  currentLap:
+    m_InternalValue: 1
+  currentRank:
+    m_InternalValue: 1
+  isFinished:
+    m_InternalValue: 0
+  isWrongWay:
+    m_InternalValue: 0
+  showDebugGUI: 0
+--- !u!114 &1831451545444826178
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e2d67f49a0cefa94aa3895741dd8b440, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.VFX.WheelSkidmarks
+  leftRearTrail: {fileID: 0}
+  rightRearTrail: {fileID: 0}
+  leftDriftSmoke: {fileID: 0}
+  rightDriftSmoke: {fileID: 0}
+  driftThreshold: 2.4
+  minBrakeSpeed: 2
+  skidmarkLifetime: 3.5
+  tireWidth: 0.28
+  skidmarkColor: {r: 0.12, g: 0.12, b: 0.12, a: 0.65}
+--- !u!114 &1316478168237125729
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a4d5ac5495f7014cb6fd60f9558db7c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.VFX.CarExhaustVFX
+  exhaustSmokeParticles: {fileID: 0}
+  nitroFlameParticles: {fileID: 0}
+  exhaustOffset: {x: 0, y: -1.15, z: 0}
+  idleEmissionRate: 6
+  maxThrottleEmissionRate: 30
+  nitroEmissionRate: 80
+  idleStartSpeed: 1
+  maxThrottleStartSpeed: 4
+  nitroStartSpeed: 9
+  normalSmokeColor: {r: 0.8, g: 0.8, b: 0.8, a: 0.45}
+  nitroFlameColor: {r: 0.1, g: 0.75, b: 1, a: 0.9}
+--- !u!114 &686912049216372097
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 573694fb6007a4048b346cbdcbed9559, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.VFX.CollisionSparksVFX
+  sparksParticleSystem: {fileID: 0}
+  minImpactSpeed: 3.2
+  minGrindSpeed: 2.5
+  sparkStartColor: {r: 1, g: 0.85, b: 0.2, a: 1}
+  sparkEndColor: {r: 1, g: 0.35, b: 0.05, a: 1}
+--- !u!114 &4002204236157605540
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0f850beab24c8a84cafaf34d35e3c8b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Audio.CarEngineAudio
+  engineAudioSource: {fileID: 0}
+  skidAudioSource: {fileID: 0}
+  minEnginePitch: 0.8
+  maxEnginePitch: 2.2
+  minEngineVolume: 0.35
+  maxEngineVolume: 0.95
+  topSpeedReference: 22
+  minSkidLateralSpeed: 2.5
+  maxSkidVolume: 0.85
+  skidFadeSpeed: 10
+--- !u!114 &2038147366707680262
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0530f4ff18a2a764db49076f325f2b35, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Minimap.MinimapMarker
+  ShowTopMostFoldoutHeaderGroup: 1
+  markerRenderer: {fileID: 0}
+  localPlayerColor: {r: 0.1, g: 1, b: 0.2, a: 1}
+  opponentColor: {r: 1, g: 0.2, b: 0.2, a: 1}
+  localPlayerScaleMultiplier: 1.35
