@@ -1,0 +1,650 @@
+fileFormatVersion: 2
+guid: b8451f22e89f44b2a8848d7d8f4bc999
+TextureImporter:
+  internalIDToNameTable:
+  - first:
+      213: -1001
+    second: Car_Blue_Hatchback
+  - first:
+      213: -1002
+    second: Car_Blue_Sedan
+  - first:
+      213: -1003
+    second: Car_Blue_Wagon
+  - first:
+      213: -1004
+    second: Car_Blue_SportsCar
+  - first:
+      213: -1005
+    second: Car_Blue_Pickup
+  - first:
+      213: -2001
+    second: Car_Green_Hatchback
+  - first:
+      213: -2002
+    second: Car_Green_Sedan
+  - first:
+      213: -2003
+    second: Car_Green_Wagon
+  - first:
+      213: -2004
+    second: Car_Green_SportsCar
+  - first:
+      213: -2005
+    second: Car_Green_Pickup
+  - first:
+      213: -3001
+    second: Car_Red_Hatchback
+  - first:
+      213: -3002
+    second: Car_Red_Sedan
+  - first:
+      213: -3003
+    second: Car_Red_Wagon
+  - first:
+      213: -3004
+    second: Car_Red_SportsCar
+  - first:
+      213: -3005
+    second: Car_Red_Pickup
+  - first:
+      213: -4001
+    second: Car_Dark_Hatchback
+  - first:
+      213: -4002
+    second: Car_Dark_Sedan
+  - first:
+      213: -4003
+    second: Car_Dark_Wagon
+  - first:
+      213: -4004
+    second: Car_Dark_SportsCar
+  - first:
+      213: -4005
+    second: Car_Dark_Pickup
+  - first:
+      213: -5001
+    second: Car_Trailer
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+    sRGBTexture: 1
+    linearTexture: 0
+    fadeOut: 0
+    borderMipMap: 0
+    mipMapsPreserveCoverage: 0
+    alphaTestReferenceValue: 0.5
+    mipMapFadeDistanceStart: 1
+    mipMapFadeDistanceEnd: 3
+  bumpmap:
+    convertToNormalMap: 0
+    externalNormalMap: 0
+    heightScale: 0.25
+    normalMapFilter: 0
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+  grayScaleToAlpha: 0
+  generateCubemap: 6
+  cubemapConvolution: 0
+  seamlessCubemap: 0
+  textureFormat: 1
+  maxTextureSize: 2048
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 0
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 1
+  nPOTScale: 0
+  lightmap: 0
+  compressionQuality: 50
+  spriteMode: 2
+  spriteExtrude: 1
+  spriteMeshType: 1
+  alignment: 0
+  spritePivot: {x: 0.5, y: 0.5}
+  spritePixelsToUnits: 32
+  spriteBorder: {x: 0, y: 0, z: 0, w: 0}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  alphaIsTransparency: 1
+  spriteTessellationDetail: -1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 0
+  swizzle: 50462976
+  cookieLightType: 0
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  spriteSheet:
+    serializedVersion: 2
+    sprites:
+    - serializedVersion: 2
+      name: Car_Blue_Hatchback
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 310
+        width: 26
+        height: 58
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 2ebdbce27ff3424d844c33a49b7d1c79
+      internalID: -1001
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Blue_Sedan
+      rect:
+        serializedVersion: 2
+        x: 30
+        y: 293
+        width: 29
+        height: 75
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 55fb636a68fe475489cb4d1b61838c6d
+      internalID: -1002
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Blue_Wagon
+      rect:
+        serializedVersion: 2
+        x: 63
+        y: 290
+        width: 30
+        height: 78
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: c29d9f51842b47f19332affbcde4b50b
+      internalID: -1003
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Blue_SportsCar
+      rect:
+        serializedVersion: 2
+        x: 97
+        y: 297
+        width: 31
+        height: 71
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: d6f95c70f4a8498f9bf78059ba8d798f
+      internalID: -1004
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Blue_Pickup
+      rect:
+        serializedVersion: 2
+        x: 129
+        y: 288
+        width: 40
+        height: 80
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 2f4b7d014d934cef8a1a084a5f28ca8e
+      internalID: -1005
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Green_Hatchback
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 214
+        width: 26
+        height: 58
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 666ab4bf54f745e18e76423c20ecaea6
+      internalID: -2001
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Green_Sedan
+      rect:
+        serializedVersion: 2
+        x: 30
+        y: 197
+        width: 29
+        height: 75
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: df0a59b0b41a443eb1423dea0da4c204
+      internalID: -2002
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Green_Wagon
+      rect:
+        serializedVersion: 2
+        x: 63
+        y: 194
+        width: 30
+        height: 78
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: a9fcca715c6946ab8530ee0771ef6294
+      internalID: -2003
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Green_SportsCar
+      rect:
+        serializedVersion: 2
+        x: 97
+        y: 201
+        width: 31
+        height: 71
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 6d619f22b762420bae68024bb9937277
+      internalID: -2004
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Green_Pickup
+      rect:
+        serializedVersion: 2
+        x: 129
+        y: 192
+        width: 40
+        height: 80
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 34489d3a53764b7a8f14584a74a8d475
+      internalID: -2005
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Red_Hatchback
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 118
+        width: 26
+        height: 58
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 38eb1650a4d44e8a8d8ff8807d77be74
+      internalID: -3001
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Red_Sedan
+      rect:
+        serializedVersion: 2
+        x: 30
+        y: 101
+        width: 29
+        height: 75
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 7d599a50bad6482aaf1b4bc45aff4286
+      internalID: -3002
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Red_Wagon
+      rect:
+        serializedVersion: 2
+        x: 63
+        y: 98
+        width: 30
+        height: 78
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 474511c7917c4cf78f7d9874c5b39c60
+      internalID: -3003
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Red_SportsCar
+      rect:
+        serializedVersion: 2
+        x: 97
+        y: 105
+        width: 31
+        height: 71
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 95006f5ce2534bfab989f97e28fa549e
+      internalID: -3004
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Red_Pickup
+      rect:
+        serializedVersion: 2
+        x: 129
+        y: 96
+        width: 40
+        height: 80
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 99ac802f81074edb96fd0f01d2e3dcb8
+      internalID: -3005
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Dark_Hatchback
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 22
+        width: 26
+        height: 58
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 612b0fbf60054efca8e1628d6e3f950b
+      internalID: -4001
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Dark_Sedan
+      rect:
+        serializedVersion: 2
+        x: 30
+        y: 5
+        width: 29
+        height: 75
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: f43608aa6ff6403d81c8bf8b4e03233d
+      internalID: -4002
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Dark_Wagon
+      rect:
+        serializedVersion: 2
+        x: 63
+        y: 2
+        width: 30
+        height: 78
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: bd8647ffac9c47b9aec8af5d910fc28d
+      internalID: -4003
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Dark_SportsCar
+      rect:
+        serializedVersion: 2
+        x: 97
+        y: 9
+        width: 31
+        height: 71
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 6ae4fa295f484b46a95b499e9d974a97
+      internalID: -4004
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Dark_Pickup
+      rect:
+        serializedVersion: 2
+        x: 129
+        y: 0
+        width: 40
+        height: 80
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 03c6ddfc3c8a43c3a7194ef2faad8ae3
+      internalID: -4005
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Car_Trailer
+      rect:
+        serializedVersion: 2
+        x: 172
+        y: 206
+        width: 36
+        height: 162
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 0d1bcb54e03f44c1896bcbedac138ef8
+      internalID: -5001
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    outline: []
+    customData: 
+    physicsShape: []
+    bones: []
+    spriteID: 
+    internalID: 0
+    vertices: []
+    indices: 
+    edges: []
+    weights: []
+    secondaryTextures: []
+    spriteCustomMetadata:
+      entries: []
+    nameFileIdTable:
+      Car_Blue_Hatchback: -1001
+      Car_Blue_Sedan: -1002
+      Car_Blue_Wagon: -1003
+      Car_Blue_SportsCar: -1004
+      Car_Blue_Pickup: -1005
+      Car_Green_Hatchback: -2001
+      Car_Green_Sedan: -2002
+      Car_Green_Wagon: -2003
+      Car_Green_SportsCar: -2004
+      Car_Green_Pickup: -2005
+      Car_Red_Hatchback: -3001
+      Car_Red_Sedan: -3002
+      Car_Red_Wagon: -3003
+      Car_Red_SportsCar: -3004
+      Car_Red_Pickup: -3005
+      Car_Dark_Hatchback: -4001
+      Car_Dark_Sedan: -4002
+      Car_Dark_Wagon: -4003
+      Car_Dark_SportsCar: -4004
+      Car_Dark_Pickup: -4005
+      Car_Trailer: -5001
+  mipmapLimitGroupName: 
+  pSDRemoveMatte: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

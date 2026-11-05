@@ -25,6 +25,7 @@ GameObject:
   - component: {fileID: 1316478168237125729}
   - component: {fileID: 686912049216372097}
   - component: {fileID: 4002204236157605540}
+  - component: {fileID: 914562018449174001}
   - component: {fileID: 2038147366707680262}
   m_Layer: 0
   m_Name: CarPrefab
@@ -43,7 +44,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 2.4, y: 2.4, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
@@ -97,12 +98,12 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 5
   m_MaskInteraction: 0
-  m_Sprite: {fileID: -5437245472208867166, guid: b1b65822562f48e4e9a938556e647d50, type: 3}
+  m_Sprite: {fileID: -100, guid: 8f84e7f6f49a4c60828481781c5e819d, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 1.78125, y: 3.84375}
+  m_Size: {x: 1, y: 1}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -146,13 +147,13 @@ BoxCollider2D:
   m_SpriteTilingProperty:
     border: {x: 0, y: 0, z: 0, w: 0}
     pivot: {x: 0.5, y: 0.5}
-    oldSize: {x: 1.78125, y: 3.84375}
-    newSize: {x: 1.78125, y: 3.84375}
+    oldSize: {x: 1, y: 1}
+    newSize: {x: 1, y: 1}
     adaptiveTilingThreshold: 0.5
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 1.3, y: 2.6}
+  m_Size: {x: 0.72, y: 0.82}
   m_EdgeRadius: 0
 --- !u!50 &1218906871666888932
 Rigidbody2D:
@@ -193,7 +194,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3507101923
+  GlobalObjectIdHash: 1186335619
   InScenePlacedSourceGlobalObjectIdHash: 0
   DeferredDespawnTick: 0
   Ownership: 1
@@ -359,6 +360,8 @@ MonoBehaviour:
   obstacleDamageRatio: 0.8
   respawnDelay: 3
   explosionPrefab: {fileID: 0}
+  invulnerabilityDuration: 2
+  invulnerabilityBlinkRate: 10
   showDebugGUI: 0
 --- !u!114 &7557641550446058103
 MonoBehaviour:
@@ -375,13 +378,14 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   rocketPrefab: {fileID: 192316422209826432, guid: 21d2b58b2686e374098611c499e53d1d, type: 3}
   oilSlickPrefab: {fileID: 7092686064586005868, guid: 413b9c3ae4050d344ad229f2b6de0d61, type: 3}
-  nitroImpulse: 20
-  nitroSpeedMultiplier: 1.35
-  nitroDuration: 2.5
+  nitroImpulse: 22
+  nitroSpeedMultiplier: 1.45
+  nitroDuration: 2.8
+  starDuration: 5.5
+  starSpeedMultiplier: 1.35
   nitroVfxPrefab: {fileID: 0}
   currentItem:
     m_InternalValue: 0
-  showDebugGUI: 0
 --- !u!114 &8401588062809150502
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -396,6 +400,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Race.RaceProgressTracker
   ShowTopMostFoldoutHeaderGroup: 1
   maxLaps: 3
+  wrongWayConfirmTime: 1.25
+  wrongWayDotThreshold: -0.38
   currentLap:
     m_InternalValue: 1
   currentRank:
@@ -419,13 +425,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Worlzz.VFX.WheelSkidmarks
   leftRearTrail: {fileID: 0}
   rightRearTrail: {fileID: 0}
+  leftFrontTrail: {fileID: 0}
+  rightFrontTrail: {fileID: 0}
   leftDriftSmoke: {fileID: 0}
   rightDriftSmoke: {fileID: 0}
-  driftThreshold: 2.4
-  minBrakeSpeed: 2
-  skidmarkLifetime: 3.5
-  tireWidth: 0.28
-  skidmarkColor: {r: 0.12, g: 0.12, b: 0.12, a: 0.65}
+  halfTrackWidth: 0.31
+  frontAxleOffset: 0.22
+  rearAxleOffset: -0.25
+  driftThreshold: 2.2
+  minBrakeSpeed: 1.8
+  skidmarkLifetime: 20
+  baseTireWidth: 0.3
+  maxTireWidth: 0.45
+  skidmarkColor: {r: 0.08, g: 0.08, b: 0.08, a: 0.85}
 --- !u!114 &1316478168237125729
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -440,7 +452,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Worlzz.VFX.CarExhaustVFX
   exhaustSmokeParticles: {fileID: 0}
   nitroFlameParticles: {fileID: 0}
-  exhaustOffset: {x: 0, y: -1.15, z: 0}
+  exhaustOffset: {x: 0, y: -0.38, z: 0}
   idleEmissionRate: 6
   maxThrottleEmissionRate: 30
   nitroEmissionRate: 80
@@ -488,6 +500,26 @@ MonoBehaviour:
   minSkidLateralSpeed: 2.5
   maxSkidVolume: 0.85
   skidFadeSpeed: 10
+--- !u!114 &914562018449174001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8571510420331737380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e8198f12a4564871b933da35971a1c99, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Car.CarVisuals
+  ShowTopMostFoldoutHeaderGroup: 1
+  spriteRenderer: {fileID: 0}
+  boxCollider: {fileID: 0}
+  carScale: 2.4
+  carVariants: []
+  useDirectionalSprites: 0
+  currentVariantIndex:
+    m_InternalValue: -1
 --- !u!114 &2038147366707680262
 MonoBehaviour:
   m_ObjectHideFlags: 0

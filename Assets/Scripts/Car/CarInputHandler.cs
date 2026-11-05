@@ -39,6 +39,13 @@ namespace Worlzz.Car
                 return;
             }
 
+            // Khóa điều khiển khi đang mở Menu Tạm Dừng (Pause)
+            if (Worlzz.UI.PlayerHUDController.Instance != null && Worlzz.UI.PlayerHUDController.Instance.IsPaused)
+            {
+                carController.SetInput(Vector2.zero, false);
+                return;
+            }
+
             // Khóa điều khiển khi đang đếm ngược 3-2-1 hoặc kết thúc trận
             if (Worlzz.Race.RaceManager.Instance != null && !Worlzz.Race.RaceManager.Instance.CanDrive)
             {
@@ -56,7 +63,9 @@ namespace Worlzz.Car
                 if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) input.y -= 1f;
                 if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) input.x -= 1f;
                 if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) input.x += 1f;
-                if (Keyboard.current.spaceKey.isPressed || Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed)
+                // Dành riêng phím Shift và Ctrl cho Phanh tay / Drift; phím Space dành cho Vũ khí / Item
+                if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed
+                    || Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.rightCtrlKey.isPressed)
                 {
                     handbrake = true;
                 }
@@ -73,7 +82,8 @@ namespace Worlzz.Car
                     {
                         input = new Vector2(h, v);
                     }
-                    if (Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
+                    if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
+                        || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
                     {
                         handbrake = true;
                     }

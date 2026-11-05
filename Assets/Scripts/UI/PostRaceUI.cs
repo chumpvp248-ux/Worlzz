@@ -45,7 +45,7 @@ namespace Worlzz.UI
         {
             if (Instance != null && Instance != this)
             {
-                Destroy(gameObject);
+                Destroy(this);
                 return;
             }
             Instance = this;
@@ -70,6 +70,7 @@ namespace Worlzz.UI
         private void OnDestroy()
         {
             RaceManager.OnMatchResultsReceived -= HandleResultsReceived;
+            if (Instance == this) Instance = null;
 
             if (rematchButton != null) rematchButton.onClick.RemoveListener(OnRematchClicked);
             if (changeTrackButton != null) changeTrackButton.onClick.RemoveListener(OnChangeTrackClicked);
@@ -145,14 +146,17 @@ namespace Worlzz.UI
                 Destroy(child.gameObject);
             }
 
-            ulong myClientId = (NetworkManager.Singleton != null) ? NetworkManager.Singleton.LocalClientId : ulong.MaxValue;
+            bool isOffline = (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening);
+            ulong myClientId = (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening) ? NetworkManager.Singleton.LocalClientId : 0;
+            int localRank = (PlayerHUDController.Instance != null && PlayerHUDController.Instance.LocalRaceTracker != null)
+                ? PlayerHUDController.Instance.LocalRaceTracker.CurrentRank : 1;
 
             for (int i = 0; i < cachedResults.Count; i++)
             {
                 var entry = cachedResults[i];
-                bool isMe = (entry.ClientId == myClientId);
+                bool isMe = isOffline ? (entry.FinalRank == localRank) : (entry.ClientId == myClientId);
 
-                string playerName = isMe ? "Bạn" : $"Player {entry.ClientId}";
+                string playerName = isMe ? "Bạn (Người chơi)" : (isOffline ? $"AI Bot #{entry.FinalRank}" : $"Player {entry.ClientId}");
                 string timeString = entry.IsFinished ? FormatRaceTime(entry.FinishTime) : "<color=red>DNF</color>";
 
                 if (rowPrefab != null)
@@ -210,9 +214,12 @@ namespace Worlzz.UI
         public void OnChangeTrackClicked()
         {
             string currentScene = GameSceneLoader.Instance != null ? GameSceneLoader.Instance.CurrentLoadedScene : UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
-            string targetTrack = (currentScene == GameSceneLoader.SCENE_CITY_CIRCUIT)
-                ? GameSceneLoader.SCENE_INDUSTRIAL
-                : GameSceneLoader.SCENE_CITY_CIRCUIT;
+            string targetTrack = currentScene switch
+            {
+                GameSceneLoader.SCENE_CITY_CIRCUIT => GameSceneLoader.SCENE_INDUSTRIAL,
+                GameSceneLoader.SCENE_INDUSTRIAL => GameSceneLoader.SCENE_GRAND_PRIX,
+                _ => GameSceneLoader.SCENE_CITY_CIRCUIT
+            };
 
             bool isNet = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
             if (isNet)
@@ -276,8 +283,9 @@ namespace Worlzz.UI
         #region Fallback GUI (Hoạt động ngay cả khi chưa kịp kéo Prefab)
         private void OnGUI()
         {
-            // Nếu chưa kết thúc chặng đua hoặc đã gắn đầy đủ Canvas UI thì không cần vẽ OnGUI
-            if (!isResultsShown || resultsPanel != null) return;
+            // Nếu chưa kết thúc chặng đua hoặc đã gắn đầy đủ Canvas UI hoàn chỉnh thì không cần vẽ OnGUI
+            if (!isResultsShown) return;
+            if (resultsPanel != null && rowsContainer != null && rowPrefab != null) return;
 
             float width = 640f;
             float height = 500f;
@@ -287,8 +295,25 @@ namespace Worlzz.UI
             GUI.Box(new Rect(x, y, width, height), string.Empty);
             GUILayout.BeginArea(new Rect(x + 20, y + 15, width - 40, height - 30));
 
-            GUILayout.Label("<size=22><b>BẢNG TỔNG KẾT KẾT QUẢ VÁN ĐẤU</b></size>",
-                new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
+            if (Worlzz.Network.LobbyManager.Instance != null && Worlzz.Network.LobbyManager.Instance.isCoopMode)
+            {
+                bool humanWon = cachedResults.Count > 0 && cachedResults[0].ClientId < 100 && cachedResults[0].IsFinished;
+                if (humanWon)
+                {
+                    GUILayout.Label("<size=20><color=cyan><b>🎉 CHIẾN THẮNG ĐỒNG ĐỘI (CO-OP VICTORY)!</b></color></size>",
+                        new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
+                }
+                else
+                {
+                    GUILayout.Label("<size=20><color=orange><b>🤖 ĐỘI AI BOTS THẮNG - HÃY THỬ LẠI!</b></color></size>",
+                        new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
+                }
+            }
+            else
+            {
+                GUILayout.Label("<size=22><b>BẢNG TỔNG KẾT KẾT QUẢ VÁN ĐẤU</b></size>",
+                    new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
+            }
             GUILayout.Space(8);
 
             // Bảng cột
@@ -299,12 +324,15 @@ namespace Worlzz.UI
             GUILayout.Label("<b>THỜI GIAN ĐÍCH</b>", GUILayout.Width(140));
             GUILayout.EndHorizontal();
 
-            ulong myId = (NetworkManager.Singleton != null) ? NetworkManager.Singleton.LocalClientId : ulong.MaxValue;
+            bool isOfflineGUI = (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening);
+            ulong myId = (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening) ? NetworkManager.Singleton.LocalClientId : 0;
+            int localRankGUI = (PlayerHUDController.Instance != null && PlayerHUDController.Instance.LocalRaceTracker != null)
+                ? PlayerHUDController.Instance.LocalRaceTracker.CurrentRank : 1;
 
             for (int i = 0; i < cachedResults.Count; i++)
             {
                 var res = cachedResults[i];
-                bool isMe = (res.ClientId == myId);
+                bool isMe = isOfflineGUI ? (res.FinalRank == localRankGUI) : (res.ClientId == myId);
 
                 string rankStr = res.FinalRank switch
                 {
@@ -314,7 +342,7 @@ namespace Worlzz.UI
                     _ => $"{res.FinalRank}TH"
                 };
 
-                string nameStr = isMe ? $"<color=yellow><b>Bạn (ID: {res.ClientId})</b></color>" : $"Player {res.ClientId}";
+                string nameStr = isMe ? "<color=yellow><b>Bạn (Người chơi)</b></color>" : (isOfflineGUI ? $"AI Bot #{res.FinalRank}" : $"Player {res.ClientId}");
                 string timeStr = res.IsFinished ? FormatRaceTime(res.FinishTime) : "<color=red>DNF</color>";
 
                 GUILayout.BeginHorizontal("box");

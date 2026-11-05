@@ -1,6 +1,8 @@
 using System;
 using Unity.Netcode;
 using UnityEngine;
+using Worlzz.AI;
+using Worlzz.Car;
 
 namespace Worlzz.Race
 {
@@ -14,6 +16,12 @@ namespace Worlzz.Race
         [Header("Race Rules")]
         [Tooltip("Số vòng đua tối đa cần hoàn thành để về đích.")]
         [SerializeField] private int maxLaps = 3;
+
+        [Header("Wrong Way Detection Tuning")]
+        [Tooltip("Thời gian (giây) đi ngược chiều liên tục để xác nhận và bật cảnh báo.")]
+        [SerializeField] private float wrongWayConfirmTime = 1.25f;
+        [Tooltip("Ngưỡng góc tích vô hướng ngược với hướng đường (âm càng lớn là càng ngược).")]
+        [SerializeField] private float wrongWayDotThreshold = -0.38f;
 
         [Header("Network Synchronized State")]
         public NetworkVariable<int> currentLap = new NetworkVariable<int>(
@@ -50,9 +58,22 @@ namespace Worlzz.Race
         private float distanceToNext;
         private float finishTime;
 
+        // Wrong-way internal state
+        private float wrongWayTimer = 0f;
+        private TrackWaypoints cachedWaypoints;
+        private TopDownCarController carController;
+
+        // Lưu trữ kỷ lục Best Lap theo thời gian thực
+        private float currentLapStartTime;
+        private float currentLapTime;
+        private float lastLapTime;
+        private float bestLapTime = float.MaxValue;
+        private bool hasNewBestLap = false;
+
         // Events
         public event Action<int> OnLapCompleted;
         public event Action<int> OnRaceFinished; // (finalRank)
+        public static event Action<float> OnNewPersonalBestLap; // (newBestTime)
 
         public int CurrentLap => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? currentLap.Value : offlineLap;
         public int CurrentRank => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? currentRank.Value : offlineRank;
@@ -60,7 +81,12 @@ namespace Worlzz.Race
         public bool IsFinished => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? isFinished.Value : offlineFinished;
         public bool IsWrongWay => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? isWrongWay.Value : offlineWrongWay;
         public float DistanceToNext => distanceToNext;
+        public int LastCheckpointIndex => lastCheckpointIndex;
         public float FinishTime => finishTime;
+        public float CurrentLapTime => currentLapTime;
+        public float LastLapTime => lastLapTime;
+        public float BestLapTime => bestLapTime;
+        public bool HasNewBestLap => hasNewBestLap;
 
         /// <summary>
         /// Điểm số tiến độ tổng hợp dùng để sắp xếp thứ hạng theo thời gian thực:
@@ -70,8 +96,17 @@ namespace Worlzz.Race
         /// </summary>
         public float ProgressScore { get; private set; }
 
+        private void Awake()
+        {
+            carController = GetComponent<TopDownCarController>();
+        }
+
         private void Start()
         {
+            string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+            bestLapTime = PlayerPrefs.GetFloat($"BestLap_{sceneName}", float.MaxValue);
+            currentLapStartTime = Time.time;
+
             if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
             {
                 offlineLap = 1;
@@ -87,8 +122,9 @@ namespace Worlzz.Race
             }
         }
 
-        private void OnDestroy()
+        public override void OnDestroy()
         {
+            base.OnDestroy();
             if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
             {
                 if (RaceManager.Instance != null)
@@ -129,6 +165,11 @@ namespace Worlzz.Race
 
         private void Update()
         {
+            if (RaceManager.Instance != null && RaceManager.Instance.CanDrive && !IsFinished)
+            {
+                currentLapTime = Time.time - currentLapStartTime;
+            }
+
             bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
             if (!isServer) return;
 
@@ -137,44 +178,155 @@ namespace Worlzz.Race
 
         /// <summary>
         /// Tính toán khoảng cách đến Checkpoint tiếp theo và tổng điểm tiến độ.
+        /// Đồng thời kiểm tra ngược chiều dựa trên tiếp tuyến đường đua thực tế.
         /// </summary>
         private void UpdateProgressScore()
         {
-            if (RaceManager.Instance == null || RaceManager.Instance.TotalCheckpoints == 0) return;
+            if (RaceManager.Instance == null) return;
+
+            if (cachedWaypoints == null)
+            {
+                cachedWaypoints = TrackWaypoints.Instance;
+                if (cachedWaypoints == null)
+                {
+                    cachedWaypoints = FindAnyObjectByType<TrackWaypoints>();
+                }
+            }
 
             int totalCheckpoints = RaceManager.Instance.TotalCheckpoints;
-            int nextIndex = (lastCheckpointIndex + 1) % totalCheckpoints;
-
-            TrackCheckpoint nextCp = RaceManager.Instance.GetCheckpoint(nextIndex);
-            if (nextCp != null)
+            if (totalCheckpoints > 0)
             {
-                distanceToNext = Vector2.Distance(transform.position, nextCp.transform.position);
+                int nextIndex = (lastCheckpointIndex + 1) % totalCheckpoints;
+                TrackCheckpoint nextCp = RaceManager.Instance.GetCheckpoint(nextIndex);
+                if (nextCp != null)
+                {
+                    distanceToNext = Vector2.Distance(transform.position, nextCp.transform.position);
 
-                // Kiểm tra xem mũi xe có đang quay ngược với hướng đường đua không
-                Vector2 forwardToCheckpoint = ((Vector2)nextCp.transform.position - (Vector2)transform.position).normalized;
-                float alignment = Vector2.Dot(transform.up, forwardToCheckpoint);
-                if (alignment < -0.4f && lastCheckpointIndex != -1 && !IsFinished)
-                {
-                    if (IsSpawned && NetworkManager != null && NetworkManager.IsListening) isWrongWay.Value = true;
-                    else offlineWrongWay = true;
-                }
-                else if (alignment > 0.1f && IsWrongWay)
-                {
-                    if (IsSpawned && NetworkManager != null && NetworkManager.IsListening) isWrongWay.Value = false;
-                    else offlineWrongWay = false;
+                    // Đánh giá trạng thái đi ngược chiều với khả năng chống báo sai khi ôm cua/drift
+                    EvaluateWrongWay(nextCp, totalCheckpoints);
                 }
             }
 
             if (IsFinished)
             {
                 // Người đã về đích giữ nguyên điểm số cao nhất theo thứ tự về đích
-                ProgressScore = 100_000_000f - finishTime;
+                ProgressScore = 10_000_000f + (100_000f - finishTime);
+            }
+            else if (cachedWaypoints != null && cachedWaypoints.WaypointCount >= 2)
+            {
+                // Sử dụng hàm tính điểm tổng tiến độ liên tục (mét) dọc theo tim đường đua
+                ProgressScore = cachedWaypoints.GetTotalProgress(CurrentLap, lastCheckpointIndex, transform.position);
+            }
+            else if (totalCheckpoints > 0)
+            {
+                // Fallback nếu không có TrackWaypoints: Sử dụng Checkpoints chuẩn hóa
+                float lapLength = totalCheckpoints * 100f;
+                int effectiveLap = Mathf.Max(0, CurrentLap - 1);
+                int effectiveCp = Mathf.Max(0, lastCheckpointIndex);
+                float cpProgress = (effectiveCp * 100f) + Mathf.Max(0f, 100f - distanceToNext);
+                ProgressScore = (effectiveLap * lapLength) + cpProgress;
+            }
+        }
+
+        /// <summary>
+        /// Đánh giá trạng thái đi ngược chiều với khả năng chống báo động giả (False Alarm)
+        /// khi ôm cua gắt, trượt drift hoặc đứng yên tại chỗ.
+        /// </summary>
+        private void EvaluateWrongWay(TrackCheckpoint nextCp, int totalCheckpoints)
+        {
+            if (IsFinished || lastCheckpointIndex == -1)
+            {
+                wrongWayTimer = 0f;
+                SetWrongWayState(false);
+                return;
+            }
+
+            // 1. Xác định hướng tiếp tuyến (Track Tangent) của đường đua tại vị trí hiện tại
+            Vector2 trackTangent = Vector2.zero;
+
+            if (cachedWaypoints == null)
+            {
+                cachedWaypoints = TrackWaypoints.Instance;
+            }
+
+            if (cachedWaypoints != null && cachedWaypoints.WaypointCount >= 2)
+            {
+                int closestWp = cachedWaypoints.GetClosestWaypointIndex(transform.position);
+                int nextWp = cachedWaypoints.GetNextWaypointIndex(closestWp);
+                trackTangent = ((Vector2)cachedWaypoints.GetWaypointPosition(nextWp) - (Vector2)cachedWaypoints.GetWaypointPosition(closestWp)).normalized;
             }
             else
             {
-                int effectiveLap = CurrentLap;
-                int effectiveCp = Mathf.Max(0, lastCheckpointIndex);
-                ProgressScore = (effectiveLap * 1_000_000f) + (effectiveCp * 10_000f) - distanceToNext;
+                // Fallback: Vector từ Checkpoint trước đến Checkpoint tiếp theo
+                int lastIdx = Mathf.Max(0, lastCheckpointIndex);
+                TrackCheckpoint lastCp = RaceManager.Instance.GetCheckpoint(lastIdx);
+                if (lastCp != null && nextCp != null && lastCp != nextCp)
+                {
+                    trackTangent = ((Vector2)nextCp.transform.position - (Vector2)lastCp.transform.position).normalized;
+                }
+                else if (nextCp != null)
+                {
+                    trackTangent = nextCp.transform.up; // Checkpoint có transform.up hướng theo đường đua
+                }
+            }
+
+            if (trackTangent.sqrMagnitude < 0.01f)
+            {
+                trackTangent = ((Vector2)nextCp.transform.position - (Vector2)transform.position).normalized;
+            }
+
+            // 2. Tính toán độ lệch hướng giữa mũi xe (transform.up) và tiếp tuyến đường
+            float headingDot = Vector2.Dot(transform.up, trackTangent);
+
+            // 3. Vận tốc xe di chuyển
+            float currentSpeed = (carController != null) ? carController.CurrentSpeed : 0f;
+            float forwardVelocity = (carController != null) ? carController.ForwardVelocity : 0f;
+            float velocityAlongTrack = (carController != null) ? Vector2.Dot(carController.Velocity, trackTangent) : 0f;
+
+            // 4. Điều kiện nghi vấn ngược chiều:
+            // - Mũi xe quay ngược với đường đua (headingDot < wrongWayDotThreshold, vd -0.38)
+            // - HOẶC xe đang thụt lùi mạnh dọc theo đường đua (velocityAlongTrack < -1.8 m/s hoặc forwardVelocity < -1.8 m/s)
+            // - VÀ xe đang thực sự di chuyển (currentSpeed > 1.2 m/s) hoặc đầu xe xoay ngược hẳn (headingDot < -0.7)
+            bool isHeadingBackwards = headingDot < wrongWayDotThreshold;
+            bool isMovingBackwards = velocityAlongTrack < -1.5f || forwardVelocity < -1.5f;
+            bool isActivelyWrong = (isHeadingBackwards && currentSpeed > 1.2f) ||
+                                  (headingDot < -0.65f) ||
+                                  isMovingBackwards;
+
+            if (isActivelyWrong)
+            {
+                wrongWayTimer += Time.deltaTime;
+                if (wrongWayTimer >= wrongWayConfirmTime)
+                {
+                    SetWrongWayState(true);
+                }
+            }
+            else
+            {
+                // Nếu xe đang quay đầu đúng hướng (headingDot > 0.15f) hoặc đang phóng nhanh theo hướng đua
+                if (headingDot > 0.15f || velocityAlongTrack > 1.0f)
+                {
+                    wrongWayTimer = Mathf.Max(0f, wrongWayTimer - Time.deltaTime * 3.5f);
+                    if (wrongWayTimer <= 0.2f)
+                    {
+                        SetWrongWayState(false);
+                    }
+                }
+            }
+        }
+
+        private void SetWrongWayState(bool wrong)
+        {
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+            {
+                if (IsServer && isWrongWay.Value != wrong)
+                {
+                    isWrongWay.Value = wrong;
+                }
+            }
+            else
+            {
+                offlineWrongWay = wrong;
             }
         }
 
@@ -190,14 +342,14 @@ namespace Worlzz.Race
             int cpIndex = checkpoint.CheckpointIndex;
             int totalCheckpoints = RaceManager.Instance != null ? RaceManager.Instance.TotalCheckpoints : 1;
 
-            // Nếu xe mới bắt đầu xuất phát và đi qua vạch số 0
+            // Nếu xe mới bắt đầu xuất phát và đi qua vạch số 0 (hoặc vạch số 1 nếu đệm)
             if (lastCheckpointIndex == -1)
             {
-                if (cpIndex == 0)
+                if (cpIndex == 0 || cpIndex == 1)
                 {
-                    lastCheckpointIndex = 0;
-                    if (IsSpawned && NetworkManager != null && NetworkManager.IsListening) isWrongWay.Value = false;
-                    else offlineWrongWay = false;
+                    lastCheckpointIndex = cpIndex;
+                    wrongWayTimer = 0f;
+                    SetWrongWayState(false);
                 }
                 return;
             }
@@ -210,6 +362,25 @@ namespace Worlzz.Race
                 // Nếu hoàn thành đủ 1 vòng (đi qua lại vạch đích 0)
                 if (cpIndex == 0)
                 {
+                    // Ghi nhận thời gian vòng vừa hoàn thành (Lap Time)
+                    if (currentLapStartTime > 0f)
+                    {
+                        float completedDuration = Time.time - currentLapStartTime;
+                        lastLapTime = completedDuration;
+                        currentLapStartTime = Time.time;
+
+                        string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+                        if (completedDuration < bestLapTime)
+                        {
+                            bestLapTime = completedDuration;
+                            hasNewBestLap = true;
+                            PlayerPrefs.SetFloat($"BestLap_{scene}", bestLapTime);
+                            PlayerPrefs.Save();
+                            OnNewPersonalBestLap?.Invoke(bestLapTime);
+                            Debug.Log($"[RaceProgressTracker] KỶ LỤC VÒNG ĐUA MỚI: {bestLapTime:F2}s!");
+                        }
+                    }
+
                     int nextLap = CurrentLap + 1;
                     if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
                     {
@@ -244,16 +415,20 @@ namespace Worlzz.Race
                 }
 
                 lastCheckpointIndex = cpIndex;
-                if (IsSpawned && NetworkManager != null && NetworkManager.IsListening) isWrongWay.Value = false;
-                else offlineWrongWay = false;
+                wrongWayTimer = 0f;
+                SetWrongWayState(false);
             }
             // Đi lùi: Cán vào Checkpoint ngay phía sau
             else if (cpIndex == (lastCheckpointIndex - 1 + totalCheckpoints) % totalCheckpoints)
             {
-                if (IsSpawned && NetworkManager != null && NetworkManager.IsListening) isWrongWay.Value = true;
-                else offlineWrongWay = true;
-                ulong myId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
-                Debug.LogWarning($"[Race] Xe [{myId}] đang ĐI NGƯỢC CHIỀU!");
+                // Chỉ kích hoạt cảnh báo nếu xe thực sự đang chuyển động lùi hoặc quay mũi xe lùi
+                if (carController != null && carController.ForwardVelocity < -0.5f)
+                {
+                    wrongWayTimer = wrongWayConfirmTime;
+                    SetWrongWayState(true);
+                    ulong myId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
+                    Debug.LogWarning($"[Race] Xe [{myId}] đang ĐI NGƯỢC CHIỀU!");
+                }
             }
             // Đi tắt / gian lận: Nhảy cóc checkpoint -> Bỏ qua không công nhận
         }

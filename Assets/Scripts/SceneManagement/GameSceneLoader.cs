@@ -34,6 +34,7 @@ namespace Worlzz.SceneManagement
         public const string SCENE_MAIN_MENU = "MainMenu_Scene";
         public const string SCENE_CITY_CIRCUIT = "Track01_CityCircuit";
         public const string SCENE_INDUSTRIAL = "Track02_Industrial";
+        public const string SCENE_GRAND_PRIX = "Track03_GrandPrix";
 
         [Header("State")]
         public bool isLoadingScene = false;
@@ -70,10 +71,11 @@ namespace Worlzz.SceneManagement
 
         private void HandleLocalSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (scene.name == SCENE_CITY_CIRCUIT || scene.name == SCENE_INDUSTRIAL)
+            if (scene.name == SCENE_CITY_CIRCUIT || scene.name == SCENE_INDUSTRIAL || scene.name == SCENE_GRAND_PRIX)
             {
                 currentLoadedSceneName = scene.name;
                 isLoadingScene = false;
+                Time.timeScale = 1.0f;
                 if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
                 {
                     StartCoroutine(SetupRaceAfterAllLoaded());
@@ -197,7 +199,7 @@ namespace Worlzz.SceneManagement
                     isLoadingScene = false;
 
                     // Chỉ spawn xe nếu đang tải vào Scene bản đồ đua
-                    if (sceneEvent.SceneName == SCENE_CITY_CIRCUIT || sceneEvent.SceneName == SCENE_INDUSTRIAL)
+                    if (sceneEvent.SceneName == SCENE_CITY_CIRCUIT || sceneEvent.SceneName == SCENE_INDUSTRIAL || sceneEvent.SceneName == SCENE_GRAND_PRIX)
                     {
                         StartCoroutine(SetupRaceAfterAllLoaded());
                     }
@@ -265,6 +267,14 @@ namespace Worlzz.SceneManagement
                         Debug.Log($"[GameSceneLoader] Đã spawn xe cho Client [{clientId}] tại ô #{index + 1} ({spawnPos}).");
                     }
 
+                    if (carInstance.TryGetComponent<Worlzz.Car.CarVisuals>(out var visuals))
+                    {
+                        int chosenVariant = (Worlzz.Network.LobbyManager.Instance != null)
+                            ? Worlzz.Network.LobbyManager.Instance.GetPlayerCarVariant(clientId)
+                            : (int)clientId % 9;
+                        visuals.SetVariant(chosenVariant);
+                    }
+
                     index++;
                 }
             }
@@ -275,6 +285,10 @@ namespace Worlzz.SceneManagement
                 Quaternion spawnRot = (spawnPoints != null && spawnPoints.Length > 0 && spawnPoints[0] != null) ? spawnPoints[0].rotation : Quaternion.identity;
                 GameObject carInstance = Instantiate(carPrefab, spawnPos, spawnRot);
                 carInstance.name = "Player_Car";
+                if (carInstance.TryGetComponent<Worlzz.Car.CarVisuals>(out var pVisuals))
+                {
+                    pVisuals.SetVariant(PlayerPrefs.GetInt("SelectedCarVariant", 0));
+                }
                 index = 1;
             }
 
@@ -331,6 +345,12 @@ namespace Worlzz.SceneManagement
                     {
                         netObj.Spawn(true);
                     }
+
+                    if (botInstance.TryGetComponent<Worlzz.Car.CarVisuals>(out var botVisuals))
+                    {
+                        botVisuals.SetVariant(botNumber);
+                    }
+
                     Debug.Log($"[GameSceneLoader] Đã sinh AI Bot #{botNumber} tại ô #{index + 1} ({spawnPos}).");
 
                     index++;
@@ -338,8 +358,16 @@ namespace Worlzz.SceneManagement
                 }
             }
 
-            // Chờ 0.5s ổn định kết nối, sau đó kích hoạt đếm ngược 3-2-1
-            yield return new WaitForSeconds(0.5f);
+            // Liên kết ngay lập tức HUD, Camera và Minimap với xe vừa sinh
+            Worlzz.UI.PlayerHUDController.Instance?.FindLocalPlayerCar();
+            Camera.SmoothFollowCamera2D.Instance?.FindLocalPlayerCar();
+
+            // Chờ 0.25s ổn định kết nối, sau đó kích hoạt đếm ngược 3-2-1
+            yield return new WaitForSeconds(0.25f);
+
+            // Đảm bảo quét lại lần nữa trước khi đếm ngược
+            Worlzz.UI.PlayerHUDController.Instance?.FindLocalPlayerCar();
+            Camera.SmoothFollowCamera2D.Instance?.FindLocalPlayerCar();
 
             if (RaceManager.Instance != null)
             {

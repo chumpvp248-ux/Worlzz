@@ -123,12 +123,20 @@ namespace Worlzz.Audio
         {
             if (engineAudioSource == null) return;
 
-            // Lấy vận tốc hiện tại từ Rigidbody2D của xe (tương thích Unity 6 & các bản trước)
+            // Lấy vận tốc từ carController (tự động nhận diện cả Server Physics và Client Observed Velocity)
+            float currentSpeed = 0f;
+            if (carController != null)
+            {
+                currentSpeed = carController.CurrentSpeed;
+            }
+            else if (rb != null)
+            {
 #if UNITY_6000_0_OR_NEWER
-            float currentSpeed = rb != null ? rb.linearVelocity.magnitude : (carController != null ? carController.CurrentSpeed : 0f);
+                currentSpeed = rb.simulated ? rb.linearVelocity.magnitude : 0f;
 #else
-            float currentSpeed = rb != null ? rb.velocity.magnitude : (carController != null ? carController.CurrentSpeed : 0f);
+                currentSpeed = rb.simulated ? rb.velocity.magnitude : 0f;
 #endif
+            }
 
             // Tốc độ tối đa quy chuẩn
             float maxSpeedLimit = (carController != null && carController.MaxSpeed > 0f) ? carController.MaxSpeed : topSpeedReference;

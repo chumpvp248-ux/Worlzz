@@ -5,12 +5,13 @@ using UnityEngine;
 namespace Worlzz.Combat
 {
     /// <summary>
-    /// Hộp vật phẩm (Item Box) đặt dọc đường đua.
-    /// - Chỉ Server phát hiện va chạm qua OnTriggerEnter2D.
-    /// - Random ra Item (Rocket, OilSlick, Nitro) và cấp cho xe nhặt được.
-    /// - Tự động ẩn đi và hồi sinh lại sau 5 giây.
+    /// Hộp vật phẩm (Item Box) phong cách Mario Kart đặt dọc đường đua:
+    /// - Tự động lơ lửng và xoay tròn thu hút người chơi.
+    /// - Nhận diện va chạm vật lý 2D nhạy bén (OnTriggerEnter2D & OnTriggerStay2D).
+    /// - Hỗ trợ cả chế độ Offline Singleplayer lẫn Wi-Fi Multiplayer Netcode.
+    /// - Khi xe cán qua: vỡ hộp tạo hiệu ứng âm thanh và kích hoạt vòng quay roulette vật phẩm.
+    /// - Tự động hồi sinh sau 5 giây với hiệu ứng nảy phóng to (Pop-in).
     /// </summary>
-    [RequireComponent(typeof(NetworkObject))]
     [RequireComponent(typeof(Collider2D))]
     public class ItemBoxSpawner : NetworkBehaviour
     {
@@ -22,17 +23,40 @@ namespace Worlzz.Combat
         [Tooltip("Tốc độ tự xoay góc hộp quà tạo hiệu ứng sinh động.")]
         [SerializeField] private float rotationSpeed = 90f;
 
+        [Tooltip("Biên độ nhấp nhô lơ lửng.")]
+        [SerializeField] private float bobbingAmplitude = 0.12f;
+        [SerializeField] private float bobbingFrequency = 3.5f;
+
         [Header("VFX (Optional)")]
         [SerializeField] private GameObject pickupVfxPrefab;
 
         private Collider2D boxCollider;
         private SpriteRenderer[] boxRenderers;
+        private Rigidbody2D rb2d;
         private bool isAvailable = true;
+        private Vector3 initialLocalPos;
+        private float bobbingOffset;
+        private Coroutine respawnCoroutine;
+
+        public bool IsAvailable => isAvailable;
 
         private void Awake()
         {
             boxCollider = GetComponent<Collider2D>();
             boxRenderers = GetComponentsInChildren<SpriteRenderer>();
+
+            // Đảm bảo có Rigidbody2D Kinematic để Box2D luôn kích hoạt trigger 100% tin cậy khi xe chạm vào
+            rb2d = GetComponent<Rigidbody2D>();
+            if (rb2d == null)
+            {
+                rb2d = gameObject.AddComponent<Rigidbody2D>();
+            }
+            rb2d.bodyType = RigidbodyType2D.Kinematic;
+            rb2d.simulated = true;
+            rb2d.useFullKinematicContacts = true;
+
+            initialLocalPos = transform.localPosition;
+            bobbingOffset = Random.Range(0f, Mathf.PI * 2f);
         }
 
         public override void OnNetworkSpawn()
@@ -44,52 +68,106 @@ namespace Worlzz.Combat
 
         private void Update()
         {
-            // Hiệu ứng xoay tròn nhẹ hộp quà ở phía Client/Host
-            if (isAvailable)
-            {
-                transform.Rotate(0f, 0f, rotationSpeed * Time.deltaTime);
-            }
+            if (!isAvailable) return;
+
+            // 1. Hiệu ứng xoay tròn nhẹ hộp quà
+            transform.Rotate(0f, 0f, rotationSpeed * Time.deltaTime);
+
+            // 2. Hiệu ứng nhấp nhô lơ lửng phong cách Mario Kart
+            float yOffset = Mathf.Sin(Time.time * bobbingFrequency + bobbingOffset) * bobbingAmplitude;
+            transform.localPosition = initialLocalPos + new Vector3(0f, yOffset, 0f);
         }
 
-        private void OnTriggerEnter2D(Collider2D other)
+        private void OnTriggerEnter2D(Collider2D other) => ProcessCarContact(other);
+        private void OnTriggerStay2D(Collider2D other) => ProcessCarContact(other);
+
+        private void ProcessCarContact(Collider2D other)
         {
-            // Kiểm tra quyền Server (hoặc local khi chơi offline)
-            bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
-            if (!isServer || !isAvailable) return;
+            if (!isAvailable) return;
 
             CarWeaponController weapon = other.GetComponentInParent<CarWeaponController>();
-            if (weapon != null)
+            if (weapon == null) return;
+
+            // Kiểm tra xem xe này có thể nhận item không (chưa có item và không đang quay roulette)
+            if (!weapon.CanCollectItem()) return;
+
+            ExecutePickup(weapon);
+        }
+
+        /// <summary>
+        /// Cho phép CarWeaponController chủ động kích hoạt nhặt hộp quà (Cơ chế dự phòng 2 chiều).
+        /// </summary>
+        public void CollectByCar(CarWeaponController weapon)
+        {
+            if (!isAvailable || weapon == null) return;
+            if (!weapon.CanCollectItem()) return;
+
+            ExecutePickup(weapon);
+        }
+
+        private void ExecutePickup(CarWeaponController weapon)
+        {
+            if (!isAvailable) return;
+
+            bool isNetworked = (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening);
+
+            if (isNetworked && IsSpawned)
             {
-                // Nếu xe chưa có item thì random cấp item mới
-                if (weapon.CurrentItem == ItemType.None)
+                if (IsServer)
                 {
-                    ItemType randomItem = GetRandomItem();
-                    weapon.GiveItem(randomItem);
-
-                    // Tạm ẩn hộp quà và đếm ngược hồi sinh
                     isAvailable = false;
-                    if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+                    weapon.CollectFromItemBox();
+                    SetBoxActiveClientRpc(false, transform.position);
+
+                    if (respawnCoroutine != null) StopCoroutine(respawnCoroutine);
+                    respawnCoroutine = StartCoroutine(RespawnRoutine());
+                }
+                else if (weapon.IsOwner)
+                {
+                    // Dự đoán cục bộ trên Client (Local Prediction) cho cảm giác mượt mà tức thì
+                    isAvailable = false;
+                    SetVisualAndCollider(false);
+                    weapon.CollectFromItemBox();
+
+                    Worlzz.Audio.AudioManager.Instance?.PlayPickup(transform.position);
+                    if (pickupVfxPrefab != null)
                     {
-                        SetBoxActiveClientRpc(false, transform.position);
-                    }
-                    else
-                    {
-                        SetVisualAndCollider(false);
-                        Worlzz.Audio.AudioManager.Instance?.PlayPickup(transform.position);
+                        Instantiate(pickupVfxPrefab, transform.position, Quaternion.identity);
                     }
 
-                    StartCoroutine(RespawnRoutine());
+                    // Gửi yêu cầu lên Server để Server phát ClientRpc đồng bộ cho tất cả và kích hoạt hồi sinh
+                    RequestPickupServerRpc(weapon.NetworkObjectId);
                 }
+            }
+            else
+            {
+                // Chế độ Offline Singleplayer
+                isAvailable = false;
+                weapon.CollectFromItemBox();
+                SetVisualAndCollider(false);
+
+                Worlzz.Audio.AudioManager.Instance?.PlayPickup(transform.position);
+                if (pickupVfxPrefab != null)
+                {
+                    Instantiate(pickupVfxPrefab, transform.position, Quaternion.identity);
+                }
+
+                if (respawnCoroutine != null) StopCoroutine(respawnCoroutine);
+                respawnCoroutine = StartCoroutine(RespawnRoutine());
             }
         }
 
-        private ItemType GetRandomItem()
+        [ServerRpc(RequireOwnership = false)]
+        private void RequestPickupServerRpc(ulong carNetId)
         {
-            // Tỉ lệ: Rocket 35%, OilSlick 35%, Nitro 30%
-            float roll = Random.value;
-            if (roll < 0.35f) return ItemType.Rocket;
-            if (roll < 0.70f) return ItemType.OilSlick;
-            return ItemType.Nitro;
+            if (!isAvailable) return;
+            isAvailable = false;
+
+            // Đồng bộ ẩn hộp quà tới mọi người chơi
+            SetBoxActiveClientRpc(false, transform.position);
+
+            if (respawnCoroutine != null) StopCoroutine(respawnCoroutine);
+            respawnCoroutine = StartCoroutine(RespawnRoutine());
         }
 
         private IEnumerator RespawnRoutine()
@@ -97,14 +175,39 @@ namespace Worlzz.Combat
             yield return new WaitForSeconds(respawnDuration);
 
             isAvailable = true;
-            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+
+            bool isNetworked = (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening);
+            if (isNetworked && IsSpawned)
             {
-                SetBoxActiveClientRpc(true, transform.position);
+                if (IsServer)
+                {
+                    SetBoxActiveClientRpc(true, transform.position);
+                }
             }
             else
             {
                 SetVisualAndCollider(true);
+                StartCoroutine(PopInAnimation());
             }
+        }
+
+        private IEnumerator PopInAnimation()
+        {
+            Vector3 originalScale = Vector3.one;
+            float duration = 0.35f;
+            float elapsed = 0f;
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = elapsed / duration;
+                // Hiệu ứng nảy Elastic / Overshoot
+                float scale = Mathf.Sin(t * Mathf.PI * 0.5f);
+                if (t > 0.8f) scale = 1.0f + Mathf.Sin((t - 0.8f) * Mathf.PI * 5f) * 0.15f;
+                transform.localScale = originalScale * Mathf.Clamp01(scale);
+                yield return null;
+            }
+            transform.localScale = originalScale;
         }
 
         [ClientRpc]
@@ -119,8 +222,11 @@ namespace Worlzz.Combat
                 {
                     Instantiate(pickupVfxPrefab, pos, Quaternion.identity);
                 }
-
                 Worlzz.Audio.AudioManager.Instance?.PlayPickup(pos);
+            }
+            else
+            {
+                StartCoroutine(PopInAnimation());
             }
         }
 

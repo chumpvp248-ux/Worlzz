@@ -96,6 +96,7 @@ public static class AutonomousAutoQA
             TestMainMenuSceneAndUI();
             TestTrack01CityCircuitScene();
             TestTrack02IndustrialScene();
+            TestTrack03GrandPrixScene();
 
             // 4. Tổng kết báo cáo QA
             SaveQAReport();
@@ -307,15 +308,32 @@ public static class AutonomousAutoQA
             {
                 // Test ban đầu rỗng
                 AddTest("Weapons", "InitialItemNone", weapon.CurrentItem == ItemType.None, "Item ban đầu là None");
+                AddTest("Weapons", "CanCollectItemWhenEmpty", weapon.CanCollectItem(), "Xe có thể ăn vật phẩm khi ô trống");
 
                 // Test nhận Item Rocket
                 weapon.GiveItem(ItemType.Rocket);
                 AddTest("Weapons", "GiveItemRocket", weapon.CurrentItem == ItemType.Rocket, "Đã nhặt Rocket");
 
-                // Test sử dụng Item
+                // Test sử dụng Item Rocket
                 weapon.TriggerUseItem();
                 AddTest("Weapons", "UseItemConsumesInventory", weapon.CurrentItem == ItemType.None,
                     "Sau khi bắn, ô item được dọn về None");
+
+                // Test nhận và sử dụng Star (Ngôi Sao Bất Tử Mario Kart)
+                weapon.GiveItem(ItemType.Star);
+                AddTest("Weapons", "GiveItemStar", weapon.CurrentItem == ItemType.Star, "Đã nhặt Ngôi Sao Bất Tử");
+                weapon.TriggerUseItem();
+                AddTest("Weapons", "StarmanActivated", weapon.IsStarmanActive, "Kích hoạt hiệu ứng Starman thành công");
+
+                // Test nhận và sử dụng Nitro
+                weapon.GiveItem(ItemType.Nitro);
+                AddTest("Weapons", "GiveItemNitro", weapon.CurrentItem == ItemType.Nitro, "Đã nhặt Nitro Boost");
+                weapon.TriggerUseItem();
+
+                // Test nhận và sử dụng Oil Slick
+                weapon.GiveItem(ItemType.OilSlick);
+                AddTest("Weapons", "GiveItemOilSlick", weapon.CurrentItem == ItemType.OilSlick, "Đã nhặt Bẫy Dầu");
+                weapon.TriggerUseItem();
             }
         }
         finally
@@ -333,11 +351,144 @@ public static class AutonomousAutoQA
         {
             RaceManager raceMgr = go.AddComponent<RaceManager>();
             AddTest("Race", "RaceManagerCreation", raceMgr != null, "RaceManager khởi tạo thành công");
-            AddTest("Race", "CanDriveProperty", raceMgr.CanDrive, "Trạng thái CanDrive hoạt động chính xác");
+            // Khi ở trạng thái Waiting hoặc Countdown, CanDrive phải bằng false (khóa điều khiển xe)
+            bool lockedInitially = !raceMgr.CanDrive;
+            AddTest("Race", "CanDriveProperty", lockedInitially, "Trạng thái CanDrive khóa xe chuẩn xác trước khi xuất phát");
         }
         finally
         {
             UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        // Kiểm thử thuật toán đo tiến độ đường đua liên tục TrackWaypoints
+        GameObject wpRoot = new GameObject("QA_Waypoints_Test");
+        try
+        {
+            var waypointsComp = wpRoot.AddComponent<Worlzz.AI.TrackWaypoints>();
+            GameObject wp0 = new GameObject("WP0"); wp0.transform.SetParent(wpRoot.transform); wp0.transform.position = new Vector3(0, 0, 0); // Vạch xuất phát
+            GameObject wp1 = new GameObject("WP1"); wp1.transform.SetParent(wpRoot.transform); wp1.transform.position = new Vector3(0, 100, 0);
+            GameObject wp2 = new GameObject("WP2"); wp2.transform.SetParent(wpRoot.transform); wp2.transform.position = new Vector3(100, 100, 0);
+            GameObject wp3 = new GameObject("WP3"); wp3.transform.SetParent(wpRoot.transform); wp3.transform.position = new Vector3(100, 0, 0);
+
+            waypointsComp.AutoCollectChildren();
+            waypointsComp.PrecomputeTrackMetrics();
+
+            float totalLen = waypointsComp.TotalTrackLength;
+            AddTest("Ranking", "TrackLengthComputation", Mathf.Approximately(totalLen, 400f), $"Chiều dài đường đua chuẩn xác: {totalLen:F1}m (kỳ vọng 400m)");
+
+            // Kiểm thử lưới xuất phát (xe đứng sau vạch xuất phát tại y = -10 và y = -2)
+            float progPole = waypointsComp.GetTotalProgress(1, -1, new Vector3(0, -2, 0));
+            float progSlot8 = waypointsComp.GetTotalProgress(1, -1, new Vector3(0, -10, 0));
+
+            AddTest("Ranking", "StartingGridProgressNegative", progPole < 0 && progSlot8 < 0,
+                $"Điểm trên lưới xuất phát âm hợp lệ: Pole={progPole:F1}m, Slot8={progSlot8:F1}m");
+            AddTest("Ranking", "StartingGridOrderPoleAhead", progPole > progSlot8,
+                "Pole position đứng gần vạch hơn có điểm tiến độ cao hơn Slot 8");
+
+            // Kiểm thử tính liên tục khi vượt vạch xuất phát: y = -0.5m -> y = +0.5m
+            float progBeforeStart = waypointsComp.GetTotalProgress(1, -1, new Vector3(0, -0.5f, 0));
+            float progAfterStart = waypointsComp.GetTotalProgress(1, 0, new Vector3(0, 0.5f, 0));
+            bool smoothCrossing = progAfterStart > progBeforeStart && (progAfterStart - progBeforeStart) < 2.0f;
+            AddTest("Ranking", "StartLineCrossingSmoothness", smoothCrossing,
+                $"Cán qua vạch xuất phát tăng mượt mà: {progBeforeStart:F2}m -> {progAfterStart:F2}m (không tụt điểm)");
+
+            // Kiểm thử sang vòng mới (Lap 1 sang Lap 2)
+            float progEndLap1 = waypointsComp.GetTotalProgress(1, 3, new Vector3(99.5f, 0, 0)); // Gần về đích vòng 1
+            float progStartLap2 = waypointsComp.GetTotalProgress(2, 0, new Vector3(0, 0.5f, 0)); // Vừa qua vạch vào vòng 2
+            AddTest("Ranking", "LapTransitionContinuous", progStartLap2 > progEndLap1,
+                $"Chuyển sang vòng 2 điểm tiến độ tăng liên tục: {progEndLap1:F1}m -> {progStartLap2:F1}m");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(wpRoot);
+        }
+
+        // Kiểm thử hệ thống mã phòng Internet Join Code
+        string testIp = "14.232.18.95";
+        ushort testPort = 7777;
+        string code = Worlzz.Network.RoomCodeManager.EncodeRoomCode(testIp, testPort);
+        bool codeValid = !string.IsNullOrEmpty(code) && code.StartsWith("WZ-") && code.Length == 13;
+        AddTest("JoinCode", "RoomCodeEncoding", codeValid, $"Mã phòng tạo thành công: {code} ({code.Length} ký tự)");
+
+        bool decodeSuccess = Worlzz.Network.RoomCodeManager.TryDecodeRoomCode(code, out string decodedIp, out ushort decodedPort, out string err);
+        bool ipMatch = (decodedIp == testIp) && (decodedPort == testPort);
+        AddTest("JoinCode", "RoomCodeDecoding", decodeSuccess && ipMatch, $"Giải mã chính xác: {decodedIp}:{decodedPort}");
+
+        // Kiểm thử gõ chữ thường và bỏ dấu gạch ngang
+        string looseCode = code.ToLower().Replace("-", " ");
+        bool looseSuccess = Worlzz.Network.RoomCodeManager.TryDecodeRoomCode(looseCode, out string looseIp, out ushort loosePort, out _);
+        AddTest("JoinCode", "CaseAndDashInsensitive", looseSuccess && looseIp == testIp, "Hỗ trợ gõ chữ thường và dán có dấu cách/gạch nối");
+
+        // Kiểm thử bắt lỗi gõ sai chính tả (Checksum CRC mismatch)
+        char[] corruptedChars = code.ToCharArray();
+        corruptedChars[corruptedChars.Length - 1] = (corruptedChars[corruptedChars.Length - 1] == 'A') ? 'B' : 'A';
+        string corruptedCode = new string(corruptedChars);
+        bool corruptCaught = !Worlzz.Network.RoomCodeManager.TryDecodeRoomCode(corruptedCode, out _, out _, out string corruptErr);
+        AddTest("JoinCode", "ChecksumTamperDetection", corruptCaught, $"Bắt lỗi gõ sai mã tức thì: {corruptErr}");
+
+        // Kiểm thử Giao diện Phòng chờ Đồng bộ Hai Chiều (Two-Way Cyberpunk Lobby)
+        GameObject lobbyTester = new GameObject("QA_Lobby_Tester");
+        try
+        {
+            var lobby = lobbyTester.AddComponent<LobbyManager>();
+            lobby.playerSlots.Clear();
+            lobby.playerSlots.Add(new LobbyManager.PlayerSlotData
+            {
+                ClientId = 0,
+                IsHost = true,
+                IsReady = true,
+                SelectedCarVariant = 3,
+                PlayerName = "Chủ phòng"
+            });
+            lobby.playerSlots.Add(new LobbyManager.PlayerSlotData
+            {
+                ClientId = 1,
+                IsHost = false,
+                IsReady = false,
+                SelectedCarVariant = 5,
+                PlayerName = "Tay đua 2"
+            });
+
+            // 1. Kiểm thử truy vấn xe đã chọn của từng người chơi
+            bool hostCarOk = lobby.GetPlayerCarVariant(0) == 3;
+            bool clientCarOk = lobby.GetPlayerCarVariant(1) == 5;
+            AddTest("LobbyTwoWay", "PlayerCarVariantRetrieval", hostCarOk && clientCarOk, "Lobby lưu và truy vấn chính xác mẫu xe của Host (#3) và Client (#5)");
+
+            // 2. Kiểm thử kiểm tra trạng thái Ready (Khách chưa sẵn sàng)
+            bool notAllReady = !lobby.AreAllClientsReady();
+            AddTest("LobbyTwoWay", "ClientNotReadyCheck", notAllReady, "Hệ thống phát hiện chính xác khi Client chưa bấm Sẵn sàng");
+
+            // 3. Khi khách bấm Sẵn sàng
+            var clientSlot = lobby.playerSlots[1];
+            clientSlot.IsReady = true;
+            lobby.playerSlots[1] = clientSlot;
+            bool allReady = lobby.AreAllClientsReady();
+            AddTest("LobbyTwoWay", "ClientReadyCheck", allReady, "Hệ thống phát hiện chính xác khi tất cả Client đã Sẵn sàng");
+
+            // 4. Kiểm thử tuần tự hóa JSON gói tin đồng bộ Lobby
+            var syncMsg = new LobbyManager.LobbySyncMessage
+            {
+                trackIndex = 2,
+                fillBots = true,
+                isCoop = true,
+                roomCode = "WZ-TEST-ROOM1",
+                slots = new List<LobbyManager.PlayerSlotData>(lobby.playerSlots)
+            };
+            string syncJson = JsonUtility.ToJson(syncMsg);
+            var deserializedSync = JsonUtility.FromJson<LobbyManager.LobbySyncMessage>(syncJson);
+            bool syncOk = deserializedSync != null && deserializedSync.slots.Count == 2 && deserializedSync.slots[1].SelectedCarVariant == 5;
+            AddTest("LobbyTwoWay", "LobbySyncSerialization", syncOk, "Đóng gói và giải mã gói tin đồng bộ phòng thời gian thực qua mạng thành công");
+
+            // 5. Kiểm thử gói tin ClientUpdateMessage
+            var updateMsg = new LobbyManager.ClientUpdateMessage { carVariant = 4, isReady = true, playerName = "Client1" };
+            string updateJson = JsonUtility.ToJson(updateMsg);
+            var deserializedUpdate = JsonUtility.FromJson<LobbyManager.ClientUpdateMessage>(updateJson);
+            bool updateOk = deserializedUpdate != null && deserializedUpdate.carVariant == 4 && deserializedUpdate.isReady;
+            AddTest("LobbyTwoWay", "ClientUpdateSerialization", updateOk, "Đóng gói tin nhắn đổi xe và sẵn sàng của Client thành công");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(lobbyTester);
         }
     }
 
@@ -537,6 +688,34 @@ public static class AutonomousAutoQA
 
         string shot2 = $"{SCREENSHOTS_DIR}/Track02_Industrial_hazards_active.png";
         CaptureCameraToPNG(cam, shot2, 1920, 1080, "Khu vực cạm bẫy nguy hiểm: Đoàn tàu và vũng hoá chất");
+    }
+
+    private static void TestTrack03GrandPrixScene()
+    {
+        Debug.Log("\n--- [AutonomousAutoQA] KIỂM THỬ TRỰC QUAN: TRACK 03 GRAND PRIX ---");
+        string scenePath = "Assets/Scenes/Track03_GrandPrix.unity";
+        var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+
+        AddTest("Scenes", "Track03_GrandPrix_Loaded", scene.IsValid(), $"Nạp scene {scenePath}");
+        if (!scene.IsValid()) return;
+
+        Camera cam = Camera.main ?? UnityEngine.Object.FindAnyObjectByType<Camera>();
+        AddTest("Track03_Visual", "MainCameraExists", cam != null, "Camera chính tồn tại");
+
+        bool hasWaypoints = UnityEngine.Object.FindAnyObjectByType<TrackWaypoints>() != null;
+        AddTest("Track03_Road", "TrackWaypointsExists", hasWaypoints, "Chuỗi Waypoint tim đường đua F1");
+
+        bool hasCheckpoints = UnityEngine.Object.FindObjectsByType<TrackCheckpoint>().Length >= 8;
+        AddTest("Track03_Road", "TrackCheckpointsComplete", hasCheckpoints, "Hệ thống Checkpoint đường đua đầy đủ");
+
+        bool hasSpawns = UnityEngine.Object.FindAnyObjectByType<TrackSpawnPoints>() != null;
+        AddTest("Track03_Road", "TrackSpawnPointsExists", hasSpawns, "Vạch lưới xuất phát 8 xe (Starting Grid)");
+
+        Canvas canvas = UnityEngine.Object.FindAnyObjectByType<Canvas>();
+        PrepareCanvasForCameraRender(canvas, cam);
+
+        string shot1 = $"{SCREENSHOTS_DIR}/Track03_GrandPrix_overview.png";
+        CaptureCameraToPNG(cam, shot1, 1920, 1080, "Toàn cảnh đường đua F1 Grand Prix Mini Pixel Pack 2");
     }
 
     private static void PrepareCanvasForCameraRender(Canvas canvas, Camera cam)

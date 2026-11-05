@@ -1,3 +1,5 @@
+using System;
+using System.Collections;
 using Unity.Netcode;
 using UnityEngine;
 using Worlzz.Car;
@@ -9,8 +11,14 @@ using UnityEngine.InputSystem;
 namespace Worlzz.Combat
 {
     /// <summary>
-    /// Quản lý túi vũ khí của xe, kích hoạt item khi bấm Space
-    /// và sinh (Spawn) tên lửa, bẫy dầu hoặc kích hoạt Nitro trên Server.
+    /// Hệ thống quản lý và kích hoạt vũ khí chiến đấu phong cách Mario Kart:
+    /// - Cơ chế quay thưởng Roulette vật phẩm sống động khi cán vỡ hộp quà ItemBox.
+    /// - Cho phép bấm [SPACE] dừng sớm vòng quay (Stop Roulette) như Mario Kart nguyên bản.
+    /// - Cung cấp 4 loại vật phẩm chiến lược:
+    ///   1. Rocket: Tên lửa tầm nhiệt tự động lock-on đối thủ phía trước, gây nổ và xoay mất lái 360°.
+    ///   2. OilSlick: Vũng dầu bẫy - Thả sau đuôi hoặc Ném về phía trước (Giữ W + Space).
+    ///   3. Nitro: Cú phóng tốc độ cực mạnh kèm âm thanh turbo rực lửa.
+    ///   4. Star: Ngôi sao bất tử Mario Kart - Xe phát sáng cầu vồng, tăng tốc, bất tử và húc văng đối thủ.
     /// </summary>
     [RequireComponent(typeof(NetworkObject))]
     [RequireComponent(typeof(TopDownCarController))]
@@ -24,14 +32,18 @@ namespace Worlzz.Combat
         [SerializeField] private GameObject oilSlickPrefab;
 
         [Header("Nitro Settings")]
-        [SerializeField] private float nitroImpulse = 20f;
-        [SerializeField] private float nitroSpeedMultiplier = 1.35f;
-        [SerializeField] private float nitroDuration = 2.5f;
+        [SerializeField] private float nitroImpulse = 24f;
+        [SerializeField] private float nitroSpeedMultiplier = 1.45f;
+        [SerializeField] private float nitroDuration = 2.8f;
+
+        [Header("Starman (Mario Kart Super Star) Settings")]
+        [SerializeField] private float starDuration = 5.5f;
+        [SerializeField] private float starSpeedMultiplier = 1.38f;
 
         [Header("VFX (Optional)")]
         [SerializeField] private GameObject nitroVfxPrefab;
 
-        [Header("State")]
+        [Header("State (Network Synchronized)")]
         [Tooltip("Item hiện tại xe đang giữ, đồng bộ từ Server cho tất cả Client.")]
         public NetworkVariable<ItemType> currentItem = new NetworkVariable<ItemType>(
             ItemType.None,
@@ -42,6 +54,21 @@ namespace Worlzz.Combat
         private ItemType offlineItem = ItemType.None;
         private TopDownCarController carController;
         private CarHealthAndCombat carHealth;
+        private SpriteRenderer[] carRenderers;
+        private Color[] originalRendererColors;
+
+        // Trạng thái Roulette phong cách Mario Kart
+        public bool IsRollingRoulette { get; private set; } = false;
+        public ItemType RoulettePreviewItem { get; private set; } = ItemType.None;
+        public bool IsStarmanActive { get; private set; } = false;
+
+        private Coroutine rouletteCoroutine;
+        private Coroutine starmanCoroutine;
+
+        // Static events cho PlayerHUDController kết nối mượt mà
+        public static event Action<ItemType> OnLocalPlayerItemChanged;
+        public static event Action OnLocalPlayerRouletteStarted;
+        public static event Action<ItemType> OnLocalPlayerRouletteTick;
 
         public ItemType CurrentItem => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? currentItem.Value : offlineItem;
 
@@ -49,6 +76,18 @@ namespace Worlzz.Combat
         {
             if (carController == null) carController = GetComponent<TopDownCarController>();
             if (carHealth == null) carHealth = GetComponent<CarHealthAndCombat>();
+            if (carRenderers == null || carRenderers.Length == 0)
+            {
+                carRenderers = GetComponentsInChildren<SpriteRenderer>();
+                if (carRenderers != null && carRenderers.Length > 0)
+                {
+                    originalRendererColors = new Color[carRenderers.Length];
+                    for (int i = 0; i < carRenderers.Length; i++)
+                    {
+                        originalRendererColors[i] = carRenderers[i].color;
+                    }
+                }
+            }
         }
 
         private void Awake()
@@ -56,9 +95,30 @@ namespace Worlzz.Combat
             EnsureComponents();
         }
 
+        public override void OnNetworkSpawn()
+        {
+            base.OnNetworkSpawn();
+            currentItem.OnValueChanged += HandleNetworkItemChanged;
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            base.OnNetworkDespawn();
+            currentItem.OnValueChanged -= HandleNetworkItemChanged;
+        }
+
+        private void HandleNetworkItemChanged(ItemType previous, ItemType current)
+        {
+            bool isLocalCar = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsOwner : true;
+            if (isLocalCar)
+            {
+                OnLocalPlayerItemChanged?.Invoke(current);
+            }
+        }
+
         private void Update()
         {
-            // Chỉ người lái xe cục bộ mới nhận input kích hoạt vũ khí
+            // Chỉ người lái xe cục bộ mới nhận input điều khiển sử dụng vũ khí
             bool isLocalCar = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsOwner : true;
             if (!isLocalCar) return;
 
@@ -68,20 +128,31 @@ namespace Worlzz.Combat
             // Nếu xe đang bị nổ chờ hồi sinh thì không thể dùng item
             if (carHealth != null && carHealth.IsDead) return;
 
-            // Nếu đang có item và người chơi nhấn phím Space
-            if (CurrentItem != ItemType.None && IsActivateItemPressed())
+            // Kiểm tra phím bấm Space / Enter / E / Click chuột
+            if (IsActivateItemPressed())
             {
-                TriggerUseItem();
+                // Nếu đang quay Roulette, bấm Space sẽ chốt dừng Roulette ngay lập tức (Mario Kart Style)
+                if (IsRollingRoulette)
+                {
+                    StopRouletteEarly();
+                    return;
+                }
+
+                // Nếu đang có item thì kích hoạt sử dụng
+                if (CurrentItem != ItemType.None)
+                {
+                    TriggerUseItem();
+                }
             }
         }
 
-        private bool IsActivateItemPressed()
+        public bool IsActivateItemPressed()
         {
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
             {
-                if (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.enterKey.wasPressedThisFrame
-                    || Keyboard.current.numpadEnterKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame
+                if (Keyboard.current.spaceKey.wasPressedThisFrame || Keyboard.current.enterKey.wasPressedThisFrame
+                    || Keyboard.current.numpadEnterKey.wasPressedThisFrame || Keyboard.current.eKey.wasPressedThisFrame
                     || Keyboard.current.fKey.wasPressedThisFrame)
                     return true;
             }
@@ -91,19 +162,185 @@ namespace Worlzz.Combat
 
             return false;
 #else
-            return Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)
-                || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.F) || Input.GetMouseButtonDown(0);
+            return Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)
+                || Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.F) || Input.GetMouseButtonDown(0);
 #endif
         }
 
         /// <summary>
-        /// Được gọi từ ItemBoxSpawner khi xe cán qua hộp quà.
+        /// Kiểm tra xe có thể nhặt ItemBox mới hay không (khi chưa có item và không đang quay roulette).
+        /// </summary>
+        public bool CanCollectItem()
+        {
+            return CurrentItem == ItemType.None && !IsRollingRoulette;
+        }
+
+        #region Cơ chế 2 chiều nhận diện va chạm hộp quà (ItemBox Trigger Redundancy)
+        private void OnTriggerEnter2D(Collider2D other) => CheckItemBoxHit(other);
+        private void OnTriggerStay2D(Collider2D other) => CheckItemBoxHit(other);
+
+        private void CheckItemBoxHit(Collider2D other)
+        {
+            if (!CanCollectItem()) return;
+
+            ItemBoxSpawner box = other.GetComponentInParent<ItemBoxSpawner>();
+            if (box != null && box.IsAvailable)
+            {
+                box.CollectByCar(this);
+            }
+        }
+        #endregion
+
+        #region Vòng quay Roulette vật phẩm (Mario Kart Item Roulette)
+        /// <summary>
+        /// Kích hoạt chuỗi quay Roulette Mario Kart khi xe đâm vỡ hộp quà.
+        /// </summary>
+        public void CollectFromItemBox(ItemType fixedItem = ItemType.None)
+        {
+            if (!CanCollectItem()) return;
+
+            if (rouletteCoroutine != null) StopCoroutine(rouletteCoroutine);
+            rouletteCoroutine = StartCoroutine(ItemRouletteRoutine(fixedItem));
+        }
+
+        private IEnumerator ItemRouletteRoutine(ItemType fixedItem)
+        {
+            IsRollingRoulette = true;
+            RoulettePreviewItem = ItemType.Rocket;
+
+            bool isLocalCar = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsOwner : true;
+            if (isLocalCar)
+            {
+                OnLocalPlayerRouletteStarted?.Invoke();
+            }
+
+            // Mảng các vật phẩm xoay vòng
+            ItemType[] rollPool = new ItemType[] { ItemType.Rocket, ItemType.OilSlick, ItemType.Nitro, ItemType.Star };
+
+            float duration = 1.35f;
+            float elapsed = 0f;
+            float tickInterval = 0.075f;
+            int rollIndex = UnityEngine.Random.Range(0, rollPool.Length);
+
+            while (elapsed < duration)
+            {
+                RoulettePreviewItem = rollPool[rollIndex % rollPool.Length];
+                rollIndex++;
+
+                if (isLocalCar)
+                {
+                    OnLocalPlayerRouletteTick?.Invoke(RoulettePreviewItem);
+                    Worlzz.Audio.AudioManager.Instance?.PlayRouletteTick();
+                }
+
+                yield return new WaitForSeconds(tickInterval);
+                elapsed += tickInterval;
+            }
+
+            // Kết thúc vòng quay và trao vật phẩm chính thức
+            ItemType finalItem = (fixedItem != ItemType.None) ? fixedItem : CalculateWeightedRandomItem();
+            FinishRoulette(finalItem);
+        }
+
+        private void StopRouletteEarly()
+        {
+            if (!IsRollingRoulette) return;
+
+            if (rouletteCoroutine != null) StopCoroutine(rouletteCoroutine);
+
+            // Nhận ngay vật phẩm đang hiển thị ở frame hiện tại
+            ItemType chosen = RoulettePreviewItem != ItemType.None ? RoulettePreviewItem : CalculateWeightedRandomItem();
+            FinishRoulette(chosen);
+        }
+
+        private void FinishRoulette(ItemType finalItem)
+        {
+            IsRollingRoulette = false;
+            RoulettePreviewItem = finalItem;
+
+            GiveItem(finalItem);
+
+            bool isNetworked = (IsSpawned && NetworkManager != null && NetworkManager.IsListening);
+            if (isNetworked && !IsServer && IsOwner)
+            {
+                SetItemServerRpc(finalItem);
+            }
+
+            bool isLocalCar = isNetworked ? IsOwner : true;
+            if (isLocalCar)
+            {
+                Worlzz.Audio.AudioManager.Instance?.PlayItemFanfare();
+                OnLocalPlayerItemChanged?.Invoke(finalItem);
+            }
+        }
+
+        [ServerRpc]
+        private void SetItemServerRpc(ItemType item)
+        {
+            if (!IsServer) return;
+            currentItem.Value = item;
+            Debug.Log($"[Combat] (ServerRpc) Xe [{OwnerClientId}] đã nhận vật phẩm: {item}");
+        }
+
+        /// <summary>
+        /// Tính toán tỉ lệ rơi vật phẩm thông minh chuẩn Arcade Mario Kart (Rubber-banding Rank Distribution):
+        /// - Top 1 (Dẫn đầu): Tuyệt đối KHÔNG ra Rocket vì không có ai phía trước. Nhận Bẫy dầu (Oil Slick) và Nitro phòng thủ.
+        /// - Top 2-3 (Bám đuổi gần): Cần Rocket để soán ngôi và Nitro bứt phá.
+        /// - Top 4-5 (Giữa đoàn): Chiến trường hỗn chiến cân bằng (Rocket, Nitro, Star).
+        /// - Top 6-8 (Đội sổ): Nhận nhiều Super Star và Super Nitro để tạo màn lội ngược dòng ngoạn mục!
+        /// </summary>
+        private ItemType CalculateWeightedRandomItem()
+        {
+            int currentRank = 1;
+            if (TryGetComponent<Worlzz.Race.RaceProgressTracker>(out var tracker))
+            {
+                currentRank = tracker.CurrentRank;
+            }
+
+            float roll = UnityEngine.Random.value;
+
+            // 1. TOP 1 (Dẫn đầu): 60% Bẫy dầu, 35% Nitro, 5% Ngôi sao, 0% Rocket!
+            if (currentRank == 1)
+            {
+                if (roll < 0.60f) return ItemType.OilSlick;
+                if (roll < 0.95f) return ItemType.Nitro;
+                return ItemType.Star;
+            }
+            // 2. TOP 2 - 3 (Bám đuổi xe dẫn đầu): 50% Rocket, 30% Nitro, 15% Bẫy dầu, 5% Star
+            else if (currentRank <= 3)
+            {
+                if (roll < 0.50f) return ItemType.Rocket;
+                if (roll < 0.80f) return ItemType.Nitro;
+                if (roll < 0.95f) return ItemType.OilSlick;
+                return ItemType.Star;
+            }
+            // 3. TOP 4 - 5 (Giữa đoàn): 35% Rocket, 35% Nitro, 20% Star, 10% Bẫy dầu
+            else if (currentRank <= 5)
+            {
+                if (roll < 0.35f) return ItemType.Rocket;
+                if (roll < 0.70f) return ItemType.Nitro;
+                if (roll < 0.90f) return ItemType.Star;
+                return ItemType.OilSlick;
+            }
+            // 4. TOP 6 - 8 (Đội sổ): 40% Super Star, 35% Nitro, 25% Rocket, 0% Bẫy dầu
+            else
+            {
+                if (roll < 0.40f) return ItemType.Star;
+                if (roll < 0.75f) return ItemType.Nitro;
+                return ItemType.Rocket;
+            }
+        }
+        #endregion
+
+        /// <summary>
+        /// Cấp vật phẩm trực tiếp cho xe.
         /// </summary>
         public void GiveItem(ItemType item)
         {
             if (!IsSpawned || NetworkManager == null || !NetworkManager.IsListening)
             {
                 offlineItem = item;
+                OnLocalPlayerItemChanged?.Invoke(item);
                 Debug.Log($"[Combat] (Offline) Xe đã nhận vật phẩm: {item}");
                 return;
             }
@@ -114,7 +351,7 @@ namespace Worlzz.Combat
         }
 
         /// <summary>
-        /// Cho phép AI Bot hoặc trigger bên ngoài kích hoạt sử dụng vật phẩm hiện có.
+        /// Kích hoạt sử dụng vật phẩm hiện có.
         /// </summary>
         public void TriggerUseItem()
         {
@@ -137,9 +374,6 @@ namespace Worlzz.Combat
             }
         }
 
-        /// <summary>
-        /// Client gửi yêu cầu kích hoạt vật phẩm lên Server qua ServerRpc.
-        /// </summary>
         [ServerRpc]
         private void UseItemServerRpc()
         {
@@ -167,6 +401,10 @@ namespace Worlzz.Combat
                 case ItemType.Nitro:
                     ActivateNitro();
                     break;
+
+                case ItemType.Star:
+                    ActivateStarman();
+                    break;
             }
 
             // Tiêu thụ vật phẩm sau khi sử dụng
@@ -177,9 +415,11 @@ namespace Worlzz.Combat
             else
             {
                 offlineItem = ItemType.None;
+                OnLocalPlayerItemChanged?.Invoke(ItemType.None);
             }
         }
 
+        #region Kỹ năng 1: Tên lửa tầm nhiệt (Homing Rocket)
         private void SpawnRocket()
         {
             if (rocketPrefab == null)
@@ -188,8 +428,7 @@ namespace Worlzz.Combat
                 return;
             }
 
-            // Sinh tên lửa phía trước mũi xe
-            Vector3 spawnPos = transform.position + (transform.up * 1.6f);
+            Vector3 spawnPos = transform.position + (transform.up * 1.8f);
             GameObject rocket = Instantiate(rocketPrefab, spawnPos, transform.rotation);
 
             ulong launcherId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
@@ -219,7 +458,9 @@ namespace Worlzz.Combat
         {
             Worlzz.Audio.AudioManager.Instance?.PlayRocketLaunch(pos);
         }
+        #endregion
 
+        #region Kỹ năng 2: Vũng dầu bẫy (Oil Slick / Banana Peel)
         private void SpawnOilSlick()
         {
             if (oilSlickPrefab == null)
@@ -228,8 +469,20 @@ namespace Worlzz.Combat
                 return;
             }
 
-            // Thả vũng dầu ngay sau đuôi xe
-            Vector3 spawnPos = transform.position - (transform.up * 1.6f);
+            // Mario Kart Mechanic: Nếu đang nhấn tiến [W/Up] và chạy nhanh -> Ném về phía trước; ngược lại -> Thả sau đuôi
+            bool throwForward = false;
+#if ENABLE_INPUT_SYSTEM
+            if (Keyboard.current != null && (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed))
+                throwForward = true;
+#else
+            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow))
+                throwForward = true;
+#endif
+
+            Vector3 spawnPos = throwForward
+                ? transform.position + (transform.up * 3.5f)
+                : transform.position - (transform.up * 1.8f);
+
             GameObject oil = Instantiate(oilSlickPrefab, spawnPos, transform.rotation);
 
             ulong dropperId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
@@ -248,7 +501,9 @@ namespace Worlzz.Combat
                 slick.Initialize(dropperId);
             }
         }
+        #endregion
 
+        #region Kỹ năng 3: Nitro tăng tốc (Mushroom Boost)
         private void ActivateNitro()
         {
             if (carController != null)
@@ -275,57 +530,112 @@ namespace Worlzz.Combat
             }
 
             Worlzz.Audio.AudioManager.Instance?.PlayNitro(pos);
-        }
 
-        #region HUD Hiển Thị Vật Phẩm Cầm Tay
-        [Header("Debug IMGUI Overlay")]
-        [SerializeField] private bool showDebugGUI = false;
-
-        private void OnGUI()
-        {
-            if (!showDebugGUI) return;
-
-            bool isLocalCar = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsOwner : true;
-            if (!isLocalCar) return;
-
-            if (carHealth != null && carHealth.IsDead) return;
-
-            // Khung hiển thị HUD góc dưới bên phải
-            float boxWidth = 230f;
-            float boxHeight = 70f;
-            float x = Screen.width - boxWidth - 25f;
-            float y = Screen.height - boxHeight - 25f;
-
-            GUI.Box(new Rect(x, y, boxWidth, boxHeight), string.Empty);
-            GUILayout.BeginArea(new Rect(x + 10, y + 8, boxWidth - 20, boxHeight - 16));
-
-            GUILayout.Label("<size=12><b>TÚI VŨ KHÍ:</b></size>");
-
-            ItemType current = CurrentItem;
-            if (current == ItemType.None)
+            // Trên Client: kích hoạt trạng thái Nitro để hiển thị HUD Banner và hiệu ứng tốc độ
+            if (!IsServer && carController != null)
             {
-                GUI.color = Color.gray;
-                GUILayout.Label("<i>(Trống - Hãy nhặt Hộp Quà)</i>");
-                GUI.color = Color.white;
+                carController.ApplyNitro(nitroImpulse, nitroSpeedMultiplier, nitroDuration);
+            }
+        }
+        #endregion
+
+        #region Kỹ năng 4: Ngôi sao bất tử Mario Kart (Super Star / Starman Power)
+        private void ActivateStarman()
+        {
+            if (starmanCoroutine != null) StopCoroutine(starmanCoroutine);
+            starmanCoroutine = StartCoroutine(StarmanRoutine(starDuration));
+
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+            {
+                PlayStarmanClientRpc(transform.position);
             }
             else
             {
-                string itemName = current switch
-                {
-                    ItemType.Rocket => "🚀 TÊN LỬA TẦM NHIỆT",
-                    ItemType.OilSlick => "🛢️ VŨNG DẦU BẪY",
-                    ItemType.Nitro => "⚡ NITRO TĂNG TỐC",
-                    _ => current.ToString()
-                };
+                Worlzz.Audio.AudioManager.Instance?.PlayStarman(transform.position);
+            }
+        }
 
-                GUI.color = Color.cyan;
-                GUILayout.Label($"<b>{itemName}</b>");
-                GUI.color = Color.yellow;
-                GUILayout.Label("<size=11>Bấm [SPACE] để kích hoạt!</size>");
-                GUI.color = Color.white;
+        [ClientRpc]
+        private void PlayStarmanClientRpc(Vector3 pos)
+        {
+            Worlzz.Audio.AudioManager.Instance?.PlayStarman(pos);
+
+            // Trên Client: kích hoạt hiệu ứng cầu vồng và âm thanh Starman
+            if (!IsServer)
+            {
+                if (starmanCoroutine != null) StopCoroutine(starmanCoroutine);
+                starmanCoroutine = StartCoroutine(StarmanRoutine(starDuration));
+            }
+        }
+
+        private IEnumerator StarmanRoutine(float duration)
+        {
+            IsStarmanActive = true;
+            EnsureComponents();
+
+            // 1. Tăng tốc độ tối đa và độ nhạy bứt tốc
+            if (carController != null)
+            {
+                carController.ApplyNitro(8f, starSpeedMultiplier, duration);
             }
 
-            GUILayout.EndArea();
+            // 2. Kích hoạt bất tử toàn diện (không mất máu khi va chạm/dính tên lửa/vũng dầu)
+            if (carHealth != null)
+            {
+                carHealth.StartInvulnerability(duration);
+            }
+
+            // 3. Hiệu ứng đổi màu cầu vồng (Rainbow Flash) rực rỡ như Mario Kart Starman
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float hue = Mathf.Repeat(elapsed * 4.5f, 1f);
+                Color rainbowColor = Color.HSVToRGB(hue, 0.9f, 1f);
+
+                if (carRenderers != null)
+                {
+                    for (int i = 0; i < carRenderers.Length; i++)
+                    {
+                        if (carRenderers[i] != null) carRenderers[i].color = rainbowColor;
+                    }
+                }
+                yield return null;
+            }
+
+            // Khôi phục màu xe ban đầu
+            if (carRenderers != null && originalRendererColors != null)
+            {
+                for (int i = 0; i < carRenderers.Length && i < originalRendererColors.Length; i++)
+                {
+                    if (carRenderers[i] != null) carRenderers[i].color = originalRendererColors[i];
+                }
+            }
+
+            IsStarmanActive = false;
+        }
+
+        /// <summary>
+        /// Cơ chế húc xe đối thủ khi đang dùng Ngôi Sao Bất Tử (Starman Ramming):
+        /// Bất kỳ xe nào va chạm sẽ bị hất văng và xoay tít 360 độ!
+        /// </summary>
+        private void OnCollisionEnter2D(Collision2D collision)
+        {
+            if (!IsStarmanActive) return;
+
+            TopDownCarController rivalCar = collision.collider.GetComponentInParent<TopDownCarController>();
+            if (rivalCar != null && rivalCar != carController)
+            {
+                rivalCar.ApplySpinOut(1.6f);
+
+                if (rivalCar.TryGetComponent<CarHealthAndCombat>(out var rivalHealth))
+                {
+                    ulong myId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
+                    rivalHealth.TakeDamage(35, myId);
+                }
+
+                Worlzz.Audio.AudioManager.Instance?.PlayCrash(collision.contacts[0].point, 15f);
+            }
         }
         #endregion
     }

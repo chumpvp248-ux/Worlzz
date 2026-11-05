@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Unity.Netcode.Components")]
+[assembly: InternalsVisibleTo("Unity.Networking.Transport")]
+[assembly: InternalsVisibleTo("Unity.Networking.Transport.NetcodeInterop")]
 #if UNITY_EDITOR
 [assembly: InternalsVisibleTo("Unity.Netcode.Editor")]
 [assembly: InternalsVisibleTo("Unity.Netcode.Editor.CodeGen")]

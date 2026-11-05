@@ -36,17 +36,17 @@ namespace Worlzz.AI
 
         [Header("Speed & Cornering Control")]
         [Tooltip("Góc tối đa được xem là đoạn thẳng để tăng tốc tối đa.")]
-        [SerializeField] private float straightAngleThreshold = 15f;
+        [SerializeField] private float straightAngleThreshold = 18f;
 
         [Tooltip("Góc tối thiểu bắt đầu giảm ga vào cua.")]
-        [SerializeField] private float sharpTurnAngleThreshold = 40f;
+        [SerializeField] private float sharpTurnAngleThreshold = 42f;
 
         [Tooltip("Tốc độ tối đa khi vào cua gắt.")]
-        [SerializeField] private float maxCorneringSpeed = 9.5f;
+        [SerializeField] private float maxCorneringSpeed = 11.5f;
 
         [Tooltip("Chân ga tối thiểu khi duy trì qua góc cua gắt.")]
         [Range(0.1f, 0.6f)]
-        [SerializeField] private float corneringThrottle = 0.35f;
+        [SerializeField] private float corneringThrottle = 0.45f;
 
         [Tooltip("Hệ số kỹ năng tối đa của bot (1.0 = Max Speed, 0.8 = Normal, 0.6 = Easy).")]
         [Range(0.5f, 1.0f)]
@@ -282,21 +282,52 @@ namespace Worlzz.AI
 
         /// <summary>
         /// Tự động giảm ga khi góc cua gắt, tăng tốc tối đa trên đoạn thẳng.
+        /// Tích hợp cơ chế Rubberbanding AI giúp cuộc đua luôn bám sát và kịch tính.
         /// </summary>
         private float CalculateSmartThrottle(float absTurnAngle, float speedPenaltyFactor)
         {
-            float throttle = 1.0f * skillFactor;
+            float dynamicSkill = skillFactor;
+
+            // Rubberbanding AI đối với xe người chơi:
+            // - Nếu Bot bị rớt lại phía sau > 18m: Tăng nhẹ ga bám đuổi (10%)
+            // - Nếu Bot dẫn trước quá xa > 30m: Giảm nhẹ ga (8%) để cuộc đua cạnh tranh nghẹt thở
+            var allCars = CarHealthAndCombat.AllCars;
+            for (int i = 0; i < allCars.Count; i++)
+            {
+                var targetCar = allCars[i];
+                if (targetCar != null && targetCar.gameObject != this.gameObject)
+                {
+                    if (!targetCar.TryGetComponent<CarAIController>(out var ai) || !ai.enabled)
+                    {
+                        float dist = Vector2.Distance(transform.position, targetCar.transform.position);
+                        if (progressTracker != null && targetCar.TryGetComponent<RaceProgressTracker>(out var targetTracker))
+                        {
+                            if (progressTracker.CurrentRank > targetTracker.CurrentRank && dist > 18f)
+                            {
+                                dynamicSkill = Mathf.Min(1.15f, skillFactor * 1.10f);
+                            }
+                            else if (progressTracker.CurrentRank < targetTracker.CurrentRank && dist > 30f)
+                            {
+                                dynamicSkill = Mathf.Max(0.88f, skillFactor * 0.92f);
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+
+            float throttle = 1.0f * dynamicSkill;
 
             // Đoạn thẳng: Tăng tốc tối đa
             if (absTurnAngle <= straightAngleThreshold)
             {
-                throttle = 1.0f * skillFactor;
+                throttle = 1.0f * dynamicSkill;
             }
             // Góc cua vừa: Giảm ga êm dịu theo độ nghiêng
             else if (absTurnAngle < sharpTurnAngleThreshold)
             {
                 float t = (absTurnAngle - straightAngleThreshold) / (sharpTurnAngleThreshold - straightAngleThreshold);
-                throttle = Mathf.Lerp(1.0f, 0.7f, t) * skillFactor;
+                throttle = Mathf.Lerp(1.0f, 0.72f, t) * dynamicSkill;
             }
             // Góc cua gắt (Hairpin / 90 độ): Giảm tốc độ hoặc phanh nếu đang chạy quá nhanh
             else
@@ -305,12 +336,12 @@ namespace Worlzz.AI
                 if (currentSpeed > maxCorneringSpeed)
                 {
                     // Xe đang chạy quá nhanh vào cua gắt -> Nhấn phanh hãm tốc
-                    throttle = -0.3f;
+                    throttle = -0.25f;
                 }
                 else
                 {
                     // Duy trì tốc độ vào cua mượt mà
-                    throttle = corneringThrottle * skillFactor;
+                    throttle = corneringThrottle * dynamicSkill;
                 }
             }
 
@@ -458,6 +489,14 @@ namespace Worlzz.AI
                         weaponController.TriggerUseItem();
                     }
                     break;
+
+                case ItemType.Star:
+                    // Bật Ngôi Sao Bất Tử khi đang có xe đối thủ trong tầm húc hoặc đang tăng tốc
+                    if (carController.CurrentSpeed > 5.0f)
+                    {
+                        weaponController.TriggerUseItem();
+                    }
+                    break;
             }
         }
 
@@ -466,11 +505,11 @@ namespace Worlzz.AI
         /// </summary>
         private bool IsEnemyCarInFrontStraight()
         {
-            CarHealthAndCombat[] allCars = FindObjectsByType<CarHealthAndCombat>();
+            var allCars = CarHealthAndCombat.AllCars;
             Vector2 myPos = transform.position;
             Vector2 forward = transform.up;
 
-            for (int i = 0; i < allCars.Length; i++)
+            for (int i = 0; i < allCars.Count; i++)
             {
                 CarHealthAndCombat car = allCars[i];
                 if (car == null || car.gameObject == gameObject || car.IsDead) continue;
@@ -503,11 +542,11 @@ namespace Worlzz.AI
         /// </summary>
         private bool IsEnemyCarTailgating()
         {
-            CarHealthAndCombat[] allCars = FindObjectsByType<CarHealthAndCombat>();
+            var allCars = CarHealthAndCombat.AllCars;
             Vector2 myPos = transform.position;
             Vector2 backward = -transform.up;
 
-            for (int i = 0; i < allCars.Length; i++)
+            for (int i = 0; i < allCars.Count; i++)
             {
                 CarHealthAndCombat car = allCars[i];
                 if (car == null || car.gameObject == gameObject || car.IsDead) continue;

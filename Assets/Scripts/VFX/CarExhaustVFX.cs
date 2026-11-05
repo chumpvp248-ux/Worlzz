@@ -21,7 +21,7 @@ namespace Worlzz.VFX
 
         [Header("Exhaust Pipe Positions")]
         [Tooltip("Vị trí tương đối của ống xả ở đuôi xe (nếu tự tạo).")]
-        [SerializeField] private Vector3 exhaustOffset = new Vector3(0f, -1.15f, 0f);
+        [SerializeField] private Vector3 exhaustOffset = new Vector3(0f, -0.38f, 0f);
 
         [Header("Emission Rates")]
         [Tooltip("Số hạt khói mỗi giây khi xe đứng yên (Idle).")]
@@ -65,9 +65,29 @@ namespace Worlzz.VFX
                 exhaustSmokeParticles = exhaustObj.AddComponent<ParticleSystem>();
                 ConfigureProceduralExhaust(exhaustSmokeParticles);
             }
+            else
+            {
+                exhaustSmokeParticles.transform.localPosition = exhaustOffset;
+            }
 
             emissionModule = exhaustSmokeParticles.emission;
             mainModule = exhaustSmokeParticles.main;
+        }
+
+        /// <summary>
+        /// Căn chỉnh vị trí ống xả theo kích thước thực tế của xe.
+        /// </summary>
+        public void SetExhaustOffset(Vector3 offset)
+        {
+            exhaustOffset = offset;
+            if (exhaustSmokeParticles != null)
+            {
+                exhaustSmokeParticles.transform.localPosition = exhaustOffset;
+            }
+            if (nitroFlameParticles != null)
+            {
+                nitroFlameParticles.transform.localPosition = exhaustOffset;
+            }
         }
 
         private void ConfigureProceduralExhaust(ParticleSystem ps)

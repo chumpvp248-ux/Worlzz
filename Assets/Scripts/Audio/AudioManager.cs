@@ -38,6 +38,9 @@ namespace Worlzz.Audio
         [SerializeField] private AudioClip crateBreakClip;
         [SerializeField] private AudioClip countdownBeepClip;
         [SerializeField] private AudioClip countdownGoClip;
+        [SerializeField] private AudioClip rouletteTickClip;
+        [SerializeField] private AudioClip itemFanfareClip;
+        [SerializeField] private AudioClip starPowerClip;
 
         [Header("Spatial Attenuation Settings")]
         [Tooltip("Khoảng cách tối đa (mét) có thể nghe thấy âm thanh từ các xe khác.")]
@@ -114,6 +117,7 @@ namespace Worlzz.Audio
 
         private void OnDestroy()
         {
+            if (Instance == this) Instance = null;
             SceneManager.sceneLoaded -= HandleSceneLoaded;
         }
 
@@ -124,7 +128,7 @@ namespace Worlzz.Audio
             {
                 PlayLobbyMusic();
             }
-            else if (scene.name == GameSceneLoader.SCENE_CITY_CIRCUIT || scene.name == GameSceneLoader.SCENE_INDUSTRIAL)
+            else if (scene.name == GameSceneLoader.SCENE_CITY_CIRCUIT || scene.name == GameSceneLoader.SCENE_INDUSTRIAL || scene.name == GameSceneLoader.SCENE_GRAND_PRIX)
             {
                 PlayRaceMusic();
             }
@@ -197,7 +201,7 @@ namespace Worlzz.Audio
         /// </summary>
         public void PlaySFXAtPosition(AudioClip clip, Vector3 worldPosition, float volume = 1f)
         {
-            if (clip == null) return;
+            if (!Application.isPlaying || clip == null) return;
 
             Vector3 listenerPos = UnityEngine.Camera.main != null ? UnityEngine.Camera.main.transform.position : Vector3.zero;
             float distance = Vector2.Distance(worldPosition, listenerPos);
@@ -212,8 +216,9 @@ namespace Worlzz.Audio
             // Tính toán cân bằng loa trái/phải (Stereo Pan) theo vị trí X
             float pan = Mathf.Clamp((worldPosition.x - listenerPos.x) / 18f, -0.85f, 0.85f);
 
-            // Tạo GameObject tạm thời để phát âm thanh có Pan và Attenuation
+            // Tạo GameObject tạm thời dưới AudioManager để phát âm thanh
             GameObject tempAudioObj = new GameObject($"SFX_{clip.name}");
+            tempAudioObj.transform.SetParent(this.transform);
             tempAudioObj.transform.position = worldPosition;
 
             AudioSource tempSource = tempAudioObj.AddComponent<AudioSource>();
@@ -251,6 +256,69 @@ namespace Worlzz.Audio
         public void PlayCrateBreak(Vector3 pos) => PlaySFXAtPosition(crateBreakClip, pos, 0.8f);
         public void PlayCountdownBeep() => PlayGlobalSFX(countdownBeepClip, 0.9f);
         public void PlayCountdownGo() => PlayGlobalSFX(countdownGoClip, 1.1f);
+        public void PlayRouletteTick() => PlayGlobalSFX(rouletteTickClip, 0.85f);
+        public void PlayItemFanfare() => PlayGlobalSFX(itemFanfareClip, 1.0f);
+        public void PlayStarman(Vector3 pos) => PlaySFXAtPosition(starPowerClip, pos, 1.0f);
+
+        // Các hiệu ứng âm thanh kỹ năng đua xe mới (Drift Mini-Turbo, Start Dash, Drafting, Missile Alert, Final Lap)
+        public void PlayMiniTurboSpark(Vector3 pos, int tier)
+        {
+            float freq = tier == 1 ? 880f : (tier == 2 ? 1174.66f : 1567.98f);
+            AudioClip clip = CreateToneClip($"TurboSpark_{tier}", freq, 0.08f);
+            PlaySFXAtPosition(clip, pos, 0.75f);
+        }
+
+        public void PlayMiniTurboRelease(Vector3 pos, int tier)
+        {
+            float endFreq = tier == 1 ? 1200f : (tier == 2 ? 1600f : 2000f);
+            AudioClip clip = CreateSweepClip($"TurboRelease_{tier}", 400f, endFreq, 0.35f + tier * 0.1f);
+            PlaySFXAtPosition(clip, pos, 1.0f + tier * 0.15f);
+        }
+
+        public void PlayRocketStart(Vector3 pos)
+        {
+            AudioClip clip = CreateSweepClip("RocketStart", 350f, 1800f, 0.7f);
+            PlaySFXAtPosition(clip, pos, 1.3f);
+        }
+
+        public void PlayEngineStall(Vector3 pos)
+        {
+            AudioClip clip = CreateSweepClip("EngineStall", 300f, 100f, 0.5f);
+            PlaySFXAtPosition(clip, pos, 0.9f);
+        }
+
+        public void PlayDraftingWhoosh(Vector3 pos)
+        {
+            AudioClip clip = CreateSweepClip("DraftingWhoosh", 500f, 1300f, 0.45f);
+            PlaySFXAtPosition(clip, pos, 0.85f);
+        }
+
+        public void PlayMissileWarning()
+        {
+            AudioClip clip = CreateToneClip("MissileAlert", 1318.5f, 0.1f);
+            PlayGlobalSFX(clip, 0.9f);
+        }
+
+        public void PlayFinalLapFanfare()
+        {
+            AudioClip clip = CreateFanfareClip("FinalLapFanfare", 0.65f);
+            PlayGlobalSFX(clip, 1.15f);
+        }
+
+        /// <summary>
+        /// Đẩy nhanh nhịp điệu (BPM / Pitch) của nhạc nền khi bước vào vòng đua quyết định (Final Lap).
+        /// </summary>
+        public void SetBgmPitch(float pitch)
+        {
+            if (bgmSourceA != null) bgmSourceA.pitch = pitch;
+            if (bgmSourceB != null) bgmSourceB.pitch = pitch;
+        }
+
+        public void ResetBgmPitch()
+        {
+            if (bgmSourceA != null) bgmSourceA.pitch = 1.0f;
+            if (bgmSourceB != null) bgmSourceB.pitch = 1.0f;
+        }
         #endregion
 
         #region Procedural Audio Synthesis Fallback
@@ -259,6 +327,9 @@ namespace Worlzz.Audio
             if (countdownBeepClip == null) countdownBeepClip = CreateToneClip("SynthBeep", 880f, 0.15f);
             if (countdownGoClip == null) countdownGoClip = CreateToneClip("SynthGo", 1760f, 0.45f);
             if (itemPickupClip == null) itemPickupClip = CreateArpeggioClip("SynthPickup", 0.25f);
+            if (rouletteTickClip == null) rouletteTickClip = CreateToneClip("SynthTick", 1046.5f, 0.05f); // High C6 tick
+            if (itemFanfareClip == null) itemFanfareClip = CreateFanfareClip("SynthFanfare", 0.4f);
+            if (starPowerClip == null) starPowerClip = CreateSweepClip("SynthStar", 600f, 1500f, 0.5f);
             if (crashSoftClip == null) crashSoftClip = CreateNoiseClip("SynthCrashSoft", 0.2f, 0.6f);
             if (crashHardClip == null) crashHardClip = CreateNoiseClip("SynthCrashHard", 0.5f, 1.0f);
             if (explosionClip == null) explosionClip = CreateExplosionClip("SynthExplosion", 0.8f);
@@ -266,6 +337,23 @@ namespace Worlzz.Audio
             if (nitroBoostClip == null) nitroBoostClip = CreateSweepClip("SynthNitro", 400f, 1200f, 0.6f);
             if (oilSlipClip == null) oilSlipClip = CreateSweepClip("SynthSlip", 800f, 300f, 0.3f);
             if (crateBreakClip == null) crateBreakClip = CreateNoiseClip("SynthCrate", 0.25f, 0.8f);
+        }
+
+        private AudioClip CreateFanfareClip(string name, float duration)
+        {
+            int sampleRate = 44100;
+            int samples = Mathf.CeilToInt(sampleRate * duration);
+            float[] data = new float[samples];
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                float freq = (t < duration * 0.33f) ? 523.25f : ((t < duration * 0.66f) ? 659.25f : 783.99f); // C5 - E5 - G5
+                float env = 1f - ((float)i / samples);
+                data[i] = Mathf.Sin(2f * Mathf.PI * freq * t) * env * 0.6f;
+            }
+            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         private AudioClip CreateToneClip(string name, float freq, float duration)

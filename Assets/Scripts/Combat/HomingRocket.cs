@@ -14,34 +14,57 @@ namespace Worlzz.Combat
     public class HomingRocket : NetworkBehaviour
     {
         [Header("Flight Settings")]
-        [SerializeField] private float speed = 26f;
+        [SerializeField] private float speed = 28.5f;
         [Tooltip("Tốc độ bẻ lái đuổi theo mục tiêu (độ/giây).")]
-        [SerializeField] private float turnRate = 140f;
+        [SerializeField] private float turnRate = 165f;
         [Tooltip("Thời gian sống tối đa trước khi tự nổ (giây).")]
-        [SerializeField] private float lifeTime = 5.0f;
+        [SerializeField] private float lifeTime = 6.0f;
 
         [Header("Targeting")]
         [Tooltip("Khoảng cách tối đa để radar tìm thấy xe đối thủ.")]
-        [SerializeField] private float detectionRange = 25f;
+        [SerializeField] private float detectionRange = 35f;
         [Tooltip("Góc quét hình nón phía trước mũi tên lửa (độ).")]
         [SerializeField] private float maxTargetAngle = 60f;
 
         [Header("Combat & Damage")]
-        [SerializeField] private int directDamage = 45;
+        [SerializeField] private int directDamage = 40;
         [SerializeField] private float explosionRadius = 2.5f;
         [SerializeField] private int splashDamage = 20;
 
         [Header("VFX")]
         [SerializeField] private GameObject explosionVfxPrefab;
 
+        public static readonly System.Collections.Generic.List<HomingRocket> ActiveRockets = new System.Collections.Generic.List<HomingRocket>();
+
+        [Header("Network Synchronized Target")]
+        public NetworkVariable<ulong> targetOwnerClientId = new NetworkVariable<ulong>(
+            ulong.MaxValue,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server
+        );
+
         private ulong launcherClientId = ulong.MaxValue;
+        private ulong offlineTargetId = ulong.MaxValue;
         private Transform currentTarget;
         private float aliveTimer;
         private bool hasExploded;
 
+        public Transform CurrentTarget => currentTarget;
+        public ulong TargetOwnerClientId => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? targetOwnerClientId.Value : offlineTargetId;
+
         public void Initialize(ulong launcherId)
         {
             launcherClientId = launcherId;
+        }
+
+        private void OnEnable()
+        {
+            if (!ActiveRockets.Contains(this)) ActiveRockets.Add(this);
+        }
+
+        private void OnDisable()
+        {
+            ActiveRockets.Remove(this);
         }
 
         public override void OnNetworkSpawn()
@@ -49,6 +72,12 @@ namespace Worlzz.Combat
             base.OnNetworkSpawn();
             aliveTimer = 0f;
             hasExploded = false;
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            base.OnNetworkDespawn();
+            ActiveRockets.Remove(this);
         }
 
         private void Update()
@@ -67,6 +96,17 @@ namespace Worlzz.Combat
             if (currentTarget == null || !currentTarget.gameObject.activeInHierarchy)
             {
                 currentTarget = FindBestTarget();
+                if (currentTarget != null && currentTarget.TryGetComponent<CarHealthAndCombat>(out var targetHealth))
+                {
+                    if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+                    {
+                        targetOwnerClientId.Value = targetHealth.OwnerClientId;
+                    }
+                    else
+                    {
+                        offlineTargetId = targetHealth.OwnerClientId;
+                    }
+                }
             }
 
             // Điều hướng tên lửa
@@ -78,17 +118,26 @@ namespace Worlzz.Combat
 
         private Transform FindBestTarget()
         {
-            CarHealthAndCombat[] allCars = FindObjectsByType<CarHealthAndCombat>();
+            var allCars = CarHealthAndCombat.AllCars;
             Transform best = null;
             float closestDist = float.MaxValue;
 
-            for (int i = 0; i < allCars.Length; i++)
+            for (int i = 0; i < allCars.Count; i++)
             {
                 CarHealthAndCombat car = allCars[i];
-                if (car == null || car.IsDead) continue;
+                if (car == null || car.IsDead || car.IsInvulnerable) continue;
 
                 // Bỏ qua người bắn
                 if (car.OwnerClientId == launcherClientId) continue;
+
+                // Trong chế độ Co-op: Tên lửa của người chơi chỉ khoá mục tiêu AI Bots, không bắn đồng đội người
+                if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode)
+                {
+                    if (!car.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) || !ai.enabled)
+                    {
+                        continue;
+                    }
+                }
 
                 Vector2 toCar = (Vector2)car.transform.position - (Vector2)transform.position;
                 float dist = toCar.magnitude;
@@ -138,10 +187,17 @@ namespace Worlzz.Combat
             if (hasExploded) return;
             hasExploded = true;
 
-            // Gây sát thương trực tiếp lên mục tiêu bị trúng
-            if (directHitCollider != null && directHitCollider.TryGetComponent<CarHealthAndCombat>(out var directHitCar))
+            // Gây sát thương trực tiếp lên mục tiêu bị trúng và làm xoay mất lái (Mario Kart Spin-out)
+            if (directHitCollider != null)
             {
-                directHitCar.TakeDamage(directDamage, launcherClientId);
+                if (directHitCollider.TryGetComponent<CarHealthAndCombat>(out var directHitCar))
+                {
+                    directHitCar.TakeDamage(directDamage, launcherClientId);
+                }
+                if (directHitCollider.TryGetComponent<Worlzz.Car.TopDownCarController>(out var directCarCtrl))
+                {
+                    directCarCtrl.ApplySpinOut(1.2f);
+                }
             }
 
             // Gây sát thương nổ lan (Splash Damage)
@@ -149,9 +205,16 @@ namespace Worlzz.Combat
             for (int i = 0; i < splashHits.Length; i++)
             {
                 Collider2D hit = splashHits[i];
-                if (hit != directHitCollider && hit.TryGetComponent<CarHealthAndCombat>(out var splashCar))
+                if (hit != directHitCollider)
                 {
-                    splashCar.TakeDamage(splashDamage, launcherClientId);
+                    if (hit.TryGetComponent<CarHealthAndCombat>(out var splashCar))
+                    {
+                        splashCar.TakeDamage(splashDamage, launcherClientId);
+                    }
+                    if (hit.TryGetComponent<Worlzz.Car.TopDownCarController>(out var splashCtrl))
+                    {
+                        splashCtrl.ApplySpinOut(1.0f);
+                    }
                 }
             }
 

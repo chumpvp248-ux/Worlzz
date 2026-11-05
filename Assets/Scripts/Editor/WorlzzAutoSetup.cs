@@ -36,14 +36,33 @@ namespace Worlzz.Editor
 
         static WorlzzAutoSetup()
         {
-            EditorApplication.delayCall += () =>
+            EditorApplication.delayCall += CheckAndBuild;
+            EditorApplication.playModeStateChanged += (state) =>
             {
-                if (!SessionState.GetBool("WorlzzAutoSetupV6", false))
+                if (state == PlayModeStateChange.EnteredEditMode)
                 {
-                    SessionState.SetBool("WorlzzAutoSetupV6", true);
-                    BuildEverythingAndSaveScenes();
+                    CheckAndBuild();
                 }
             };
+        }
+
+        private static void CheckAndBuild()
+        {
+            if (!SessionState.GetBool("WorlzzAutoSetupV10", false) && !EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                SessionState.SetBool("WorlzzAutoSetupV10", true);
+                BuildEverythingAndSaveScenes();
+            }
+        }
+
+        [MenuItem("Worlzz/🔄 Rebuild Main Menu (Fix UI Text)")]
+        public static void RebuildMainMenuOnly()
+        {
+            GameObject carPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/CarPrefab.prefab");
+            SetupMainMenuScene(carPrefab);
+            EditorSceneManager.OpenScene($"{SCENES_DIR}/MainMenu_Scene.unity", OpenSceneMode.Single);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[WorlzzAutoSetup] ✅ Đã làm mới MainMenu_Scene hoàn toàn với TextMeshPro!");
         }
 
         [MenuItem("Worlzz/🚀 Auto Setup All Prefabs and Scenes")]
@@ -129,14 +148,25 @@ namespace Worlzz.Editor
 
             try
             {
+                GrandPrixTrackBuilder.BuildGrandPrixScene();
+                Debug.Log("[WorlzzAutoSetup] 6/6: Thiết lập hoàn tất Track03_GrandPrix (Grand Prix Circuit)!");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[WorlzzAutoSetup] Lỗi thiết lập Track03_GrandPrix: {ex}");
+            }
+
+            try
+            {
                 EditorBuildSettingsScene[] buildScenes = new EditorBuildSettingsScene[]
                 {
                     new EditorBuildSettingsScene($"{SCENES_DIR}/MainMenu_Scene.unity", true),
                     new EditorBuildSettingsScene($"{SCENES_DIR}/Track01_CityCircuit.unity", true),
-                    new EditorBuildSettingsScene($"{SCENES_DIR}/Track02_Industrial.unity", true)
+                    new EditorBuildSettingsScene($"{SCENES_DIR}/Track02_Industrial.unity", true),
+                    new EditorBuildSettingsScene($"{SCENES_DIR}/Track03_GrandPrix.unity", true)
                 };
                 EditorBuildSettings.scenes = buildScenes;
-                Debug.Log("[WorlzzAutoSetup] Đã đăng ký 3 Scenes vào Build Settings thành công!");
+                Debug.Log("[WorlzzAutoSetup] Đã đăng ký 4 Scenes vào Build Settings thành công!");
             }
             catch (Exception ex)
             {
@@ -480,14 +510,18 @@ namespace Worlzz.Editor
             string prefabPath = $"{PREFABS_DIR}/CarPrefab.prefab";
             GameObject go = new GameObject("CarPrefab");
             go.tag = "Player";
+            go.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
 
-            Sprite sprite = LoadSpriteSafe($"{SPRITES_DIR}/Car_Chassis.png");
+            Sprite[] allRedSprites = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<Sprite>(AssetDatabase.LoadAllAssetsAtPath("Assets/MiniPixelPack2/Cars/Player_red.png")));
+            Sprite sprite = System.Linq.Enumerable.FirstOrDefault(allRedSprites, s => s.name.EndsWith("_Up")) 
+                ?? AssetDatabase.LoadAssetAtPath<Sprite>("Assets/MiniPixelPack2/Cars/Player_red.png") 
+                ?? LoadSpriteSafe($"{SPRITES_DIR}/Cars_SpriteSheet.png");
             SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = sprite;
             sr.sortingOrder = 5;
 
             BoxCollider2D col = go.AddComponent<BoxCollider2D>();
-            col.size = new Vector2(1.3f, 2.6f);
+            col.size = new Vector2(0.72f, 0.82f);
 
             Rigidbody2D rb = go.AddComponent<Rigidbody2D>();
             rb.bodyType = RigidbodyType2D.Dynamic;
@@ -519,9 +553,21 @@ namespace Worlzz.Editor
 
             go.AddComponent<RaceProgressTracker>();
             go.AddComponent<WheelSkidmarks>();
-            go.AddComponent<CarExhaustVFX>();
+
+            CarExhaustVFX exhaustComp = go.AddComponent<CarExhaustVFX>();
+            SerializedObject exhaustSo = new SerializedObject(exhaustComp);
+            SerializedProperty exhOffsetProp = exhaustSo.FindProperty("exhaustOffset");
+            if (exhOffsetProp != null) exhOffsetProp.vector3Value = new Vector3(0f, -0.38f, 0f);
+            exhaustSo.ApplyModifiedPropertiesWithoutUndo();
+
             go.AddComponent<CollisionSparksVFX>();
             go.AddComponent<CarEngineAudio>();
+
+            CarVisuals visualsComp = go.AddComponent<CarVisuals>();
+            SerializedObject visualsSo = new SerializedObject(visualsComp);
+            SerializedProperty carScaleProp = visualsSo.FindProperty("carScale");
+            if (carScaleProp != null) carScaleProp.floatValue = 2.4f;
+            visualsSo.ApplyModifiedPropertiesWithoutUndo();
 
             MinimapMarker marker = go.AddComponent<MinimapMarker>();
             SerializedObject markerSo = new SerializedObject(marker);
@@ -669,15 +715,27 @@ namespace Worlzz.Editor
             netManagerObj.AddComponent<GameSettingsManager>();
             netManagerObj.AddComponent<SettingsMenuUI>();
 
-            // 5. Showroom Xe Trưng bày trực quan ngay giữa màn hình
+            // 5. Showroom Xe Trưng bày trực quan với Bệ xoay Neon
             GameObject showroom = new GameObject("Showroom_Display");
+            GameObject pedestal = new GameObject("Showcase_Platform");
+            pedestal.transform.SetParent(showroom.transform);
+            pedestal.transform.position = new Vector3(3.6f, -0.6f, 0f);
+            pedestal.transform.localScale = new Vector3(6.2f, 2.2f, 1f);
+            SpriteRenderer pedSr = pedestal.AddComponent<SpriteRenderer>();
+            pedSr.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+            pedSr.color = new Color(0.06f, 0.16f, 0.28f, 0.95f);
+            pedSr.sortingOrder = 2;
+
             GameObject carShow = new GameObject("Showcase_Car");
             carShow.transform.SetParent(showroom.transform);
-            carShow.transform.position = new Vector3(3.2f, -0.2f, 0f);
-            carShow.transform.localScale = new Vector3(2.8f, 2.8f, 1f);
+            carShow.transform.position = new Vector3(3.6f, 0.2f, 0f);
+            carShow.transform.localScale = new Vector3(3.2f, 3.2f, 1f);
             carShow.transform.rotation = Quaternion.Euler(0, 0, -20f);
             SpriteRenderer carSr = carShow.AddComponent<SpriteRenderer>();
-            carSr.sprite = LoadSpriteSafe($"{SPRITES_DIR}/Car_Chassis.png");
+            Sprite[] allRedSpritesShowcase = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<Sprite>(AssetDatabase.LoadAllAssetsAtPath("Assets/MiniPixelPack2/Cars/Player_red.png")));
+            carSr.sprite = System.Linq.Enumerable.FirstOrDefault(allRedSpritesShowcase, s => s.name.EndsWith("_Up")) 
+                ?? AssetDatabase.LoadAssetAtPath<Sprite>("Assets/MiniPixelPack2/Cars/Player_red.png") 
+                ?? LoadSpriteSafe($"{SPRITES_DIR}/Cars_SpriteSheet.png");
             carSr.sortingOrder = 5;
 
             GameObject carLight = new GameObject("Showcase_Light");
@@ -685,7 +743,7 @@ namespace Worlzz.Editor
             Light2D cl = carLight.AddComponent<Light2D>();
             cl.lightType = Light2D.LightType.Point;
             cl.pointLightOuterRadius = 7f;
-            cl.intensity = 2.0f;
+            cl.intensity = 2.5f;
             cl.color = new Color(0.1f, 0.85f, 1f, 1f);
 
             // 6. Giao diện uGUI Canvas cho Main Menu (Hiển thị ngay trên Scene & Game view)
@@ -706,33 +764,186 @@ namespace Worlzz.Editor
             GameObject buttonsPanel = new GameObject("ButtonsPanel", typeof(RectTransform));
             buttonsPanel.transform.SetParent(canvasObj.transform, false);
             RectTransform bpRt = buttonsPanel.GetComponent<RectTransform>();
-            bpRt.anchoredPosition = new Vector2(-550, -45);
-            bpRt.sizeDelta = new Vector2(460, 520);
+            bpRt.anchoredPosition = new Vector2(-550, -40);
+            bpRt.sizeDelta = new Vector2(460, 530);
 
-            GameObject btnQuick = CreateUIButton(buttonsPanel.transform, "QuickRaceBtn", "CHƠI ĐƠN VỚI BOT (QUICK RACE)", new Vector2(0, 190), new Vector2(450, 56), new Color(0.95f, 0.72f, 0.1f));
-            GameObject btnHost = CreateUIButton(buttonsPanel.transform, "HostBtn", "TẠO PHÒNG (START HOST)", new Vector2(0, 125), new Vector2(450, 52), new Color(0.18f, 0.75f, 0.38f));
-            GameObject btnJoin = CreateUIButton(buttonsPanel.transform, "JoinBtn", "VÀO PHÒNG (START CLIENT)", new Vector2(0, 65), new Vector2(450, 52), new Color(0.18f, 0.6f, 0.95f));
-            GameObject btnTrack = CreateUIButton(buttonsPanel.transform, "TrackBtn", "ĐỔI BẢN ĐỒ (TRACK 1 / 2)", new Vector2(0, 5), new Vector2(450, 50), new Color(0.55f, 0.28f, 0.75f));
-            GameObject btnBot = CreateUIButton(buttonsPanel.transform, "BotToggleBtn", "AI BOTS: BẬT (ĐIỀN ĐỦ 8 XE)", new Vector2(0, -55), new Vector2(450, 50), new Color(0.18f, 0.75f, 0.95f));
-            GameObject btnSettings = CreateUIButton(buttonsPanel.transform, "SettingsBtn", "CÀI ĐẶT (SETTINGS)", new Vector2(0, -115), new Vector2(450, 46), new Color(0.28f, 0.34f, 0.42f));
-            GameObject btnQuit = CreateUIButton(buttonsPanel.transform, "QuitBtn", "THOÁT GAME", new Vector2(0, -170), new Vector2(450, 46), new Color(0.75f, 0.22f, 0.22f));
+            GameObject btnHost = CreateUIButton(buttonsPanel.transform, "HostBtn", "1. 🔑 TẠO PHÒNG (MÃ JOIN CODE)", new Vector2(0, 195), new Vector2(450, 52), new Color(0.18f, 0.78f, 0.42f));
+            GameObject btnJoin = CreateUIButton(buttonsPanel.transform, "JoinBtn", "2. 🌐 NHẬP MÃ PHÒNG (JOIN CODE)", new Vector2(0, 135), new Vector2(450, 52), new Color(0.18f, 0.65f, 0.98f));
+            GameObject btnQuick = CreateUIButton(buttonsPanel.transform, "QuickRaceBtn", "3. 🏎️ CHƠI ĐƠN VỚI BOT (QUICK RACE)", new Vector2(0, 75), new Vector2(450, 52), new Color(0.98f, 0.72f, 0.12f));
+            GameObject btnTrack = CreateUIButton(buttonsPanel.transform, "TrackBtn", "4. 🏁 ĐỔI BẢN ĐỒ (TRACK 1 / 2 / 3)", new Vector2(0, 15), new Vector2(450, 50), new Color(0.6f, 0.32f, 0.85f));
+            GameObject btnBot = CreateUIButton(buttonsPanel.transform, "BotToggleBtn", "5. 🤖 AI BOTS: BẬT (ĐIỀN ĐỦ 8 XE)", new Vector2(0, -45), new Vector2(450, 50), new Color(0.15f, 0.82f, 0.85f));
+            GameObject btnSettings = CreateUIButton(buttonsPanel.transform, "SettingsBtn", "6. ⚙️ CÀI ĐẶT (SETTINGS)", new Vector2(0, -105), new Vector2(450, 46), new Color(0.32f, 0.38f, 0.48f));
+            GameObject btnQuit = CreateUIButton(buttonsPanel.transform, "QuitBtn", "7. ❌ THOÁT GAME", new Vector2(0, -165), new Vector2(450, 46), new Color(0.85f, 0.25f, 0.25f));
 
-            // 7. Lobby Panel (uGUI cho phòng chờ Multiplayer)
-            GameObject lobbyPanel = new GameObject("LobbyPanel", typeof(RectTransform));
-            lobbyPanel.transform.SetParent(canvasObj.transform, false);
-            RectTransform lpRt = lobbyPanel.GetComponent<RectTransform>();
-            lpRt.anchoredPosition = new Vector2(-550, -45);
-            lpRt.sizeDelta = new Vector2(460, 520);
+            // Showroom Car Selection Panel (Bên phải dưới xe)
+            GameObject showroomPanel = new GameObject("ShowroomCarPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            showroomPanel.transform.SetParent(canvasObj.transform, false);
+            RectTransform spRt = showroomPanel.GetComponent<RectTransform>();
+            spRt.anchoredPosition = new Vector2(360, -230);
+            spRt.sizeDelta = new Vector2(430, 95);
+            showroomPanel.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.16f, 0.94f);
 
-            CreateUIText(lobbyPanel.transform, "LobbyHeader", "🏁 PHÒNG CHỜ MULTIPLAYER", new Vector2(0, 190), new Vector2(440, 50), 24, new Color(1f, 0.85f, 0.2f), TextAnchor.MiddleCenter);
-            CreateUIText(lobbyPanel.transform, "LobbySub", "Đang chờ người chơi... (Tối đa 8 xe)", new Vector2(0, 145), new Vector2(440, 35), 15, new Color(0.3f, 0.9f, 1f), TextAnchor.MiddleCenter);
+            GameObject btnPrevCar = CreateUIButton(showroomPanel.transform, "PrevCarBtn", "<", new Vector2(-165, 0), new Vector2(54, 52), new Color(0.12f, 0.35f, 0.5f));
+            GameObject btnNextCar = CreateUIButton(showroomPanel.transform, "NextCarBtn", ">", new Vector2(165, 0), new Vector2(54, 52), new Color(0.12f, 0.35f, 0.5f));
+            TextMeshProUGUI scName = CreateTMPText(showroomPanel.transform, "CarNameText", "RED TURBO", new Vector2(250, 36), 22, new Color(1f, 0.85f, 0.2f));
+            scName.rectTransform.anchoredPosition = new Vector2(0, 16);
+            TextMeshProUGUI scDriver = CreateTMPText(showroomPanel.transform, "DriverNameText", "Tài xế: Brian", new Vector2(250, 26), 15, new Color(0.2f, 0.85f, 1f));
+            scDriver.rectTransform.anchoredPosition = new Vector2(0, -18);
 
-            GameObject btnStartMatch = CreateUIButton(lobbyPanel.transform, "StartMatchBtn", "BẮT ĐẦU ĐUA (START MATCH)", new Vector2(0, 95), new Vector2(440, 56), new Color(0.18f, 0.75f, 0.38f));
-            GameObject btnLobbyTrack = CreateUIButton(lobbyPanel.transform, "LobbyTrackBtn", "ĐỔI BẢN ĐỒ (TRACK 1 / 2)", new Vector2(0, 30), new Vector2(440, 48), new Color(0.55f, 0.28f, 0.75f));
-            GameObject btnLobbyBots = CreateUIButton(lobbyPanel.transform, "LobbyBotsBtn", "AI BOTS: BẬT (TỰ ĐIỀN ĐỦ 8 XE)", new Vector2(0, -30), new Vector2(440, 48), new Color(0.18f, 0.75f, 0.95f));
-            GameObject btnLeaveLobby = CreateUIButton(lobbyPanel.transform, "LeaveLobbyBtn", "RỜI PHÒNG (LEAVE LOBBY)", new Vector2(0, -90), new Vector2(440, 48), new Color(0.75f, 0.22f, 0.22f));
+            // 7. Join Room Modal (Nhập mã Join Code / Wi-Fi)
+            GameObject joinRoomModal = new GameObject("JoinRoomPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            joinRoomModal.transform.SetParent(canvasObj.transform, false);
+            RectTransform jmRt = joinRoomModal.GetComponent<RectTransform>();
+            jmRt.anchoredPosition = Vector2.zero;
+            jmRt.sizeDelta = new Vector2(880, 580);
+            joinRoomModal.GetComponent<Image>().color = new Color(0.04f, 0.07f, 0.15f, 0.98f);
 
-            lobbyPanel.SetActive(false); // Mặc định ẩn, chỉ hiện khi StartHost hoặc StartClient
+            CreateUIText(joinRoomModal.transform, "JoinTitle", "THAM GIA PHÒNG ĐUA (INTERNET & WI-FI)", new Vector2(0, 240), new Vector2(800, 45), 24, new Color(0f, 0.9f, 1f));
+            CreateUIText(joinRoomModal.transform, "JoinSec1", "CÁCH 1: NHẬP MÃ PHÒNG (INTERNET JOIN CODE)", new Vector2(-80, 185), new Vector2(650, 32), 18, Color.white, TextAnchor.MiddleLeft);
+            CreateUIText(joinRoomModal.transform, "JoinSec1Sub", "Nhập mã 9 ký tự do chủ phòng gửi (Ví dụ: WZ-8G4P-2AK7M):", new Vector2(-80, 155), new Vector2(650, 26), 14, new Color(0.7f, 0.85f, 1f), TextAnchor.MiddleLeft);
+
+            TMP_InputField joinInput = CreateTMPInputField(joinRoomModal.transform, "JoinCodeInputField", "NHẬP MÃ PHÒNG TẠI ĐÂY...", new Vector2(-120, 100), new Vector2(420, 50));
+            GameObject btnPaste = CreateUIButton(joinRoomModal.transform, "PasteCodeBtn", "DÁN MÃ", new Vector2(145, 100), new Vector2(110, 50), new Color(0.2f, 0.7f, 1f));
+            GameObject btnEnter = CreateUIButton(joinRoomModal.transform, "EnterCodeBtn", "VÀO ĐUA", new Vector2(285, 100), new Vector2(130, 50), new Color(0.2f, 0.9f, 0.4f));
+            TextMeshProUGUI joinErr = CreateTMPText(joinRoomModal.transform, "JoinCodeErrorText", string.Empty, new Vector2(700, 30), 15, Color.red);
+            joinErr.rectTransform.anchoredPosition = new Vector2(0, 50);
+
+            CreateUIText(joinRoomModal.transform, "JoinSec2", "CÁCH 2: TÌM PHÒNG TỰ ĐỘNG TRÊN CÙNG MẠNG WI-FI / LAN", new Vector2(-80, 5), new Vector2(650, 32), 18, Color.white, TextAnchor.MiddleLeft);
+            TextMeshProUGUI wifiStatus = CreateTMPText(joinRoomModal.transform, "WifiStatusText", "Đang quét phòng tự động trên mạng Wi-Fi...", new Vector2(750, 50), 15, new Color(0.6f, 0.8f, 1f));
+            wifiStatus.rectTransform.anchoredPosition = new Vector2(0, -50);
+
+            GameObject btnRefreshWifi = CreateUIButton(joinRoomModal.transform, "RefreshWifiBtn", "QUÉT LẠI WI-FI", new Vector2(-160, -220), new Vector2(260, 48), new Color(1f, 0.8f, 0.2f));
+            GameObject btnCloseJoin = CreateUIButton(joinRoomModal.transform, "CloseJoinBtn", "ĐÓNG / QUAY LẠI", new Vector2(160, -220), new Vector2(260, 48), new Color(0.85f, 0.25f, 0.25f));
+
+            joinRoomModal.SetActive(false);
+
+            // 8. Two-Way Cyberpunk Lobby Panel (uGUI Modal 8 người chơi hoàn chỉnh)
+            GameObject lobbyModal = new GameObject("LobbyPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            lobbyModal.transform.SetParent(canvasObj.transform, false);
+            RectTransform lmRt = lobbyModal.GetComponent<RectTransform>();
+            lmRt.anchoredPosition = Vector2.zero;
+            lmRt.sizeDelta = new Vector2(1360, 750);
+            lobbyModal.GetComponent<Image>().color = new Color(0.04f, 0.07f, 0.14f, 0.98f);
+
+            CreateUIText(lobbyModal.transform, "LobbyTitle", "PHÒNG CHỜ THI ĐẤU (8 TAY ĐUA - MULTIPLAYER LOBBY)", new Vector2(0, 335), new Vector2(950, 45), 26, new Color(0f, 0.95f, 1f));
+            TextMeshProUGUI lobbyCode = CreateTMPText(lobbyModal.transform, "LobbyRoomCode", "MÃ PHÒNG (JOIN CODE): WZ-XXXX-XXXXX", new Vector2(550, 40), 20, new Color(1f, 0.95f, 0.2f), TextAlignmentOptions.Left);
+            lobbyCode.rectTransform.anchoredPosition = new Vector2(-280, 285);
+            GameObject btnCopy = CreateUIButton(lobbyModal.transform, "LobbyCopyCodeBtn", "SAO CHÉP MÃ", new Vector2(170, 285), new Vector2(170, 40), new Color(0.2f, 0.8f, 1f));
+            TextMeshProUGUI lobbyCount = CreateTMPText(lobbyModal.transform, "LobbyPlayerCount", "Sĩ số: 1 / 8 Người chơi", new Vector2(300, 30), 18, new Color(0.4f, 0.95f, 1f), TextAlignmentOptions.Left);
+            lobbyCount.rectTransform.anchoredPosition = new Vector2(460, 285);
+
+            // Settings bar in Lobby
+            TextMeshProUGUI lobbyTrack = CreateTMPText(lobbyModal.transform, "LobbyTrackTitle", "Bản đồ thi đấu: Track 01 - Grand Prix Circuit (F1)", new Vector2(550, 35), 17, Color.yellow, TextAlignmentOptions.Left);
+            lobbyTrack.rectTransform.anchoredPosition = new Vector2(-280, 240);
+            GameObject btnLobbyTrack = CreateUIButton(lobbyModal.transform, "LobbyTrackBtn", "ĐỔI BẢN ĐỒ", new Vector2(170, 240), new Vector2(170, 36), new Color(0.55f, 0.28f, 0.75f));
+
+            TextMeshProUGUI lobbyBots = CreateTMPText(lobbyModal.transform, "LobbyBotsTitle", "AI Bots: BẬT (Tự điền đủ 8 xe)", new Vector2(300, 35), 17, new Color(0.2f, 0.85f, 1f), TextAlignmentOptions.Left);
+            lobbyBots.rectTransform.anchoredPosition = new Vector2(460, 240);
+            GameObject btnLobbyBots = CreateUIButton(lobbyModal.transform, "LobbyBotsBtn", "BẬT / TẮT BOT", new Vector2(460, 205), new Vector2(180, 32), new Color(0.18f, 0.75f, 0.95f));
+
+            // Grid 8 Player Slots (2 hàng x 4 cột)
+            float[] colX = new float[] { -480f, -160f, 160f, 480f };
+            float[] rowY = new float[] { 95f, -115f };
+
+            GameObject[] slotCards = new GameObject[8];
+            TextMeshProUGUI[] slotTitles = new TextMeshProUGUI[8];
+            TextMeshProUGUI[] slotBadges = new TextMeshProUGUI[8];
+            Image[] slotCarImgs = new Image[8];
+            TextMeshProUGUI[] slotCarNames = new TextMeshProUGUI[8];
+            TextMeshProUGUI[] slotDriverNames = new TextMeshProUGUI[8];
+            GameObject[] slotWaitingGroups = new GameObject[8];
+            GameObject[] slotControlGroups = new GameObject[8];
+            Button[] slotPrevBtns = new Button[8];
+            Button[] slotNextBtns = new Button[8];
+
+            for (int i = 0; i < 8; i++)
+            {
+                int r = i / 4;
+                int c = i % 4;
+                Vector2 cardPos = new Vector2(colX[c], rowY[r]);
+
+                GameObject slotObj = new GameObject($"Slot_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                slotObj.transform.SetParent(lobbyModal.transform, false);
+                RectTransform sRt = slotObj.GetComponent<RectTransform>();
+                sRt.anchoredPosition = cardPos;
+                sRt.sizeDelta = new Vector2(300, 190);
+                slotObj.GetComponent<Image>().color = (i == 0)
+                    ? new Color(0.08f, 0.16f, 0.28f, 0.98f)
+                    : new Color(0.05f, 0.08f, 0.16f, 0.95f);
+                slotCards[i] = slotObj;
+
+                string defaultTitle = (i == 0) ? "[HOST] CHỦ PHÒNG [BẠN]" : $"TAY ĐUA #{i + 1}";
+                Color titleColor = (i == 0) ? new Color(1f, 0.85f, 0.2f) : new Color(0f, 0.9f, 1f);
+                TextMeshProUGUI sTitle = CreateTMPText(slotObj.transform, "SlotTitle", defaultTitle, new Vector2(280, 28), 17, titleColor);
+                sTitle.rectTransform.anchoredPosition = new Vector2(0, 72);
+                slotTitles[i] = sTitle;
+
+                string defaultBadge = (i == 0) ? "[ HOST - SẴN SÀNG ]" : "[ - CHỜ NGƯỜI CHƠI - ]";
+                Color badgeColor = (i == 0) ? Color.green : Color.gray;
+                TextMeshProUGUI sBadge = CreateTMPText(slotObj.transform, "SlotReadyBadge", defaultBadge, new Vector2(280, 22), 14, badgeColor);
+                sBadge.rectTransform.anchoredPosition = new Vector2(0, 48);
+                slotBadges[i] = sBadge;
+
+                Image sImg = CreateUIImage(slotObj.transform, "SlotCarImage", new Vector2(0, 8), new Vector2(110, 55), Color.white);
+                if (i > 0) sImg.gameObject.SetActive(false);
+                slotCarImgs[i] = sImg;
+
+                TextMeshProUGUI sCar = CreateTMPText(slotObj.transform, "SlotCarName", "RED TURBO", new Vector2(280, 22), 15, new Color(1f, 0.85f, 0.2f));
+                sCar.rectTransform.anchoredPosition = new Vector2(0, -32);
+                if (i > 0) sCar.gameObject.SetActive(false);
+                slotCarNames[i] = sCar;
+
+                TextMeshProUGUI sDriver = CreateTMPText(slotObj.transform, "SlotDriverName", "Tài xế: Brian", new Vector2(280, 20), 13, Color.yellow);
+                sDriver.rectTransform.anchoredPosition = new Vector2(0, -52);
+                if (i > 0) sDriver.gameObject.SetActive(false);
+                slotDriverNames[i] = sDriver;
+
+                // Waiting group when empty
+                GameObject waitGrp = new GameObject("SlotWaitingGroup", typeof(RectTransform));
+                waitGrp.transform.SetParent(slotObj.transform, false);
+                RectTransform wgRt = waitGrp.GetComponent<RectTransform>();
+                wgRt.anchoredPosition = new Vector2(0, -10);
+                wgRt.sizeDelta = new Vector2(280, 50);
+                TextMeshProUGUI wgTxt = CreateTMPText(waitGrp.transform, "WaitText", "Đang chờ người chơi...", new Vector2(280, 40), 13, new Color(0.6f, 0.8f, 1f));
+                waitGrp.SetActive(i > 0);
+                slotWaitingGroups[i] = waitGrp;
+
+                // Controls group for switching car
+                GameObject ctrlGrp = new GameObject("SlotControlsGroup", typeof(RectTransform));
+                ctrlGrp.transform.SetParent(slotObj.transform, false);
+                RectTransform cgRt = ctrlGrp.GetComponent<RectTransform>();
+                cgRt.anchoredPosition = new Vector2(0, -74);
+                cgRt.sizeDelta = new Vector2(280, 28);
+
+                GameObject btnPrev = CreateUIButton(ctrlGrp.transform, "SlotPrevBtn", "< ĐỔI XE", new Vector2(-65, 0), new Vector2(95, 26), new Color(0.12f, 0.35f, 0.55f));
+                GameObject btnNext = CreateUIButton(ctrlGrp.transform, "SlotNextBtn", "ĐỔI XE >", new Vector2(65, 0), new Vector2(95, 26), new Color(0.12f, 0.35f, 0.55f));
+                ctrlGrp.SetActive(i == 0);
+                slotControlGroups[i] = ctrlGrp;
+                slotPrevBtns[i] = btnPrev.GetComponent<Button>();
+                slotNextBtns[i] = btnNext.GetComponent<Button>();
+            }
+
+            // Footer bar in Lobby (Y = -305)
+            GameObject btnDisband = CreateUIButton(lobbyModal.transform, "DisbandRoomBtn", "GIẢI TÁN PHÒNG", new Vector2(-480, -305), new Vector2(230, 48), new Color(0.85f, 0.25f, 0.25f));
+            GameObject btnLeave = CreateUIButton(lobbyModal.transform, "LeaveRoomBtn", "RỜI PHÒNG", new Vector2(-480, -305), new Vector2(230, 48), new Color(0.85f, 0.25f, 0.25f));
+            btnLeave.SetActive(false);
+
+            // Center: My Car Quick Switcher in Footer
+            GameObject btnMyPrev = CreateUIButton(lobbyModal.transform, "LobbyMyPrevCarBtn", "<", new Vector2(-140, -305), new Vector2(50, 46), new Color(0.15f, 0.45f, 0.65f));
+            TextMeshProUGUI myCarTxt = CreateTMPText(lobbyModal.transform, "LobbyMyCarText", "RED TURBO", new Vector2(210, 46), 18, new Color(1f, 0.9f, 0.2f));
+            myCarTxt.rectTransform.anchoredPosition = new Vector2(0, -305);
+            GameObject btnMyNext = CreateUIButton(lobbyModal.transform, "LobbyMyNextCarBtn", ">", new Vector2(140, -305), new Vector2(50, 46), new Color(0.15f, 0.45f, 0.65f));
+
+            // Right: Start / Ready button
+            GameObject btnStartMatch = CreateUIButton(lobbyModal.transform, "StartMatchBtn", "BẮT ĐẦU VỚI AI BOTS", new Vector2(460, -305), new Vector2(340, 48), new Color(0.18f, 0.75f, 0.95f));
+            GameObject btnClientReady = CreateUIButton(lobbyModal.transform, "ClientReadyBtn", "BẤM ĐỂ SẴN SÀNG (READY)", new Vector2(460, -305), new Vector2(320, 48), new Color(0.18f, 0.85f, 0.35f));
+            btnClientReady.SetActive(false);
+
+            TextMeshProUGUI clientHint = CreateTMPText(lobbyModal.transform, "ClientStatusHint", "Đang đợi Chủ phòng nhấn Bắt đầu trận đấu...", new Vector2(340, 22), 13, Color.yellow);
+            clientHint.rectTransform.anchoredPosition = new Vector2(460, -342);
+            clientHint.gameObject.SetActive(false);
+
+            lobbyModal.SetActive(false);
 
             // Info panel (Hiển thị bản đồ đang chọn và trạng thái phía dưới các nút bấm)
             GameObject infoPanel = new GameObject("InfoPanel", typeof(RectTransform));
@@ -741,28 +952,97 @@ namespace Worlzz.Editor
             ipRt.anchoredPosition = new Vector2(-460, -320);
             ipRt.sizeDelta = new Vector2(750, 90);
 
-            UnityEngine.UI.Text trackText = CreateUIText(infoPanel.transform, "TrackTitleText", "BẢN ĐỒ 1: CITY CIRCUIT (ĐƯỜNG PHỐ)", new Vector2(0, 20), new Vector2(750, 40), 20, new Color(1f, 0.95f, 0.4f), TextAnchor.MiddleLeft);
-            UnityEngine.UI.Text statusText = CreateUIText(infoPanel.transform, "StatusText", "SẴN SÀNG! CHỌN CHẾ ĐỘ ĐỂ BẮT ĐẦU ĐUA.", new Vector2(0, -18), new Vector2(750, 35), 16, Color.white, TextAnchor.MiddleLeft);
+            TextMeshProUGUI trackText = CreateUIText(infoPanel.transform, "TrackTitleText", "BẢN ĐỒ 1: GRAND PRIX CIRCUIT (ĐƯỜNG ĐUA F1)", new Vector2(0, 20), new Vector2(750, 40), 20, new Color(1f, 0.95f, 0.4f), TextAnchor.MiddleLeft);
+            TextMeshProUGUI statusText = CreateUIText(infoPanel.transform, "StatusText", "SẴN SÀNG! CHỌN CHẾ ĐỘ ĐỂ BẮT ĐẦU ĐUA.", new Vector2(0, -18), new Vector2(750, 35), 16, Color.white, TextAnchor.MiddleLeft);
 
             // Gán Serialized Properties cho MainMenuUI
             SerializedObject uiSo = new SerializedObject(menuUI);
             uiSo.FindProperty("mainButtonsPanel").objectReferenceValue = buttonsPanel;
-            uiSo.FindProperty("lobbyPanel").objectReferenceValue = lobbyPanel;
-            uiSo.FindProperty("quickRaceButton").objectReferenceValue = btnQuick.GetComponent<Button>();
+            uiSo.FindProperty("showroomCarPanel").objectReferenceValue = showroomPanel;
+            uiSo.FindProperty("joinRoomPanel").objectReferenceValue = joinRoomModal;
+            uiSo.FindProperty("lobbyPanel").objectReferenceValue = lobbyModal;
+
             uiSo.FindProperty("hostButton").objectReferenceValue = btnHost.GetComponent<Button>();
             uiSo.FindProperty("joinButton").objectReferenceValue = btnJoin.GetComponent<Button>();
+            uiSo.FindProperty("quickRaceButton").objectReferenceValue = btnQuick.GetComponent<Button>();
             uiSo.FindProperty("trackButton").objectReferenceValue = btnTrack.GetComponent<Button>();
             uiSo.FindProperty("botToggleButton").objectReferenceValue = btnBot.GetComponent<Button>();
             uiSo.FindProperty("settingsButton").objectReferenceValue = btnSettings.GetComponent<Button>();
             uiSo.FindProperty("quitButton").objectReferenceValue = btnQuit.GetComponent<Button>();
 
-            uiSo.FindProperty("startMatchButton").objectReferenceValue = btnStartMatch.GetComponent<Button>();
-            uiSo.FindProperty("lobbyTrackButton").objectReferenceValue = btnLobbyTrack.GetComponent<Button>();
-            uiSo.FindProperty("lobbyBotsButton").objectReferenceValue = btnLobbyBots.GetComponent<Button>();
-            uiSo.FindProperty("leaveLobbyButton").objectReferenceValue = btnLeaveLobby.GetComponent<Button>();
+            uiSo.FindProperty("prevCarButton").objectReferenceValue = btnPrevCar.GetComponent<Button>();
+            uiSo.FindProperty("nextCarButton").objectReferenceValue = btnNextCar.GetComponent<Button>();
+            uiSo.FindProperty("showroomCarNameText").objectReferenceValue = scName;
+            uiSo.FindProperty("showroomDriverNameText").objectReferenceValue = scDriver;
 
-            uiSo.FindProperty("trackTitleLegacyText").objectReferenceValue = trackText;
-            uiSo.FindProperty("statusLegacyText").objectReferenceValue = statusText;
+            uiSo.FindProperty("joinCodeInputField").objectReferenceValue = joinInput;
+            uiSo.FindProperty("pasteCodeButton").objectReferenceValue = btnPaste.GetComponent<Button>();
+            uiSo.FindProperty("enterCodeButton").objectReferenceValue = btnEnter.GetComponent<Button>();
+            uiSo.FindProperty("closeJoinButton").objectReferenceValue = btnCloseJoin.GetComponent<Button>();
+            uiSo.FindProperty("refreshWifiButton").objectReferenceValue = btnRefreshWifi.GetComponent<Button>();
+            uiSo.FindProperty("joinCodeErrorText").objectReferenceValue = joinErr;
+            uiSo.FindProperty("wifiStatusText").objectReferenceValue = wifiStatus;
+
+            uiSo.FindProperty("lobbyRoomCodeText").objectReferenceValue = lobbyCode;
+            uiSo.FindProperty("lobbyCopyCodeButton").objectReferenceValue = btnCopy.GetComponent<Button>();
+            uiSo.FindProperty("lobbyPlayerCountText").objectReferenceValue = lobbyCount;
+            uiSo.FindProperty("lobbyTrackTitleText").objectReferenceValue = lobbyTrack;
+            uiSo.FindProperty("lobbyTrackButton").objectReferenceValue = btnLobbyTrack.GetComponent<Button>();
+            uiSo.FindProperty("lobbyBotsTitleText").objectReferenceValue = lobbyBots;
+            uiSo.FindProperty("lobbyBotsButton").objectReferenceValue = btnLobbyBots.GetComponent<Button>();
+
+            // 8 Player Slots mapping
+            SerializedProperty slotsProp = uiSo.FindProperty("lobbySlots");
+            if (slotsProp != null)
+            {
+                slotsProp.arraySize = 8;
+                for (int i = 0; i < 8; i++)
+                {
+                    SerializedProperty elem = slotsProp.GetArrayElementAtIndex(i);
+                    elem.FindPropertyRelative("slotRoot").objectReferenceValue = slotCards[i];
+                    elem.FindPropertyRelative("slotBackground").objectReferenceValue = slotCards[i].GetComponent<Image>();
+                    elem.FindPropertyRelative("titleText").objectReferenceValue = slotTitles[i];
+                    elem.FindPropertyRelative("readyBadgeText").objectReferenceValue = slotBadges[i];
+                    elem.FindPropertyRelative("carImage").objectReferenceValue = slotCarImgs[i];
+                    elem.FindPropertyRelative("carNameText").objectReferenceValue = slotCarNames[i];
+                    elem.FindPropertyRelative("driverNameText").objectReferenceValue = slotDriverNames[i];
+                    elem.FindPropertyRelative("waitingGroup").objectReferenceValue = slotWaitingGroups[i];
+                    elem.FindPropertyRelative("localControlsGroup").objectReferenceValue = slotControlGroups[i];
+                    elem.FindPropertyRelative("prevCarButton").objectReferenceValue = slotPrevBtns[i];
+                    elem.FindPropertyRelative("nextCarButton").objectReferenceValue = slotNextBtns[i];
+                }
+            }
+
+            uiSo.FindProperty("lobbyMyPrevCarButton").objectReferenceValue = btnMyPrev.GetComponent<Button>();
+            uiSo.FindProperty("lobbyMyNextCarButton").objectReferenceValue = btnMyNext.GetComponent<Button>();
+            uiSo.FindProperty("lobbyMyCarText").objectReferenceValue = myCarTxt;
+
+            // Legacy bindings (Slot 0 and Slot 1)
+            uiSo.FindProperty("hostCardTitleText").objectReferenceValue = slotTitles[0];
+            uiSo.FindProperty("hostReadyBadgeText").objectReferenceValue = slotBadges[0];
+            uiSo.FindProperty("hostCarImage").objectReferenceValue = slotCarImgs[0];
+            uiSo.FindProperty("hostCarNameText").objectReferenceValue = slotCarNames[0];
+            uiSo.FindProperty("hostDriverNameText").objectReferenceValue = slotDriverNames[0];
+            uiSo.FindProperty("hostPrevCarButton").objectReferenceValue = slotPrevBtns[0];
+            uiSo.FindProperty("hostNextCarButton").objectReferenceValue = slotNextBtns[0];
+
+            uiSo.FindProperty("clientCardTitleText").objectReferenceValue = slotTitles[1];
+            uiSo.FindProperty("clientReadyBadgeText").objectReferenceValue = slotBadges[1];
+            uiSo.FindProperty("clientCarImage").objectReferenceValue = slotCarImgs[1];
+            uiSo.FindProperty("clientCarNameText").objectReferenceValue = slotCarNames[1];
+            uiSo.FindProperty("clientDriverNameText").objectReferenceValue = slotDriverNames[1];
+            uiSo.FindProperty("clientPrevCarButton").objectReferenceValue = slotPrevBtns[1];
+            uiSo.FindProperty("clientNextCarButton").objectReferenceValue = slotNextBtns[1];
+            uiSo.FindProperty("clientWaitingGroup").objectReferenceValue = slotWaitingGroups[1];
+
+            uiSo.FindProperty("disbandRoomButton").objectReferenceValue = btnDisband.GetComponent<Button>();
+            uiSo.FindProperty("leaveRoomButton").objectReferenceValue = btnLeave.GetComponent<Button>();
+            uiSo.FindProperty("startMatchButton").objectReferenceValue = btnStartMatch.GetComponent<Button>();
+            uiSo.FindProperty("clientReadyButton").objectReferenceValue = btnClientReady.GetComponent<Button>();
+            uiSo.FindProperty("clientStatusHintText").objectReferenceValue = clientHint;
+
+            uiSo.FindProperty("trackTitleText").objectReferenceValue = trackText;
+            uiSo.FindProperty("statusText").objectReferenceValue = statusText;
             uiSo.FindProperty("showroomCarTransform").objectReferenceValue = carShow.transform;
             uiSo.ApplyModifiedPropertiesWithoutUndo();
 
@@ -771,7 +1051,7 @@ namespace Worlzz.Editor
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
-            Debug.Log("[WorlzzAutoSetup] Đã thiết lập xong MainMenu_Scene.unity!");
+            Debug.Log("[WorlzzAutoSetup] Đã thiết lập xong MainMenu_Scene.unity hoàn chỉnh với uGUI Two-Way Lobby!");
         }
 
         private static void SetupTrack01Scene(GameObject itemBoxPrefab, GameObject cratePrefab, GameObject postRaceRowPrefab, GameObject killFeedPrefab)
@@ -907,7 +1187,8 @@ namespace Worlzz.Editor
                 new Vector3(0f, -20f, 0f)      // CP 9: Điểm đón trước khi vào lưới xuất phát
             };
 
-            Sprite bannerSprite = LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
+            Sprite bannerSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Road_markings", "Marking_FinishLine") 
+                ?? LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
             for (int i = 0; i < cpCoords.Length; i++)
             {
                 GameObject cp = new GameObject($"Checkpoint_{i:00}");
@@ -974,6 +1255,55 @@ namespace Worlzz.Editor
 
             // 11. Đồ họa mặt đường đua Racetrack Asphalt & Curbs
             CreateTrackRoadVisuals(envRoot.transform, wpCoords, new Color(0.20f, 0.22f, 0.26f, 1f), new Color(0.85f, 0.22f, 0.22f, 1f));
+
+            // 11b. Cây xanh & Đạo cụ an toàn Mini Pixel Pack 2
+            Sprite treeSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Levels/Summer_details", "Summer_Tree");
+            Sprite tireSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_TireStack");
+            Sprite coneSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_TrafficCone");
+
+            if (treeSprite != null)
+            {
+                Vector3[] tSpots = new Vector3[]
+                {
+                    new Vector3(45f, 130f, 0f), new Vector3(85f, 130f, 0f),
+                    new Vector3(150f, 50f, 0f), new Vector3(150f, 0f, 0f),
+                    new Vector3(60f, -85f, 0f), new Vector3(-35f, -30f, 0f)
+                };
+                foreach (var spot in tSpots)
+                {
+                    // Đảm bảo tuyệt đối không có cây nào nằm trên mặt đường (< 10m)
+                    if (GetDistanceToPolyline(spot, wpCoords) < 10.0f) continue;
+
+                    GameObject tObj = new GameObject("Summer_Tree");
+                    tObj.transform.SetParent(envRoot.transform, false);
+                    tObj.transform.position = spot;
+                    var sr = tObj.AddComponent<SpriteRenderer>();
+                    sr.sprite = treeSprite;
+                    sr.sortingOrder = 10;
+                    tObj.transform.localScale = new Vector3(2.6f, 2.6f, 1f);
+                    var cc = tObj.AddComponent<CircleCollider2D>();
+                    cc.radius = 0.8f;
+                }
+            }
+
+            if (tireSprite != null)
+            {
+                Vector3[] tireSpots = new Vector3[]
+                {
+                    new Vector3(45f, 115f, 0f), new Vector3(85f, 115f, 0f),
+                    new Vector3(138f, 25f, 0f), new Vector3(60f, -75f, 0f)
+                };
+                foreach (var spot in tireSpots)
+                {
+                    GameObject trObj = new GameObject("TireStack_Barrier");
+                    trObj.transform.SetParent(envRoot.transform, false);
+                    trObj.transform.position = spot;
+                    var sr = trObj.AddComponent<SpriteRenderer>();
+                    sr.sprite = tireSprite;
+                    sr.sortingOrder = 7;
+                    trObj.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
+                }
+            }
 
             // 12. Giao diện Gameplay HUD & Màn hình Kết quả PostRace
             CreateInGameHUDAndPostRaceCanvas(raceMgrObj, postRaceRowPrefab, killFeedPrefab);
@@ -1113,7 +1443,8 @@ namespace Worlzz.Editor
                 new Vector3(0f, -20f, 0f)      // CP 7: Điểm đón trước khi vào lưới xuất phát
             };
 
-            Sprite bannerSprite = LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
+            Sprite bannerSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Road_markings", "Marking_FinishLine") 
+                ?? LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
             for (int i = 0; i < cpCoords.Length; i++)
             {
                 GameObject cp = new GameObject($"Checkpoint_{i:00}");
@@ -1238,6 +1569,52 @@ namespace Worlzz.Editor
             // E. Đồ họa mặt đường đua Racetrack Asphalt & Curbs
             CreateTrackRoadVisuals(hazardRoot.transform, wpCoords, new Color(0.18f, 0.16f, 0.13f, 1f), new Color(0.85f, 0.65f, 0.1f, 1f));
 
+            // Eb. Cây xương rồng & Đá sa mạc Mini Pixel Pack 2
+            Sprite cactusSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Levels/Desert_details", "Desert_CactusTall");
+            Sprite rockSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Levels/Desert_details", "Desert_Rock");
+            Sprite skullSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Levels/Desert_details", "Desert_Skull");
+            Sprite drumSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_OilDrum");
+
+            if (cactusSprite != null)
+            {
+                Vector3[] cSpots = new Vector3[]
+                {
+                    new Vector3(40f, 110f, 0f), new Vector3(80f, 110f, 0f),
+                    new Vector3(145f, 30f, 0f), new Vector3(60f, -80f, 0f)
+                };
+                foreach (var spot in cSpots)
+                {
+                    // Đảm bảo xương rồng không nằm trên mặt đường (< 10m)
+                    if (GetDistanceToPolyline(spot, wpCoords) < 10.0f) continue;
+
+                    GameObject cObj = new GameObject("Desert_Cactus");
+                    cObj.transform.SetParent(hazardRoot.transform, false);
+                    cObj.transform.position = spot;
+                    var sr = cObj.AddComponent<SpriteRenderer>();
+                    sr.sprite = cactusSprite;
+                    sr.sortingOrder = 10;
+                    cObj.transform.localScale = new Vector3(2.6f, 2.6f, 1f);
+                }
+            }
+
+            if (drumSprite != null)
+            {
+                Vector3[] dSpots = new Vector3[]
+                {
+                    new Vector3(20f, 60f, 0f), new Vector3(110f, 40f, 0f), new Vector3(80f, -40f, 0f)
+                };
+                foreach (var spot in dSpots)
+                {
+                    GameObject dObj = new GameObject("OilDrum_Hazard");
+                    dObj.transform.SetParent(hazardRoot.transform, false);
+                    dObj.transform.position = spot;
+                    var sr = dObj.AddComponent<SpriteRenderer>();
+                    sr.sprite = drumSprite;
+                    sr.sortingOrder = 8;
+                    dObj.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
+                }
+            }
+
             // F. Giao diện Gameplay HUD & Màn hình Kết quả PostRace
             CreateInGameHUDAndPostRaceCanvas(raceMgrObj, postRaceRowPrefab, killFeedPrefab);
 
@@ -1280,6 +1657,23 @@ namespace Worlzz.Editor
             }
         }
 
+        private static TextAlignmentOptions ConvertAnchorToTMP(TextAnchor anchor)
+        {
+            return anchor switch
+            {
+                TextAnchor.UpperLeft => TextAlignmentOptions.TopLeft,
+                TextAnchor.UpperCenter => TextAlignmentOptions.Top,
+                TextAnchor.UpperRight => TextAlignmentOptions.TopRight,
+                TextAnchor.MiddleLeft => TextAlignmentOptions.MidlineLeft,
+                TextAnchor.MiddleCenter => TextAlignmentOptions.Center,
+                TextAnchor.MiddleRight => TextAlignmentOptions.MidlineRight,
+                TextAnchor.LowerLeft => TextAlignmentOptions.BottomLeft,
+                TextAnchor.LowerCenter => TextAlignmentOptions.Bottom,
+                TextAnchor.LowerRight => TextAlignmentOptions.BottomRight,
+                _ => TextAlignmentOptions.Center
+            };
+        }
+
         private static GameObject CreateUIButton(Transform parent, string name, string labelText, Vector2 pos, Vector2 size, Color btnColor)
         {
             GameObject btnObj = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
@@ -1298,44 +1692,38 @@ namespace Worlzz.Editor
             cb.pressedColor = btnColor * 0.8f;
             btn.colors = cb;
 
-            GameObject textObj = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(UnityEngine.UI.Text));
+            GameObject textObj = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             textObj.transform.SetParent(btnObj.transform, false);
             RectTransform textRt = textObj.GetComponent<RectTransform>();
             textRt.anchorMin = Vector2.zero;
             textRt.anchorMax = Vector2.one;
             textRt.sizeDelta = Vector2.zero;
 
-            UnityEngine.UI.Text txt = textObj.GetComponent<UnityEngine.UI.Text>();
-            Font font = AssetDatabase.LoadAssetAtPath<Font>("Assets/Fonts/arial.ttf");
-            if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            txt.font = font;
-            txt.text = labelText;
-            txt.fontSize = 20;
-            txt.alignment = TextAnchor.MiddleCenter;
-            txt.color = Color.white;
-            txt.fontStyle = FontStyle.Bold;
+            TextMeshProUGUI tmp = textObj.GetComponent<TextMeshProUGUI>();
+            tmp.text = labelText;
+            tmp.fontSize = 20;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.color = Color.white;
+            tmp.fontStyle = FontStyles.Bold;
 
             return btnObj;
         }
 
-        private static UnityEngine.UI.Text CreateUIText(Transform parent, string name, string content, Vector2 pos, Vector2 size, int fontSize, Color col, TextAnchor align = TextAnchor.MiddleCenter)
+        private static TextMeshProUGUI CreateUIText(Transform parent, string name, string content, Vector2 pos, Vector2 size, int fontSize, Color col, TextAnchor align = TextAnchor.MiddleCenter)
         {
-            GameObject textObj = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(UnityEngine.UI.Text));
+            GameObject textObj = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             textObj.transform.SetParent(parent, false);
             RectTransform rt = textObj.GetComponent<RectTransform>();
             rt.sizeDelta = size;
             rt.anchoredPosition = pos;
 
-            UnityEngine.UI.Text txt = textObj.GetComponent<UnityEngine.UI.Text>();
-            Font font = AssetDatabase.LoadAssetAtPath<Font>("Assets/Fonts/arial.ttf");
-            if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            txt.font = font;
-            txt.text = content;
-            txt.fontSize = fontSize;
-            txt.color = col;
-            txt.alignment = align;
-            txt.fontStyle = FontStyle.Bold;
-            return txt;
+            TextMeshProUGUI tmp = textObj.GetComponent<TextMeshProUGUI>();
+            tmp.text = content;
+            tmp.fontSize = fontSize;
+            tmp.color = col;
+            tmp.alignment = ConvertAnchorToTMP(align);
+            tmp.fontStyle = FontStyles.Bold;
+            return tmp;
         }
 
         private static void EnsureTMPEssentialsImported()
@@ -1349,7 +1737,9 @@ namespace Worlzz.Editor
                     if (packages.Length > 0)
                     {
                         Debug.Log($"[WorlzzAutoSetup] Tự động import TMP Essential Resources từ: {packages[0]}");
+#pragma warning disable CS0618
                         AssetDatabase.ImportPackage(packages[0], false);
+#pragma warning restore CS0618
                     }
                 }
             }
@@ -1410,6 +1800,20 @@ namespace Worlzz.Editor
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
             UnityEngine.Object.DestroyImmediate(go);
             return prefab;
+        }
+
+        private static float GetDistanceToPolyline(Vector3 pos, Vector3[] polyline)
+        {
+            if (polyline == null || polyline.Length == 0) return 999f;
+            float minSqr = float.MaxValue;
+            for (int i = 0; i < polyline.Length; i++)
+            {
+                float dx = polyline[i].x - pos.x;
+                float dy = polyline[i].y - pos.y;
+                float sqr = dx * dx + dy * dy;
+                if (sqr < minSqr) minSqr = sqr;
+            }
+            return Mathf.Sqrt(minSqr);
         }
 
         private static void CreateTrackRoadVisuals(Transform parent, Vector3[] wpCoords, Color roadColor, Color curbColor)
@@ -1497,6 +1901,74 @@ namespace Worlzz.Editor
             tmp.alignment = align;
             tmp.fontStyle = FontStyles.Bold;
             return tmp;
+        }
+
+        private static Image CreateUIImage(Transform parent, string name, Vector2 pos, Vector2 size, Color color, Sprite sprite = null)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.sizeDelta = size;
+            rt.anchoredPosition = pos;
+            Image img = go.GetComponent<Image>();
+            img.color = color;
+            if (sprite != null)
+            {
+                img.sprite = sprite;
+                img.preserveAspect = true;
+            }
+            return img;
+        }
+
+        private static TMP_InputField CreateTMPInputField(Transform parent, string name, string placeholderText, Vector2 pos, Vector2 size)
+        {
+            GameObject root = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(TMP_InputField));
+            root.transform.SetParent(parent, false);
+            RectTransform rootRt = root.GetComponent<RectTransform>();
+            rootRt.sizeDelta = size;
+            rootRt.anchoredPosition = pos;
+
+            Image rootImg = root.GetComponent<Image>();
+            rootImg.color = new Color(0.06f, 0.1f, 0.18f, 0.95f);
+
+            TMP_InputField inputField = root.GetComponent<TMP_InputField>();
+
+            GameObject textArea = new GameObject("Text Area", typeof(RectTransform), typeof(RectMask2D));
+            textArea.transform.SetParent(root.transform, false);
+            RectTransform taRt = textArea.GetComponent<RectTransform>();
+            taRt.anchorMin = Vector2.zero;
+            taRt.anchorMax = Vector2.one;
+            taRt.sizeDelta = new Vector2(-20, -10);
+
+            GameObject placeholder = new GameObject("Placeholder", typeof(RectTransform), typeof(TextMeshProUGUI));
+            placeholder.transform.SetParent(textArea.transform, false);
+            RectTransform phRt = placeholder.GetComponent<RectTransform>();
+            phRt.anchorMin = Vector2.zero;
+            phRt.anchorMax = Vector2.one;
+            phRt.sizeDelta = Vector2.zero;
+            TextMeshProUGUI phText = placeholder.GetComponent<TextMeshProUGUI>();
+            phText.text = placeholderText;
+            phText.fontSize = 18;
+            phText.color = new Color(0.5f, 0.65f, 0.8f, 0.6f);
+            phText.alignment = TextAlignmentOptions.Center;
+
+            GameObject text = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
+            text.transform.SetParent(textArea.transform, false);
+            RectTransform textRt = text.GetComponent<RectTransform>();
+            textRt.anchorMin = Vector2.zero;
+            textRt.anchorMax = Vector2.one;
+            textRt.sizeDelta = Vector2.zero;
+            TextMeshProUGUI textComp = text.GetComponent<TextMeshProUGUI>();
+            textComp.fontSize = 20;
+            textComp.fontStyle = FontStyles.Bold;
+            textComp.color = new Color(1f, 0.95f, 0.2f, 1f);
+            textComp.alignment = TextAlignmentOptions.Center;
+
+            inputField.textViewport = taRt;
+            inputField.textComponent = textComp;
+            inputField.placeholder = phText;
+
+            return inputField;
         }
 
         private static Slider CreateUISlider(Transform parent, string name, Vector2 pos, Vector2 size, Color fillColor)
@@ -1766,7 +2238,16 @@ namespace Worlzz.Editor
             panelObj.SetActive(false);
         }
 
-        private static void CreateInGameHUDAndPostRaceCanvas(GameObject raceMgrObj, GameObject rowPrefab, GameObject killFeedPrefab)
+        private static void SafeSetObjectRef(SerializedObject so, string propName, UnityEngine.Object obj)
+        {
+            var prop = so.FindProperty(propName);
+            if (prop != null)
+            {
+                prop.objectReferenceValue = obj;
+            }
+        }
+
+        public static void CreateInGameHUDAndPostRaceCanvas(GameObject raceMgrObj, GameObject rowPrefab, GameObject killFeedPrefab)
         {
             GameObject hudCanvasObj = new GameObject("InGameHUD_Canvas");
             Canvas canvas = hudCanvasObj.AddComponent<Canvas>();
@@ -1936,27 +2417,27 @@ namespace Worlzz.Editor
             if (hud != null)
             {
                 SerializedObject hudSo = new SerializedObject(hud);
-                hudSo.FindProperty("hpSlider").objectReferenceValue = hpSlider;
-                hudSo.FindProperty("hpFillImage").objectReferenceValue = hpFillImg;
-                hudSo.FindProperty("hpText").objectReferenceValue = hpText;
-                hudSo.FindProperty("hpWarningGlow").objectReferenceValue = hpGlowImg;
-                hudSo.FindProperty("speedKmhText").objectReferenceValue = speedText;
-                hudSo.FindProperty("speedGaugeFill").objectReferenceValue = gaugeFill;
-                hudSo.FindProperty("rankBadgeText").objectReferenceValue = rankText;
-                hudSo.FindProperty("rankBadgeBackground").objectReferenceValue = badgeBg;
-                hudSo.FindProperty("lapCounterText").objectReferenceValue = lapText;
-                hudSo.FindProperty("itemIconImage").objectReferenceValue = iconImg;
-                hudSo.FindProperty("itemSlotCanvasGroup").objectReferenceValue = itemCg;
-                hudSo.FindProperty("itemInstructionText").objectReferenceValue = itemInst;
-                hudSo.FindProperty("rocketIcon").objectReferenceValue = rocketSpr;
-                hudSo.FindProperty("oilSlickIcon").objectReferenceValue = oilSpr;
-                hudSo.FindProperty("nitroIcon").objectReferenceValue = nitroSpr;
-                hudSo.FindProperty("announcementPanel").objectReferenceValue = announceObj;
-                hudSo.FindProperty("announcementText").objectReferenceValue = announceTxt;
-                hudSo.FindProperty("killFeedContainer").objectReferenceValue = kfObj.transform;
+                SafeSetObjectRef(hudSo, "hpSlider", hpSlider);
+                SafeSetObjectRef(hudSo, "hpFillImage", hpFillImg);
+                SafeSetObjectRef(hudSo, "hpText", hpText);
+                SafeSetObjectRef(hudSo, "hpWarningGlow", hpGlowImg);
+                SafeSetObjectRef(hudSo, "speedKmhText", speedText);
+                SafeSetObjectRef(hudSo, "speedGaugeFill", gaugeFill);
+                SafeSetObjectRef(hudSo, "rankBadgeText", rankText);
+                SafeSetObjectRef(hudSo, "rankBadgeBackground", badgeBg);
+                SafeSetObjectRef(hudSo, "lapCounterText", lapText);
+                SafeSetObjectRef(hudSo, "itemIconImage", iconImg);
+                SafeSetObjectRef(hudSo, "itemSlotCanvasGroup", itemCg);
+                SafeSetObjectRef(hudSo, "itemInstructionText", itemInst);
+                SafeSetObjectRef(hudSo, "rocketIcon", rocketSpr);
+                SafeSetObjectRef(hudSo, "oilSlickIcon", oilSpr);
+                SafeSetObjectRef(hudSo, "nitroIcon", nitroSpr);
+                SafeSetObjectRef(hudSo, "announcementPanel", announceObj);
+                SafeSetObjectRef(hudSo, "announcementText", announceTxt);
+                SafeSetObjectRef(hudSo, "killFeedContainer", kfObj.transform);
                 if (killFeedPrefab != null)
                 {
-                    hudSo.FindProperty("killFeedItemPrefab").objectReferenceValue = killFeedPrefab;
+                    SafeSetObjectRef(hudSo, "killFeedItemPrefab", killFeedPrefab);
                 }
                 hudSo.ApplyModifiedPropertiesWithoutUndo();
             }
@@ -1965,15 +2446,15 @@ namespace Worlzz.Editor
             if (postRace != null)
             {
                 SerializedObject prSo = new SerializedObject(postRace);
-                prSo.FindProperty("resultsPanel").objectReferenceValue = resultsObj;
-                prSo.FindProperty("rowsContainer").objectReferenceValue = rowsContainer.transform;
+                SafeSetObjectRef(prSo, "resultsPanel", resultsObj);
+                SafeSetObjectRef(prSo, "rowsContainer", rowsContainer.transform);
                 if (rowPrefab != null)
                 {
-                    prSo.FindProperty("rowPrefab").objectReferenceValue = rowPrefab;
+                    SafeSetObjectRef(prSo, "rowPrefab", rowPrefab);
                 }
-                prSo.FindProperty("rematchButton").objectReferenceValue = btnRematch.GetComponent<Button>();
-                prSo.FindProperty("changeTrackButton").objectReferenceValue = btnChangeTrack.GetComponent<Button>();
-                prSo.FindProperty("backToLobbyButton").objectReferenceValue = btnLobby.GetComponent<Button>();
+                SafeSetObjectRef(prSo, "rematchButton", btnRematch.GetComponent<Button>());
+                SafeSetObjectRef(prSo, "changeTrackButton", btnChangeTrack.GetComponent<Button>());
+                SafeSetObjectRef(prSo, "backToLobbyButton", btnLobby.GetComponent<Button>());
                 prSo.ApplyModifiedPropertiesWithoutUndo();
             }
         }

@@ -1,6 +1,7 @@
 using Unity.Netcode;
 using UnityEngine;
 using Worlzz.Car;
+using Worlzz.Network;
 
 namespace Worlzz.Combat
 {
@@ -14,10 +15,10 @@ namespace Worlzz.Combat
     {
         [Header("Trap Settings")]
         [Tooltip("Thời gian tồn tại của vũng dầu trên đường đua (giây).")]
-        [SerializeField] private float lifeTime = 15f;
+        [SerializeField] private float lifeTime = 18f;
 
         [Tooltip("Thời gian xe bị mất lái xoay vòng khi dẫm phải (giây).")]
-        [SerializeField] private float spinOutDuration = 1.6f;
+        [SerializeField] private float spinOutDuration = 1.2f;
 
         [Tooltip("Số lần bẫy có thể tác động trước khi biến mất.")]
         [SerializeField] private int maxTriggers = 1;
@@ -68,8 +69,24 @@ namespace Worlzz.Combat
             TopDownCarController car = other.GetComponentInParent<TopDownCarController>();
             if (car != null)
             {
-                // Kích hoạt xoay mất lái trên Server Physics
+                var health = car.GetComponent<CarHealthAndCombat>();
+                if (health != null && (health.IsDead || health.IsInvulnerable))
+                {
+                    return;
+                }
+
+                // Trong chế độ Co-op Wi-Fi: Không làm trượt bánh xe của người chơi đồng đội
+                if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode && dropperClientId != ulong.MaxValue)
+                {
+                    if (!car.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) || !ai.enabled)
+                    {
+                        return;
+                    }
+                }
+
+                // Kích hoạt xoay mất lái trên Server Physics và gây sát thương nhẹ
                 car.ApplySpinOut(spinOutDuration);
+                if (health != null) health.TakeDamage(15, dropperClientId);
 
                 currentTriggers++;
 

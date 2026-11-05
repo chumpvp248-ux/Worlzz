@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
+using Worlzz.AI;
 using Worlzz.Car;
 
 namespace Worlzz.Network
@@ -27,10 +29,10 @@ namespace Worlzz.Network
 
         [Header("Collision & Ramming Combat")]
         [Tooltip("Vận tốc va chạm tối thiểu (m/s) để bắt đầu tính sát thương (tránh quẹt nhẹ mất máu).")]
-        [SerializeField] private float minImpactVelocity = 5.0f;
+        [SerializeField] private float minImpactVelocity = 6.0f;
 
         [Tooltip("Lượng sát thương gây ra trên mỗi đơn vị vận tốc vượt ngưỡng.")]
-        [SerializeField] private float damagePerVelocityUnit = 3.5f;
+        [SerializeField] private float damagePerVelocityUnit = 3.0f;
 
         [Tooltip("Hệ số giảm sát thương khi đâm bằng mũi xe (đầu xe bọc thép tấn công).")]
         [Range(0f, 1f)]
@@ -40,14 +42,21 @@ namespace Worlzz.Network
         [SerializeField] private float flankVictimDamageRatio = 1.6f;
 
         [Tooltip("Hệ số sát thương khi tự đâm vào tường / vật cản tĩnh.")]
-        [SerializeField] private float obstacleDamageRatio = 0.8f;
+        [SerializeField] private float obstacleDamageRatio = 0.75f;
 
         [Header("Respawn & VFX")]
         [Tooltip("Thời gian chờ hồi sinh sau khi nổ xe (giây).")]
-        [SerializeField] private float respawnDelay = 3.0f;
+        [SerializeField] private float respawnDelay = 2.2f;
 
         [Tooltip("Prefab hiệu ứng nổ (tuỳ chọn - nếu để trống sẽ tự tạo hiệu ứng nổ tạm thời).")]
         [SerializeField] private GameObject explosionPrefab;
+
+        [Header("Invulnerability (Bất Tử Sau Hồi Sinh)")]
+        [Tooltip("Thời gian bất tử sau khi hồi sinh (giây).")]
+        [SerializeField] private float invulnerabilityDuration = 2.5f;
+
+        [Tooltip("Tần số nhấp nháy khi bất tử (lần/giây).")]
+        [SerializeField] private float invulnerabilityBlinkRate = 10.0f;
 
         // References & State
         private TopDownCarController carController;
@@ -57,6 +66,9 @@ namespace Worlzz.Network
 
         private bool isDead;
         private float respawnTimer;
+        private bool isInvulnerable = false;
+        private Vector3 lastDeathPosition;
+        private Coroutine invulnerabilityCoroutine;
 
         // Events để gắn UI / Âm thanh ngoài
         public static event Action<ulong, ulong> OnPlayerKilledPlayer; // (victimClientId, killerClientId)
@@ -65,9 +77,13 @@ namespace Worlzz.Network
         public event Action OnRespawned;
 
         private int offlineHealth = 100;
+        // Danh sách toàn bộ xe đang hoạt động trong trận đấu (tối ưu hoá hiệu năng cho AI / Radar)
+        public static readonly List<CarHealthAndCombat> AllCars = new List<CarHealthAndCombat>();
+
         public int MaxHealth => maxHealth;
         public int CurrentHealth => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? currentHealth.Value : offlineHealth;
         public bool IsDead => isDead;
+        public bool IsInvulnerable => isInvulnerable;
 
         public void EnsureComponents()
         {
@@ -80,6 +96,7 @@ namespace Worlzz.Network
         public void ResetHealthOffline()
         {
             EnsureComponents();
+            StopInvulnerability();
             offlineHealth = maxHealth;
             isDead = false;
             if (carController != null)
@@ -87,8 +104,14 @@ namespace Worlzz.Network
                 carController.ResetPhysics();
                 carController.enabled = true;
             }
-            if (rb != null) rb.simulated = true;
+            if (rb != null)
+            {
+                rb.simulated = true;
+                rb.linearVelocity = Vector2.zero;
+                rb.angularVelocity = 0f;
+            }
             SetRenderersActive(true);
+            RestoreRenderersAlpha();
             SetCollidersActive(true);
             OnHealthChanged?.Invoke(offlineHealth, maxHealth);
             OnRespawned?.Invoke();
@@ -98,6 +121,17 @@ namespace Worlzz.Network
         {
             EnsureComponents();
             offlineHealth = maxHealth;
+        }
+
+        private void OnEnable()
+        {
+            if (!AllCars.Contains(this)) AllCars.Add(this);
+        }
+
+        private void OnDisable()
+        {
+            AllCars.Remove(this);
+            StopInvulnerability();
         }
 
         public override void OnNetworkSpawn()
@@ -116,6 +150,7 @@ namespace Worlzz.Network
         public override void OnNetworkDespawn()
         {
             base.OnNetworkDespawn();
+            StopInvulnerability();
             currentHealth.OnValueChanged -= HandleHealthChanged;
         }
 
@@ -130,7 +165,7 @@ namespace Worlzz.Network
         private void OnCollisionEnter2D(Collision2D collision)
         {
             bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
-            if (!isServer || isDead) return;
+            if (!isServer || isDead || isInvulnerable) return;
 
             float impactSpeed = collision.relativeVelocity.magnitude;
             if (impactSpeed < minImpactVelocity) return;
@@ -150,6 +185,22 @@ namespace Worlzz.Network
             if (collision.gameObject.TryGetComponent<CarHealthAndCombat>(out var otherCar))
             {
                 attackerId = otherCar.OwnerClientId;
+
+                // Trong chế độ Co-op Wi-Fi: Bỏ qua sát thương va chạm giữa 2 xe người chơi đồng đội
+                if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode)
+                {
+                    bool isMyCarHuman = !TryGetComponent<Worlzz.AI.CarAIController>(out var myAi) || !myAi.enabled;
+                    bool isOtherCarHuman = !otherCar.TryGetComponent<Worlzz.AI.CarAIController>(out var otherAi) || !otherAi.enabled;
+
+                    if (isMyCarHuman && isOtherCarHuman)
+                    {
+                        if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+                        {
+                            PlayCrashSoundClientRpc(contact.point, impactSpeed);
+                        }
+                        return;
+                    }
+                }
 
                 // TH1: Mũi xe mình húc vào đối phương (Ramming attack) -> Chịu ít sát thương
                 if (frontAlignment > 0.55f)
@@ -196,7 +247,20 @@ namespace Worlzz.Network
         public void TakeDamage(int damage, ulong attackerClientId = ulong.MaxValue)
         {
             bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
-            if (!isServer || isDead) return;
+            if (!isServer || isDead || isInvulnerable) return;
+
+            // Trong chế độ Co-op Wi-Fi: Miễn nhiễm sát thương gây ra từ đồng đội người chơi thật
+            if (attackerClientId != ulong.MaxValue && attackerClientId != OwnerClientId)
+            {
+                if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode)
+                {
+                    bool isVictimHuman = !TryGetComponent<Worlzz.AI.CarAIController>(out var vicAi) || !vicAi.enabled;
+                    if (isVictimHuman && attackerClientId < 100)
+                    {
+                        return;
+                    }
+                }
+            }
 
             int newHealth = Mathf.Max(0, CurrentHealth - damage);
             if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
@@ -247,6 +311,9 @@ namespace Worlzz.Network
         {
             if (isDead) return;
             isDead = true;
+
+            lastDeathPosition = transform.position;
+            StopInvulnerability();
 
             EnsureComponents();
 
@@ -327,15 +394,25 @@ namespace Worlzz.Network
         {
             yield return new WaitForSeconds(respawnDelay);
 
-            // Lấy vị trí hồi sinh từ GameNetworkManager
-            Vector3 respawnPos = transform.position;
-            Quaternion respawnRot = Quaternion.identity;
+            // Tìm vị trí hồi sinh trên tim đường gần vị trí vừa chết
+            Vector3 respawnPos;
+            Quaternion respawnRot;
 
-            if (GameNetworkManager.Instance != null)
+            if (TrackWaypoints.GetNearestTrackPose(lastDeathPosition, out var roadPos, out var roadRot))
+            {
+                respawnPos = new Vector3(roadPos.x, roadPos.y, 0f);
+                respawnRot = roadRot;
+            }
+            else if (GameNetworkManager.Instance != null)
             {
                 ulong myId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
                 int slotIndex = (int)(myId % 8);
                 GameNetworkManager.Instance.GetSpawnPose(slotIndex, out respawnPos, out respawnRot);
+            }
+            else
+            {
+                respawnPos = lastDeathPosition;
+                respawnRot = transform.rotation;
             }
 
             // Đặt lại toạ độ
@@ -361,8 +438,16 @@ namespace Worlzz.Network
                 carController.ResetPhysics();
                 carController.enabled = true;
             }
-            if (rb != null) rb.simulated = true;
+            if (rb != null)
+            {
+                rb.simulated = true;
+                rb.linearVelocity = Vector2.zero;
+                rb.angularVelocity = 0f;
+            }
             SetCollidersActive(true);
+
+            // Bắt đầu 2 giây nhấp nháy bất tử trên Server
+            StartInvulnerability(invulnerabilityDuration);
 
             if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
             {
@@ -389,10 +474,104 @@ namespace Worlzz.Network
             if (TryGetComponent<TopDownCarController>(out var controller))
             {
                 controller.ResetPhysics();
+                controller.enabled = true;
             }
+            if (rb != null)
+            {
+                rb.simulated = IsServer;
+                if (IsServer)
+                {
+                    rb.bodyType = RigidbodyType2D.Dynamic;
+                    rb.linearVelocity = Vector2.zero;
+                    rb.angularVelocity = 0f;
+                }
+                else
+                {
+                    rb.bodyType = RigidbodyType2D.Kinematic;
+                }
+            }
+            SetCollidersActive(true);
+
+            // Bắt đầu 2 giây nhấp nháy bất tử trên Client
+            StartInvulnerability(invulnerabilityDuration);
 
             OnRespawned?.Invoke();
         }
+
+        #region Invulnerability (Bất Tử Sau Hồi Sinh)
+        /// <summary>
+        /// Bắt đầu trạng thái bất tử và hiệu ứng nhấp nháy thân xe trong khoảng thời gian xác định.
+        /// </summary>
+        public void StartInvulnerability(float duration)
+        {
+            StopInvulnerability();
+            if (gameObject.activeInHierarchy)
+            {
+                invulnerabilityCoroutine = StartCoroutine(InvulnerabilityRoutine(duration));
+            }
+            else
+            {
+                isInvulnerable = false;
+            }
+        }
+
+        /// <summary>
+        /// Dừng trạng thái bất tử và khôi phục hiển thị rõ nét thân xe.
+        /// </summary>
+        public void StopInvulnerability()
+        {
+            if (invulnerabilityCoroutine != null)
+            {
+                StopCoroutine(invulnerabilityCoroutine);
+                invulnerabilityCoroutine = null;
+            }
+            isInvulnerable = false;
+            RestoreRenderersAlpha();
+        }
+
+        private IEnumerator InvulnerabilityRoutine(float duration)
+        {
+            isInvulnerable = true;
+            EnsureComponents();
+
+            float elapsed = 0f;
+            float blinkInterval = 1f / Mathf.Max(1f, invulnerabilityBlinkRate);
+
+            while (elapsed < duration)
+            {
+                // Nhấp nháy luân phiên giữa 0.25f (mờ) và 1.0f (rõ)
+                bool dimmed = Mathf.FloorToInt(elapsed / blinkInterval) % 2 == 1;
+                float currentAlpha = dimmed ? 0.25f : 1.0f;
+                SetRenderersAlpha(currentAlpha);
+
+                yield return new WaitForSeconds(0.04f);
+                elapsed += 0.04f;
+            }
+
+            RestoreRenderersAlpha();
+            isInvulnerable = false;
+            invulnerabilityCoroutine = null;
+        }
+
+        private void SetRenderersAlpha(float alpha)
+        {
+            if (carRenderers == null) return;
+            for (int i = 0; i < carRenderers.Length; i++)
+            {
+                if (carRenderers[i] != null)
+                {
+                    Color c = carRenderers[i].color;
+                    c.a = alpha;
+                    carRenderers[i].color = c;
+                }
+            }
+        }
+
+        private void RestoreRenderersAlpha()
+        {
+            SetRenderersAlpha(1.0f);
+        }
+        #endregion
 
         private void SetCollidersActive(bool active)
         {
@@ -443,14 +622,24 @@ namespace Worlzz.Network
             {
                 float healthRatio = Mathf.Clamp01((float)currentHealth.Value / maxHealth);
 
-                // Màu máu đổi từ Xanh lá -> Vàng -> Đỏ
-                Color hpColor = Color.Lerp(Color.red, Color.green, healthRatio);
-                GUI.color = hpColor;
+                if (isInvulnerable)
+                {
+                    GUI.color = Color.cyan;
+                    GUI.DrawTexture(new Rect(x, y, width * healthRatio, height), Texture2D.whiteTexture);
+                    GUI.color = Color.white;
+                    GUI.Label(new Rect(x, y - 22, width, 20), $"<b>🛡️ BẤT TỬ (SHIELD 2S) | HP: {currentHealth.Value} / {maxHealth}</b>");
+                }
+                else
+                {
+                    // Màu máu đổi từ Xanh lá -> Vàng -> Đỏ
+                    Color hpColor = Color.Lerp(Color.red, Color.green, healthRatio);
+                    GUI.color = hpColor;
 
-                GUI.DrawTexture(new Rect(x, y, width * healthRatio, height), Texture2D.whiteTexture);
-                GUI.color = Color.white;
+                    GUI.DrawTexture(new Rect(x, y, width * healthRatio, height), Texture2D.whiteTexture);
+                    GUI.color = Color.white;
 
-                GUI.Label(new Rect(x, y - 22, width, 20), $"<b>GIÁP XE (HP): {currentHealth.Value} / {maxHealth}</b>");
+                    GUI.Label(new Rect(x, y - 22, width, 20), $"<b>GIÁP XE (HP): {currentHealth.Value} / {maxHealth}</b>");
+                }
             }
             else
             {

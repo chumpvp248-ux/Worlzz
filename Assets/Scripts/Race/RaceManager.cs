@@ -35,6 +35,7 @@ namespace Worlzz.Race
         [SerializeField] private float postWinnerTimeout = 30f; // 30 giây cho các xe còn lại
         [SerializeField] private int maxRacers = 8;
         public int MaxRacers => maxRacers;
+        public int ActiveRacerCount => activeRacers.Count > 0 ? activeRacers.Count : maxRacers;
 
         [Header("Synchronized Match State")]
         public NetworkVariable<MatchState> currentMatchState = new NetworkVariable<MatchState>(
@@ -108,7 +109,7 @@ namespace Worlzz.Race
         {
             if (Instance != null && Instance != this)
             {
-                Destroy(gameObject);
+                Destroy(this);
                 return;
             }
             Instance = this;
@@ -117,9 +118,12 @@ namespace Worlzz.Race
             CarHealthAndCombat.OnPlayerKilledPlayer += HandlePlayerKilled;
         }
 
-        private void OnDestroy()
+        public override void OnDestroy()
         {
+            base.OnDestroy();
             CarHealthAndCombat.OnPlayerKilledPlayer -= HandlePlayerKilled;
+            Worlzz.Audio.AudioManager.Instance?.ResetBgmPitch();
+            if (Instance == this) Instance = null;
         }
 
         public override void OnNetworkSpawn()
@@ -234,25 +238,75 @@ namespace Worlzz.Race
             bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
             if (!isServer) return;
 
+            // Cập nhật thứ hạng trong mọi trạng thái trận đấu (Waiting, Countdown, Racing, FinalCountdown)
+            // Trong lúc Countdown: Giúp xếp đúng thứ hạng trên lưới xuất phát cho người chơi ngay frame đầu
+            bool isNet = (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening);
+            float interval = isNet ? Mathf.Max(0.06f, rankingUpdateInterval) : Mathf.Min(0.03f, rankingUpdateInterval);
+
+            if (Time.time - lastSortTime >= interval)
+            {
+                lastSortTime = Time.time;
+                UpdateRankings();
+            }
+
             if (CanDrive)
             {
-                // Cập nhật sắp xếp thứ hạng mỗi 0.2s
-                if (Time.time - lastSortTime >= rankingUpdateInterval)
-                {
-                    lastSortTime = Time.time;
-                    UpdateRankings();
-                }
-
-                // Kiểm tra xem đã có người đầu tiên về đích chưa
+                CheckFinalLap();
                 CheckFirstFinisher();
             }
+        }
+
+        private bool hasTriggeredFinalLap = false;
+        public static event Action OnFinalLapTriggered;
+
+        private void CheckFinalLap()
+        {
+            if (hasTriggeredFinalLap || activeRacers.Count == 0) return;
+
+            // Kiểm tra xe dẫn đầu hoặc bất kỳ xe nào đã bước vào vòng cuối
+            for (int i = 0; i < activeRacers.Count; i++)
+            {
+                var racer = activeRacers[i];
+                if (racer != null && racer.CurrentLap >= racer.MaxLaps)
+                {
+                    hasTriggeredFinalLap = true;
+                    if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+                    {
+                        TriggerFinalLapClientRpc();
+                    }
+                    else
+                    {
+                        ExecuteFinalLapEffects();
+                    }
+                    break;
+                }
+            }
+        }
+
+        [ClientRpc]
+        private void TriggerFinalLapClientRpc()
+        {
+            ExecuteFinalLapEffects();
+        }
+
+        private void ExecuteFinalLapEffects()
+        {
+            Worlzz.Audio.AudioManager.Instance?.PlayFinalLapFanfare();
+            Worlzz.Audio.AudioManager.Instance?.SetBgmPitch(1.16f);
+            OnFinalLapTriggered?.Invoke();
+            Debug.Log("[RaceManager] FINAL LAP! Đẩy nhịp BGM lên 1.16x");
         }
 
         private void UpdateRankings()
         {
             if (activeRacers.Count == 0) return;
 
-            activeRacers.Sort((a, b) => b.ProgressScore.CompareTo(a.ProgressScore));
+            // Loại bỏ các xe null nếu có
+            activeRacers.RemoveAll(r => r == null);
+            if (activeRacers.Count == 0) return;
+
+            // Sắp xếp thứ hạng với cơ chế Hysteresis chống rung giật
+            SortRacersWithHysteresis();
 
             ulong[] clientIds = new ulong[activeRacers.Count];
             int[] ranks = new int[activeRacers.Count];
@@ -286,6 +340,65 @@ namespace Worlzz.Race
                         Lap = laps[i],
                         IsFinished = finished[i]
                     });
+                }
+            }
+        }
+
+        /// <summary>
+        /// Sắp xếp danh sách xe với bộ lọc Hysteresis (ngưỡng trễ 0.35m) chống tình trạng
+        /// nhảy thứ hạng loạn xạ hoặc rung lắc huy hiệu khi 2 xe chạy song song.
+        /// </summary>
+        private void SortRacersWithHysteresis()
+        {
+            if (activeRacers.Count <= 1) return;
+
+            // Nếu đang trong trạng thái chờ hoặc đếm ngược, sắp xếp trực tiếp theo điểm tiến độ lưới xuất phát
+            if (CurrentState == MatchState.Waiting || CurrentState == MatchState.Countdown)
+            {
+                activeRacers.Sort((a, b) => b.ProgressScore.CompareTo(a.ProgressScore));
+                return;
+            }
+
+            // Hysteresis margin (mét): Để vượt xe phía trước thì điểm tiến độ phải lớn hơn ít nhất 0.35m
+            const float overtakeMargin = 0.35f;
+
+            for (int i = 0; i < activeRacers.Count - 1; i++)
+            {
+                for (int j = 0; j < activeRacers.Count - i - 1; j++)
+                {
+                    var higher = activeRacers[j];
+                    var lower = activeRacers[j + 1];
+
+                    if (higher == null || lower == null) continue;
+
+                    bool shouldSwap = false;
+
+                    // 1. Xe sau đã về đích nhưng xe trước chưa -> Hoán đổi ngay lập tức
+                    if (lower.IsFinished && !higher.IsFinished)
+                    {
+                        shouldSwap = true;
+                    }
+                    // 2. Cả hai cùng về đích: so sánh điểm hoàn thành (finishTime)
+                    else if (lower.IsFinished && higher.IsFinished)
+                    {
+                        shouldSwap = lower.ProgressScore > higher.ProgressScore;
+                    }
+                    // 3. Xe trước đã về đích nhưng xe sau chưa -> Không hoán đổi
+                    else if (higher.IsFinished && !lower.IsFinished)
+                    {
+                        shouldSwap = false;
+                    }
+                    // 4. Cả hai đang đua: xe sau phải vượt qua ngưỡng overtakeMargin để chiếm vị trí
+                    else
+                    {
+                        shouldSwap = lower.ProgressScore > (higher.ProgressScore + overtakeMargin);
+                    }
+
+                    if (shouldSwap)
+                    {
+                        activeRacers[j] = lower;
+                        activeRacers[j + 1] = higher;
+                    }
                 }
             }
         }
@@ -349,8 +462,8 @@ namespace Worlzz.Race
             if (isNet) currentMatchState.Value = MatchState.Results;
             else offlineMatchState = MatchState.Results;
 
-            // Sắp xếp thứ hạng chung cuộc lần cuối
-            activeRacers.Sort((a, b) => b.ProgressScore.CompareTo(a.ProgressScore));
+            // Sắp xếp thứ hạng chung cuộc lần cuối chuẩn xác
+            SortRacersWithHysteresis();
 
             ulong[] clientIds = new ulong[activeRacers.Count];
             int[] ranks = new int[activeRacers.Count];

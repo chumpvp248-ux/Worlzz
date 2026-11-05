@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -9,19 +10,44 @@ namespace Worlzz.Network
 {
     /// <summary>
     /// Quản lý phòng chờ (Lobby) 8 người chơi:
-    /// - Quản lý danh sách người chơi và trạng thái Sẵn sàng (Ready).
-    /// - Host chỉ bấm Start Match khi tất cả người chơi trong phòng đã Ready.
-    /// - Điều phối chuyển cảnh để bắt đầu cuộc đua.
+    /// - Quản lý danh sách người chơi, xe đua đã chọn (SelectedCarVariant) và trạng thái Sẵn sàng (Ready).
+    /// - Đồng bộ thời gian thực giữa Host và tất cả Client qua Netcode CustomMessagingManager.
+    /// - Chỉ Chủ phòng (Host) có quyền Bắt đầu trận đấu (Start Match) khi tất cả Client đã Ready.
+    /// - Điều phối chuyển cảnh để bắt đầu cuộc đua và đồng bộ xe đua thực tế vào vạch xuất phát.
     /// </summary>
     public class LobbyManager : MonoBehaviour
     {
         public static LobbyManager Instance { get; private set; }
 
+        public const string MSG_CLIENT_UPDATE = "Worlzz_ClientLobbyUpdate";
+        public const string MSG_SERVER_SYNC = "Worlzz_ServerLobbySync";
+
+        [Serializable]
         public struct PlayerSlotData
         {
             public ulong ClientId;
             public bool IsReady;
             public bool IsHost;
+            public int SelectedCarVariant;
+            public string PlayerName;
+        }
+
+        [Serializable]
+        public class LobbySyncMessage
+        {
+            public int trackIndex;
+            public bool fillBots;
+            public bool isCoop;
+            public string roomCode;
+            public List<PlayerSlotData> slots = new List<PlayerSlotData>();
+        }
+
+        [Serializable]
+        public class ClientUpdateMessage
+        {
+            public int carVariant;
+            public bool isReady;
+            public string playerName;
         }
 
         [Header("Room Settings")]
@@ -30,24 +56,28 @@ namespace Worlzz.Network
         [SerializeField] private string selectedTrackName = Worlzz.SceneManagement.GameSceneLoader.SCENE_CITY_CIRCUIT;
         public string SelectedTrackName => selectedTrackName;
 
-        [Header("Debug IMGUI Lobby")]
-        [SerializeField] private bool showLobbyGUI = false;
-
         [Header("State")]
         public bool isMatchStarted = false;
         public int selectedTrackIndex = 0;
         public bool fillEmptyWithBots = true;
+        public bool isCoopMode = true; // Co-op: Người chơi đồng đội vs AI Bots
+        public string currentRoomCode = string.Empty;
 
         public readonly List<PlayerSlotData> playerSlots = new List<PlayerSlotData>();
+
+        public event Action OnLobbyStateChanged;
+
+        private bool isRegisteredMessages = false;
 
         private void Awake()
         {
             if (Instance != null && Instance != this)
             {
-                Destroy(gameObject);
+                Destroy(this);
                 return;
             }
             Instance = this;
+            DontDestroyOnLoad(gameObject);
         }
 
         private void Start()
@@ -55,11 +85,17 @@ namespace Worlzz.Network
             if (NetworkManager.Singleton != null)
             {
                 NetworkManager.Singleton.OnServerStarted += HandleServerStarted;
+                NetworkManager.Singleton.OnClientConnectedCallback += HandleClientConnected;
+                NetworkManager.Singleton.OnClientDisconnectCallback += HandleClientDisconnected;
             }
         }
 
         private void OnDestroy()
         {
+            if (Instance == this) Instance = null;
+
+            UnregisterNetworkMessages();
+
             if (NetworkManager.Singleton != null)
             {
                 NetworkManager.Singleton.OnServerStarted -= HandleServerStarted;
@@ -68,91 +104,411 @@ namespace Worlzz.Network
             }
         }
 
+        #region Netcode CustomMessaging Setup
+        public void RegisterNetworkMessages()
+        {
+            if (NetworkManager.Singleton == null || NetworkManager.Singleton.CustomMessagingManager == null) return;
+            if (isRegisteredMessages) return;
+
+            if (NetworkManager.Singleton.IsServer)
+            {
+                NetworkManager.Singleton.CustomMessagingManager.RegisterNamedMessageHandler(MSG_CLIENT_UPDATE, HandleClientUpdateOnServer);
+                Debug.Log("[LobbyManager] Server đã đăng ký lắng nghe tin nhắn Client Lobby Update.");
+            }
+            else
+            {
+                NetworkManager.Singleton.CustomMessagingManager.RegisterNamedMessageHandler(MSG_SERVER_SYNC, HandleServerSyncOnClient);
+                Debug.Log("[LobbyManager] Client đã đăng ký lắng nghe tin nhắn Server Lobby Sync.");
+            }
+
+            isRegisteredMessages = true;
+        }
+
+        public void UnregisterNetworkMessages()
+        {
+            if (NetworkManager.Singleton == null || NetworkManager.Singleton.CustomMessagingManager == null) return;
+            if (!isRegisteredMessages) return;
+
+            try
+            {
+                if (NetworkManager.Singleton.IsServer)
+                {
+                    NetworkManager.Singleton.CustomMessagingManager.UnregisterNamedMessageHandler(MSG_CLIENT_UPDATE);
+                }
+                else
+                {
+                    NetworkManager.Singleton.CustomMessagingManager.UnregisterNamedMessageHandler(MSG_SERVER_SYNC);
+                }
+            }
+            catch (Exception)
+            {
+                // Bỏ qua ngoại lệ nếu Netcode đang shutdown
+            }
+
+            isRegisteredMessages = false;
+        }
+        #endregion
+
+        #region Server Lifecycle & Client Connection
         private void HandleServerStarted()
         {
             isMatchStarted = false;
             playerSlots.Clear();
-            NetworkManager.Singleton.OnClientConnectedCallback -= HandleClientConnected;
-            NetworkManager.Singleton.OnClientConnectedCallback += HandleClientConnected;
-            NetworkManager.Singleton.OnClientDisconnectCallback -= HandleClientDisconnected;
-            NetworkManager.Singleton.OnClientDisconnectCallback += HandleClientDisconnected;
 
-            AddPlayerToLobby(NetworkManager.Singleton.LocalClientId, true);
+            RegisterNetworkMessages();
+
+            int hostCarVariant = PlayerPrefs.GetInt("SelectedCarVariant", 0);
+            AddPlayerToLobby(NetworkManager.Singleton.LocalClientId, true, hostCarVariant, "Chủ phòng (Bạn)");
+
+            string hostIp = WifiNetworkHelper.GetLocalIPAddress();
+            WifiNetworkDiscovery.Instance?.StartBroadcasting($"Phòng Co-op {hostIp}", 7777, SelectedTrackName, isCoopMode, 1, maxSlots);
+
+            BroadcastLobbySync();
+            OnLobbyStateChanged?.Invoke();
         }
 
         private void HandleClientConnected(ulong clientId)
         {
-            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsServer || isMatchStarted) return;
+            if (NetworkManager.Singleton == null) return;
 
-            for (int i = 0; i < playerSlots.Count; i++)
+            if (NetworkManager.Singleton.IsServer)
             {
-                if (playerSlots[i].ClientId == clientId) return;
+                if (isMatchStarted) return;
+
+                bool exists = false;
+                for (int i = 0; i < playerSlots.Count; i++)
+                {
+                    if (playerSlots[i].ClientId == clientId)
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+
+                if (!exists && playerSlots.Count < maxSlots)
+                {
+                    bool isHost = (clientId == NetworkManager.ServerClientId);
+                    int defaultVariant = isHost ? PlayerPrefs.GetInt("SelectedCarVariant", 0) : (playerSlots.Count % 9);
+                    string name = isHost ? "Chủ phòng (Bạn)" : $"Tay đua #{playerSlots.Count + 1}";
+                    AddPlayerToLobby(clientId, isHost, defaultVariant, name);
+                }
+
+                WifiNetworkDiscovery.Instance?.UpdateBeaconData(playerSlots.Count, SelectedTrackName, isCoopMode);
+                BroadcastLobbySync();
+                OnLobbyStateChanged?.Invoke();
             }
-
-            if (playerSlots.Count < maxSlots)
+            else
             {
-                bool isHost = (clientId == NetworkManager.ServerClientId);
-                AddPlayerToLobby(clientId, isHost);
+                // Phía Client khi kết nối thành công: Đăng ký nhận Sync từ Server và gửi cấu hình xe của mình lên
+                RegisterNetworkMessages();
+
+                int myCarVariant = PlayerPrefs.GetInt("SelectedCarVariant", 0);
+                SendClientUpdate(myCarVariant, false, "Bạn");
             }
         }
 
         private void HandleClientDisconnected(ulong clientId)
         {
-            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsServer) return;
+            if (NetworkManager.Singleton == null) return;
 
+            if (NetworkManager.Singleton.IsServer)
+            {
+                RemovePlayerFromLobby(clientId);
+                WifiNetworkDiscovery.Instance?.UpdateBeaconData(playerSlots.Count, SelectedTrackName, isCoopMode);
+                BroadcastLobbySync();
+                OnLobbyStateChanged?.Invoke();
+            }
+            else
+            {
+                // Nếu là Client bị ngắt kết nối
+                playerSlots.Clear();
+                isRegisteredMessages = false;
+                OnLobbyStateChanged?.Invoke();
+            }
+        }
+
+        private void AddPlayerToLobby(ulong clientId, bool isHost, int carVariant, string name)
+        {
+            playerSlots.Add(new PlayerSlotData
+            {
+                ClientId = clientId,
+                IsReady = isHost, // Host luôn sẵn sàng
+                IsHost = isHost,
+                SelectedCarVariant = carVariant,
+                PlayerName = name
+            });
+            Debug.Log($"[LobbyManager] Thêm người chơi [{clientId}] vào Lobby ({playerSlots.Count}/{maxSlots}). Xe #{carVariant}");
+        }
+
+        private void RemovePlayerFromLobby(ulong clientId)
+        {
             for (int i = 0; i < playerSlots.Count; i++)
             {
                 if (playerSlots[i].ClientId == clientId)
                 {
                     playerSlots.RemoveAt(i);
+                    Debug.Log($"[LobbyManager] Người chơi [{clientId}] đã rời Lobby ({playerSlots.Count}/{maxSlots}).");
                     break;
                 }
             }
         }
+        #endregion
 
-        private void AddPlayerToLobby(ulong clientId, bool isHost)
+        #region Messaging: Server & Client Handlers
+        /// <summary>
+        /// Xử lý tin nhắn từ Client gửi lên Server khi Client đổi xe hoặc bấm Sẵn sàng.
+        /// </summary>
+        private void HandleClientUpdateOnServer(ulong senderClientId, FastBufferReader reader)
         {
-            playerSlots.Add(new PlayerSlotData
+            string json = ReadJsonFromReader(reader);
+            if (string.IsNullOrEmpty(json)) return;
+
+            try
             {
-                ClientId = clientId,
-                IsReady = isHost,
-                IsHost = isHost
-            });
-            Debug.Log($"[Lobby] Người chơi [{clientId}] đã vào phòng chờ ({playerSlots.Count}/{maxSlots}).");
+                ClientUpdateMessage msg = JsonUtility.FromJson<ClientUpdateMessage>(json);
+                if (msg == null) return;
+
+                bool found = false;
+                for (int i = 0; i < playerSlots.Count; i++)
+                {
+                    if (playerSlots[i].ClientId == senderClientId)
+                    {
+                        var slot = playerSlots[i];
+                        slot.SelectedCarVariant = msg.carVariant;
+                        slot.IsReady = msg.isReady;
+                        if (!string.IsNullOrEmpty(msg.playerName)) slot.PlayerName = msg.playerName;
+                        playerSlots[i] = slot;
+                        found = true;
+                        Debug.Log($"[LobbyManager] Server cập nhật Client [{senderClientId}]: Xe #{msg.carVariant}, Sẵn sàng: {msg.isReady}");
+                        break;
+                    }
+                }
+
+                if (!found && playerSlots.Count < maxSlots)
+                {
+                    playerSlots.Add(new PlayerSlotData
+                    {
+                        ClientId = senderClientId,
+                        IsReady = msg.isReady,
+                        IsHost = false,
+                        SelectedCarVariant = msg.carVariant,
+                        PlayerName = !string.IsNullOrEmpty(msg.playerName) ? msg.playerName : $"Tay đua #{playerSlots.Count + 1}"
+                    });
+                }
+
+                BroadcastLobbySync();
+                OnLobbyStateChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[LobbyManager] Lỗi xử lý ClientUpdate: {ex.Message}");
+            }
         }
 
-        public void ToggleReadyServerRpc(ServerRpcParams rpcParams = default)
+        /// <summary>
+        /// Xử lý tin nhắn đồng bộ từ Server gửi về cho Client.
+        /// </summary>
+        private void HandleServerSyncOnClient(ulong senderClientId, FastBufferReader reader)
         {
-            ulong senderId = (NetworkManager.Singleton != null) ? NetworkManager.Singleton.LocalClientId : 0;
+            string json = ReadJsonFromReader(reader);
+            if (string.IsNullOrEmpty(json)) return;
+
+            try
+            {
+                LobbySyncMessage msg = JsonUtility.FromJson<LobbySyncMessage>(json);
+                if (msg == null) return;
+
+                selectedTrackIndex = msg.trackIndex;
+                fillEmptyWithBots = msg.fillBots;
+                isCoopMode = msg.isCoop;
+                currentRoomCode = msg.roomCode;
+
+                playerSlots.Clear();
+                if (msg.slots != null)
+                {
+                    playerSlots.AddRange(msg.slots);
+                }
+
+                Debug.Log($"[LobbyManager] Client nhận đồng bộ Lobby từ Host: {playerSlots.Count} người chơi, Bản đồ #{selectedTrackIndex}");
+                OnLobbyStateChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[LobbyManager] Lỗi xử lý ServerSync: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Server phát sóng toàn bộ trạng thái phòng hiện tại cho tất cả Client đang kết nối.
+        /// </summary>
+        public void BroadcastLobbySync()
+        {
+            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsServer) return;
+            if (NetworkManager.Singleton.CustomMessagingManager == null) return;
+
+            string roomCode = RoomCodeManager.Instance != null && !string.IsNullOrEmpty(RoomCodeManager.Instance.InternetRoomCode)
+                ? RoomCodeManager.Instance.InternetRoomCode
+                : RoomCodeManager.EncodeRoomCode(WifiNetworkHelper.GetLocalIPAddress(), 7777);
+
+            currentRoomCode = roomCode;
+
+            LobbySyncMessage syncMsg = new LobbySyncMessage
+            {
+                trackIndex = selectedTrackIndex,
+                fillBots = fillEmptyWithBots,
+                isCoop = isCoopMode,
+                roomCode = roomCode,
+                slots = new List<PlayerSlotData>(playerSlots)
+            };
+
+            string json = JsonUtility.ToJson(syncMsg);
+            SendJsonMessage(MSG_SERVER_SYNC, ulong.MaxValue, json);
+        }
+
+        /// <summary>
+        /// Client gửi cấu hình của mình lên Server (Xe đã chọn, trạng thái Ready).
+        /// </summary>
+        public void SendClientUpdate(int carVariant, bool isReady, string playerName = "")
+        {
+            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening) return;
+
+            // Nếu đang là Server/Host, cập nhật trực tiếp tại local
+            if (NetworkManager.Singleton.IsServer)
+            {
+                SetHostCarVariant(carVariant);
+                return;
+            }
+
+            ClientUpdateMessage msg = new ClientUpdateMessage
+            {
+                carVariant = carVariant,
+                isReady = isReady,
+                playerName = playerName
+            };
+
+            string json = JsonUtility.ToJson(msg);
+            SendJsonMessage(MSG_CLIENT_UPDATE, NetworkManager.ServerClientId, json);
+        }
+
+        private void SendJsonMessage(string messageName, ulong targetClientId, string json)
+        {
+            if (NetworkManager.Singleton == null || NetworkManager.Singleton.CustomMessagingManager == null) return;
+
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            using var writer = new FastBufferWriter(bytes.Length + 4, Allocator.Temp);
+            writer.WriteValueSafe(bytes.Length);
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                writer.WriteValueSafe(bytes[i]);
+            }
+
+            if (targetClientId == ulong.MaxValue)
+            {
+                NetworkManager.Singleton.CustomMessagingManager.SendNamedMessageToAll(messageName, writer);
+            }
+            else
+            {
+                NetworkManager.Singleton.CustomMessagingManager.SendNamedMessage(messageName, targetClientId, writer);
+            }
+        }
+
+        private static string ReadJsonFromReader(FastBufferReader reader)
+        {
+            try
+            {
+                reader.ReadValueSafe(out int length);
+                if (length <= 0 || length > 65536) return null;
+
+                byte[] bytes = new byte[length];
+                for (int i = 0; i < length; i++)
+                {
+                    reader.ReadValueSafe(out bytes[i]);
+                }
+                return System.Text.Encoding.UTF8.GetString(bytes);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[LobbyManager] Lỗi đọc tin nhắn JSON: {ex.Message}");
+                return null;
+            }
+        }
+        #endregion
+
+        #region Actions & Controls
+        /// <summary>
+        /// Host cập nhật mẫu xe của chính mình và phát sóng cho tất cả Client.
+        /// </summary>
+        public void SetHostCarVariant(int variant)
+        {
+            if (playerSlots.Count > 0 && playerSlots[0].IsHost)
+            {
+                var hostSlot = playerSlots[0];
+                hostSlot.SelectedCarVariant = variant;
+                playerSlots[0] = hostSlot;
+            }
+            BroadcastLobbySync();
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Client chuyển đổi trạng thái Sẵn sàng (Ready / Not Ready).
+        /// </summary>
+        public void ToggleReady()
+        {
+            if (NetworkManager.Singleton == null) return;
+
+            ulong myId = NetworkManager.Singleton.LocalClientId;
+            bool currentReady = false;
+            int myVariant = PlayerPrefs.GetInt("SelectedCarVariant", 0);
 
             for (int i = 0; i < playerSlots.Count; i++)
             {
-                if (playerSlots[i].ClientId == senderId)
+                if (playerSlots[i].ClientId == myId)
                 {
-                    PlayerSlotData data = playerSlots[i];
-                    data.IsReady = !data.IsReady;
-                    playerSlots[i] = data;
-                    Debug.Log($"[Lobby] Người chơi [{senderId}] chuyển trạng thái Ready: {data.IsReady}");
+                    currentReady = playerSlots[i].IsReady;
+                    myVariant = playerSlots[i].SelectedCarVariant;
                     break;
                 }
             }
+
+            bool newReady = !currentReady;
+            SendClientUpdate(myVariant, newReady, "Bạn");
+
+            // Cập nhật local ngay lập tức để UI mượt mà
+            for (int i = 0; i < playerSlots.Count; i++)
+            {
+                if (playerSlots[i].ClientId == myId)
+                {
+                    var slot = playerSlots[i];
+                    slot.IsReady = newReady;
+                    playerSlots[i] = slot;
+                    break;
+                }
+            }
+            OnLobbyStateChanged?.Invoke();
         }
 
-        public void StartMatchServerRpc(ServerRpcParams rpcParams = default)
-        {
-            StartMatch();
-        }
-
+        /// <summary>
+        /// Chỉ Chủ phòng (Host) được phép kích hoạt bắt đầu trận đấu.
+        /// </summary>
         public void StartMatch()
         {
-            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsServer || isMatchStarted) return;
+            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsServer || isMatchStarted)
+            {
+                Debug.LogWarning("[LobbyManager] Chỉ Chủ phòng mới có quyền bấm Bắt đầu trận đấu!");
+                return;
+            }
 
             isMatchStarted = true;
-            Debug.Log("[Lobby] BẮT ĐẦU TRẬN ĐẤU...");
+            Debug.Log("[LobbyManager] CHỦ PHÒNG BẮT ĐẦU TRẬN ĐẤU...");
+            WifiNetworkDiscovery.Instance?.StopBroadcasting();
 
-            selectedTrackName = (selectedTrackIndex == 0)
-                ? Worlzz.SceneManagement.GameSceneLoader.SCENE_CITY_CIRCUIT
-                : Worlzz.SceneManagement.GameSceneLoader.SCENE_INDUSTRIAL;
+            selectedTrackName = selectedTrackIndex switch
+            {
+                0 => Worlzz.SceneManagement.GameSceneLoader.SCENE_GRAND_PRIX,
+                1 => Worlzz.SceneManagement.GameSceneLoader.SCENE_INDUSTRIAL,
+                _ => Worlzz.SceneManagement.GameSceneLoader.SCENE_CITY_CIRCUIT
+            };
 
             string targetScene = selectedTrackName;
 
@@ -166,184 +522,78 @@ namespace Worlzz.Network
             }
             else
             {
-                StartRaceDirectly();
+                if (RaceManager.Instance != null)
+                {
+                    RaceManager.Instance.StartCountdown();
+                }
             }
         }
 
         public void SelectTrack(int trackIndex)
         {
             selectedTrackIndex = trackIndex;
-        }
-
-        public void SelectTrackServerRpc(int trackIndex, ServerRpcParams rpcParams = default)
-        {
-            SelectTrack(trackIndex);
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
+            {
+                BroadcastLobbySync();
+            }
+            OnLobbyStateChanged?.Invoke();
         }
 
         public void ToggleBots()
         {
             fillEmptyWithBots = !fillEmptyWithBots;
-        }
-
-        public void ToggleBotsServerRpc(ServerRpcParams rpcParams = default)
-        {
-            ToggleBots();
-        }
-
-        private void StartRaceDirectly()
-        {
-            if (RaceManager.Instance != null)
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
             {
-                RaceManager.Instance.StartCountdown();
+                BroadcastLobbySync();
             }
+            OnLobbyStateChanged?.Invoke();
         }
 
+        public void ToggleCoopMode()
+        {
+            isCoopMode = !isCoopMode;
+            if (isCoopMode)
+            {
+                fillEmptyWithBots = true;
+            }
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
+            {
+                BroadcastLobbySync();
+            }
+            WifiNetworkDiscovery.Instance?.UpdateBeaconData(playerSlots.Count, SelectedTrackName, isCoopMode);
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Kiểm tra xem tất cả các Client (không tính Host) đã bấm Sẵn sàng chưa.
+        /// </summary>
         public bool AreAllClientsReady()
         {
-            if (playerSlots.Count == 0) return false;
+            if (playerSlots.Count <= 1) return true; // Đang một mình Host
 
             for (int i = 0; i < playerSlots.Count; i++)
             {
-                if (!playerSlots[i].IsReady) return false;
+                if (!playerSlots[i].IsHost && !playerSlots[i].IsReady)
+                {
+                    return false;
+                }
             }
             return true;
         }
 
-        #region GUI Giao Diện Phòng Chờ (Lobby UI)
-        private void OnGUI()
+        /// <summary>
+        /// Trả về biến thể xe đua đã chọn trong Lobby cho từng ClientId cụ thể khi Spawn xe vào đường đua.
+        /// </summary>
+        public int GetPlayerCarVariant(ulong clientId)
         {
-            if (!showLobbyGUI) return;
-            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening) return;
-            if (isMatchStarted) return;
-
-            float width = 520f;
-            float height = 480f;
-            float x = (Screen.width - width) / 2f;
-            float y = (Screen.height - height) / 2f;
-
-            GUI.Box(new Rect(x, y, width, height), string.Empty);
-            GUILayout.BeginArea(new Rect(x + 15, y + 15, width - 30, height - 30));
-
-            GUILayout.Label("<size=18><b>PHÒNG CHỜ THI ĐẤU (LOBBY - TỐI ĐA 8 NGƯỜI)</b></size>");
-            GUILayout.Label($"Số lượng người chơi hiện tại: <color=cyan><b>{playerSlots.Count} / {maxSlots}</b></color>");
-            GUILayout.Space(10);
-
-            // Hiển thị danh sách 8 Slots
-            GUILayout.BeginVertical("box");
-            for (int i = 0; i < maxSlots; i++)
-            {
-                GUILayout.BeginHorizontal();
-                GUILayout.Label($"<b>Slot #{i + 1}:</b>", GUILayout.Width(70));
-
-                if (i < playerSlots.Count)
-                {
-                    var slot = playerSlots[i];
-                    bool isMe = (slot.ClientId == NetworkManager.Singleton.LocalClientId);
-
-                    string roleTag = slot.IsHost ? "<color=orange>[HOST]</color> " : string.Empty;
-                    string nameText = isMe ? $"<color=yellow><b>Bạn (ID: {slot.ClientId})</b></color>" : $"Player {slot.ClientId}";
-                    GUILayout.Label($"{roleTag}{nameText}", GUILayout.Width(200));
-
-                    if (slot.IsReady)
-                    {
-                        GUI.color = Color.green;
-                        GUILayout.Label("<b>[ SẴN SÀNG ]</b>");
-                        GUI.color = Color.white;
-                    }
-                    else
-                    {
-                        GUI.color = new Color(1f, 0.4f, 0.4f);
-                        GUILayout.Label("<b>[ CHƯA SẴN SÀNG ]</b>");
-                        GUI.color = Color.white;
-                    }
-                }
-                else
-                {
-                    GUI.color = Color.gray;
-                    GUILayout.Label("<i>(Đang trống - Chờ người tham gia...)</i>");
-                    GUI.color = Color.white;
-                }
-
-                GUILayout.EndHorizontal();
-                GUILayout.Space(2);
-            }
-            GUILayout.EndVertical();
-
-            GUILayout.Space(12);
-
-            // Chọn bản đồ thi đấu
-            int currentTrack = selectedTrackIndex;
-            string trackTitle = (currentTrack == 0) ? "Track 01: City Circuit (Đường Phố)" : "Track 02: Industrial (Nhà Máy Hóa Chất)";
-            GUILayout.Label($"<b>Bản đồ thi đấu:</b> <color=yellow>{trackTitle}</color>");
-
-            if (NetworkManager.Singleton.IsHost)
-            {
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("1. City Circuit (Thùng Gỗ)", GUILayout.Height(28)))
-                {
-                    SelectTrackServerRpc(0);
-                }
-                if (GUILayout.Button("2. Industrial (Hóa Chất & Tàu)", GUILayout.Height(28)))
-                {
-                    SelectTrackServerRpc(1);
-                }
-                GUILayout.EndHorizontal();
-                GUILayout.Space(6);
-
-                string botText = fillEmptyWithBots ? "AI BOTS: BẬT (TỰ ĐIỀN ĐỦ 8 XE)" : "AI BOTS: TẮT (CHỈ NGƯỜI CHƠI)";
-                GUI.backgroundColor = fillEmptyWithBots ? new Color(0.2f, 0.8f, 1f) : Color.gray;
-                if (GUILayout.Button(botText, GUILayout.Height(28)))
-                {
-                    ToggleBotsServerRpc();
-                }
-                GUI.backgroundColor = Color.white;
-                GUILayout.Space(6);
-            }
-
-            // Nút bấm tương tác
-            bool isHost = NetworkManager.Singleton.IsHost;
-            ulong myId = NetworkManager.Singleton.LocalClientId;
-
-            bool myReadyState = false;
             for (int i = 0; i < playerSlots.Count; i++)
             {
-                if (playerSlots[i].ClientId == myId)
+                if (playerSlots[i].ClientId == clientId)
                 {
-                    myReadyState = playerSlots[i].IsReady;
-                    break;
+                    return playerSlots[i].SelectedCarVariant;
                 }
             }
-
-            GUILayout.BeginHorizontal();
-
-            // Nút Sẵn sàng
-            string readyBtnText = myReadyState ? "HỦY SẴN SÀNG" : "<b>SẴN SÀNG (READY)</b>";
-            GUI.backgroundColor = myReadyState ? new Color(1f, 0.4f, 0.4f) : new Color(0.3f, 0.8f, 1f);
-
-            if (GUILayout.Button(readyBtnText, GUILayout.Height(42)))
-            {
-                ToggleReadyServerRpc();
-            }
-
-            // Nút Bắt đầu trận
-            if (isHost)
-            {
-                bool allReady = AreAllClientsReady();
-                GUI.backgroundColor = allReady ? new Color(0.3f, 1f, 0.4f) : Color.gray;
-                GUI.enabled = allReady;
-
-                string startText = allReady ? "<b>BẮT ĐẦU TRẬN ĐẤU (START)</b>" : "CHỜ MỌI NGƯỜI READY...";
-                if (GUILayout.Button(startText, GUILayout.Height(42)))
-                {
-                    StartMatchServerRpc();
-                }
-                GUI.enabled = true;
-            }
-
-            GUILayout.EndHorizontal();
-            GUI.backgroundColor = Color.white;
-
-            GUILayout.EndArea();
+            return (int)clientId % 9;
         }
         #endregion
     }

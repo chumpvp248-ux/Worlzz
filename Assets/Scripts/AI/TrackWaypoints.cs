@@ -32,10 +32,32 @@ namespace Worlzz.AI
 
         public int WaypointCount => waypoints != null ? waypoints.Count : 0;
         public bool IsLoop => isLoop;
+        public static TrackWaypoints Instance { get; private set; }
+
+        [Header("Precomputed Track Arc Length Metrics")]
+        private float[] segmentLengths;
+        private float[] cumulativeDistances;
+        private float totalTrackLength = 0f;
+        private bool isTrackMetricsReady = false;
+
+        public float TotalTrackLength
+        {
+            get
+            {
+                if (!isTrackMetricsReady || totalTrackLength <= 0.01f) PrecomputeTrackMetrics();
+                return totalTrackLength;
+            }
+        }
 
         private void Awake()
         {
+            if (Instance == null) Instance = this;
             InitializeWaypoints();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
 
         private void OnValidate()
@@ -55,18 +77,61 @@ namespace Worlzz.AI
             if (waypoints != null && waypoints.Count > 0)
             {
                 waypoints.RemoveAll(item => item == null);
-                if (waypoints.Count > 0) return;
+                if (waypoints.Count > 0)
+                {
+                    PrecomputeTrackMetrics();
+                    return;
+                }
             }
 
             // 2. Tự động gom các Transform con làm waypoints
             AutoCollectChildren();
-            if (waypoints.Count > 0) return;
+            if (waypoints.Count > 0)
+            {
+                PrecomputeTrackMetrics();
+                return;
+            }
 
             // 3. Fallback: Nếu vẫn chưa có và bật fallbackToCheckpoints, lấy TrackCheckpoint trong Scene
             if (fallbackToCheckpoints)
             {
                 SyncFromTrackCheckpoints();
+                PrecomputeTrackMetrics();
             }
+        }
+
+        /// <summary>
+        /// Tiền tính toán trước toàn bộ độ dài từng phân đoạn (segment) và khoảng cách tích luỹ (arc length)
+        /// dọc theo tim đường đua để phục vụ thuật toán tính thứ hạng chính xác tuyệt đối.
+        /// </summary>
+        public void PrecomputeTrackMetrics()
+        {
+            if (waypoints == null || waypoints.Count < 2) return;
+
+            int count = waypoints.Count;
+            segmentLengths = new float[count];
+            cumulativeDistances = new float[count];
+            float accum = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                cumulativeDistances[i] = accum;
+                int nextIdx = (i + 1) % count;
+                if (!isLoop && i == count - 1)
+                {
+                    segmentLengths[i] = 0f;
+                    break;
+                }
+
+                Transform curr = waypoints[i];
+                Transform next = waypoints[nextIdx];
+                float len = (curr != null && next != null) ? Vector2.Distance(curr.position, next.position) : 0f;
+                segmentLengths[i] = len;
+                accum += len;
+            }
+
+            totalTrackLength = accum;
+            isTrackMetricsReady = true;
         }
 
         /// <summary>
@@ -198,6 +263,245 @@ namespace Worlzz.AI
             Vector3 nextPos = GetWaypointPosition(nextIndex);
 
             return Vector3.Lerp(currentPos, nextPos, Mathf.Clamp01(lookaheadRatio));
+        }
+
+        /// <summary>
+        /// Chiếu một toạ độ bất kỳ lên tim đường đua (đoạn nối giữa 2 waypoints gần nhất)
+        /// và trả về toạ độ trên mặt đường cùng hướng tiếp tuyến xuôi chiều (forward direction).
+        /// </summary>
+        public bool GetNearestPointOnTrack(Vector3 queryPos, out Vector3 nearestPoint, out Vector3 forwardDirection)
+        {
+            if (waypoints == null || waypoints.Count < 2)
+            {
+                InitializeWaypoints();
+                if (waypoints == null || waypoints.Count < 2)
+                {
+                    nearestPoint = queryPos;
+                    forwardDirection = Vector3.up;
+                    return false;
+                }
+            }
+
+            float minDistanceSqr = float.MaxValue;
+            Vector3 bestPoint = queryPos;
+            Vector3 bestDirection = Vector3.up;
+
+            int count = waypoints.Count;
+            for (int i = 0; i < count; i++)
+            {
+                Transform current = waypoints[i];
+                int nextIndex = (i + 1) % count;
+                if (!isLoop && i == count - 1) break;
+
+                Transform next = waypoints[nextIndex];
+                if (current == null || next == null) continue;
+
+                Vector3 a = current.position;
+                Vector3 b = next.position;
+                Vector3 ab = b - a;
+                float abSqrMag = ab.sqrMagnitude;
+                if (abSqrMag < 0.0001f) continue;
+
+                float t = Mathf.Clamp01(Vector3.Dot(queryPos - a, ab) / abSqrMag);
+                Vector3 projected = a + t * ab;
+                float distSqr = (queryPos - projected).sqrMagnitude;
+
+                if (distSqr < minDistanceSqr)
+                {
+                    minDistanceSqr = distSqr;
+                    bestPoint = projected;
+                    bestDirection = ab.normalized;
+                }
+            }
+
+            nearestPoint = new Vector3(bestPoint.x, bestPoint.y, 0f);
+            forwardDirection = bestDirection != Vector3.zero ? bestDirection : Vector3.up;
+            return true;
+        }
+
+        /// <summary>
+        /// Tính toán khoảng cách tích luỹ dọc theo tim đường đua (mét từ vạch xuất phát)
+        /// cho một toạ độ bất kỳ, có xét đến trạng thái vạch xuất phát / Checkpoint.
+        /// </summary>
+        public bool GetTrackProgress(Vector3 queryPos, int lastCheckpointIndex, out float trackDistance, out float lateralOffset, out Vector3 forwardDirection)
+        {
+            if (!isTrackMetricsReady || totalTrackLength <= 0.01f)
+            {
+                PrecomputeTrackMetrics();
+                if (!isTrackMetricsReady || totalTrackLength <= 0.01f)
+                {
+                    trackDistance = 0f;
+                    lateralOffset = 0f;
+                    forwardDirection = Vector3.up;
+                    return false;
+                }
+            }
+
+            int count = waypoints.Count;
+
+            // 1. Trường hợp xe trên lưới xuất phát trước khi vượt qua vạch đích vòng 1
+            if (lastCheckpointIndex == -1)
+            {
+                Vector3 p0 = waypoints[0].position;
+                Vector3 p1 = waypoints[Mathf.Min(1, count - 1)].position;
+                Vector3 startForward = (p1 - p0).normalized;
+                if (startForward == Vector3.zero) startForward = Vector3.up;
+
+                Vector3 toCar = queryPos - p0;
+                float projDist = Vector3.Dot(toCar, startForward);
+
+                // Chiếu lên lưới xuất phát: xe đứng sau vạch đích -> projDist <= 0
+                trackDistance = projDist; // vd: -4.5m
+                Vector3 lateralVec = toCar - (projDist * startForward);
+                lateralOffset = lateralVec.magnitude;
+                forwardDirection = startForward;
+                return true;
+            }
+
+            // 2. Trường hợp xe đang đua trên đường:
+            // Tìm đoạn đường (segment) gần xe nhất trên tim đường
+            float minDistanceSqr = float.MaxValue;
+            Vector3 bestPoint = queryPos;
+            Vector3 bestDirection = Vector3.up;
+            int bestSegment = 0;
+            float bestT = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                Transform current = waypoints[i];
+                int nextIndex = (i + 1) % count;
+                if (!isLoop && i == count - 1) break;
+
+                Transform next = waypoints[nextIndex];
+                if (current == null || next == null) continue;
+
+                Vector3 a = current.position;
+                Vector3 b = next.position;
+                Vector3 ab = b - a;
+                float abSqrMag = ab.sqrMagnitude;
+                if (abSqrMag < 0.0001f) continue;
+
+                float t = Mathf.Clamp01(Vector3.Dot(queryPos - a, ab) / abSqrMag);
+                Vector3 projected = a + t * ab;
+                float distSqr = (queryPos - projected).sqrMagnitude;
+
+                if (distSqr < minDistanceSqr)
+                {
+                    minDistanceSqr = distSqr;
+                    bestPoint = projected;
+                    bestDirection = ab.normalized;
+                    bestSegment = i;
+                    bestT = t;
+                }
+            }
+
+            // Tính quãng đường chạy được từ vạch xuất phát dọc theo tim đường
+            float s = cumulativeDistances[bestSegment] + (bestT * segmentLengths[bestSegment]);
+            trackDistance = Mathf.Clamp(s, 0f, totalTrackLength);
+            lateralOffset = Mathf.Sqrt(minDistanceSqr);
+            forwardDirection = bestDirection != Vector3.zero ? bestDirection : Vector3.up;
+            return true;
+        }
+
+        /// <summary>
+        /// Tính toán tổng điểm tiến độ cuộc đua liên tục (Continuous Total Progress):
+        /// - Khi trên lưới xuất phát (Lap 1, CP -1): Trả về khoảng cách âm (càng gần vạch xuất phát càng lớn, -2m > -10m).
+        /// - Khi đang đua: (CurrentLap - 1) * TotalTrackLength + DistanceAlongTrack.
+        /// - Đảm bảo liên tục 100% không bị sụt điểm khi cán qua vạch xuất phát hoặc khi sang vòng mới.
+        /// </summary>
+        public float GetTotalProgress(int currentLap, int lastCheckpointIndex, Vector3 carPosition)
+        {
+            if (!isTrackMetricsReady || totalTrackLength <= 0.01f)
+            {
+                PrecomputeTrackMetrics();
+                if (!isTrackMetricsReady || totalTrackLength <= 0.01f) return 0f;
+            }
+
+            // Xe trên lưới xuất phát trước khi bắt đầu vòng 1
+            if (currentLap <= 1 && lastCheckpointIndex == -1)
+            {
+                if (GetTrackProgress(carPosition, -1, out float gridDist, out _, out _))
+                {
+                    return gridDist; // Khoảng cách âm, vd: -3.5m
+                }
+                return -10f;
+            }
+
+            // Xe đang chạy trên đường đua
+            if (GetTrackProgress(carPosition, lastCheckpointIndex, out float trackDist, out _, out _))
+            {
+                int lapZeroBased = Mathf.Max(0, currentLap - 1);
+                return (lapZeroBased * totalTrackLength) + trackDist;
+            }
+
+            return 0f;
+        }
+
+        /// <summary>
+        /// Tìm đường hoặc Waypoints trong Scene để chiếu điểm chết lên tim đường gần nhất,
+        /// trả về vị trí chuẩn và góc xoay hướng thẳng theo chiều đường đua.
+        /// </summary>
+        public static bool GetNearestTrackPose(Vector3 queryPos, out Vector3 trackPos, out Quaternion trackRotation)
+        {
+            TrackWaypoints tw = Instance;
+            if (tw == null)
+            {
+                tw = Object.FindAnyObjectByType<TrackWaypoints>();
+            }
+
+            if (tw != null && tw.WaypointCount >= 2)
+            {
+                if (tw.GetNearestPointOnTrack(queryPos, out trackPos, out Vector3 fwd))
+                {
+                    float angle = Mathf.Atan2(fwd.y, fwd.x) * Mathf.Rad2Deg - 90f;
+                    trackRotation = Quaternion.Euler(0f, 0f, angle);
+                    return true;
+                }
+            }
+
+            // Fallback: Tìm TrackCheckpoint nếu chưa có TrackWaypoints
+            TrackCheckpoint[] cps = Object.FindObjectsByType<TrackCheckpoint>(FindObjectsInactive.Exclude);
+            if (cps != null && cps.Length >= 2)
+            {
+                System.Array.Sort(cps, (a, b) => a.CheckpointIndex.CompareTo(b.CheckpointIndex));
+                float minDistanceSqr = float.MaxValue;
+                Vector3 bestPoint = queryPos;
+                Vector3 bestDirection = Vector3.up;
+
+                int count = cps.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    if (cps[i] == null) continue;
+                    int nextIdx = (i + 1) % count;
+                    if (cps[nextIdx] == null) continue;
+
+                    Vector3 a = cps[i].transform.position;
+                    Vector3 b = cps[nextIdx].transform.position;
+                    Vector3 ab = b - a;
+                    float abSqrMag = ab.sqrMagnitude;
+                    if (abSqrMag < 0.0001f) continue;
+
+                    float t = Mathf.Clamp01(Vector3.Dot(queryPos - a, ab) / abSqrMag);
+                    Vector3 projected = a + t * ab;
+                    float distSqr = (queryPos - projected).sqrMagnitude;
+
+                    if (distSqr < minDistanceSqr)
+                    {
+                        minDistanceSqr = distSqr;
+                        bestPoint = projected;
+                        bestDirection = ab.normalized;
+                    }
+                }
+
+                trackPos = new Vector3(bestPoint.x, bestPoint.y, 0f);
+                float angle = Mathf.Atan2(bestDirection.y, bestDirection.x) * Mathf.Rad2Deg - 90f;
+                trackRotation = Quaternion.Euler(0f, 0f, angle);
+                return true;
+            }
+
+            trackPos = queryPos;
+            trackRotation = Quaternion.identity;
+            return false;
         }
 
         #region Scene View Visuals (Gizmos)

@@ -47,6 +47,9 @@ namespace Worlzz.Network
 
         private void Start()
         {
+            // Tự động nhận diện IP Wi-Fi cục bộ
+            ipAddress = WifiNetworkHelper.GetLocalIPAddress();
+
             if (NetworkManager.Singleton == null)
             {
                 Debug.LogError("[GameNetworkManager] Không tìm thấy NetworkManager trong Scene! Hãy thêm component NetworkManager.");
@@ -72,6 +75,11 @@ namespace Worlzz.Network
 
         private void OnDestroy()
         {
+            if (WifiNetworkDiscovery.HasInstance)
+            {
+                WifiNetworkDiscovery.Instance.StopAllDiscovery();
+            }
+
             if (NetworkManager.Singleton != null)
             {
                 NetworkManager.Singleton.ConnectionApprovalCallback -= ApprovalCheck;
@@ -185,11 +193,39 @@ namespace Worlzz.Network
             rotation = Quaternion.identity; // Hướng lên trên (Vector3.up)
         }
 
+        /// <summary>
+        /// Cấu hình Transport cho Host: Lắng nghe trên 0.0.0.0 để chấp nhận kết nối từ mọi máy trên cùng mạng Wi-Fi.
+        /// </summary>
+        public void ConfigureHostTransport(ushort hostPort = 7777)
+        {
+            port = hostPort;
+            ipAddress = WifiNetworkHelper.GetLocalIPAddress();
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig.NetworkTransport is UnityTransport utp)
+            {
+                utp.SetConnectionData(ipAddress, port, "0.0.0.0");
+                Debug.Log($"[GameNetworkManager] Cấu hình Host Wi-Fi: IP={ipAddress}, Port={port}, ListenAddress=0.0.0.0");
+            }
+        }
+
+        /// <summary>
+        /// Cấu hình Transport cho Client kết nối tới máy chủ Wi-Fi.
+        /// </summary>
+        public void ConfigureClientTransport(string targetIp, ushort targetPort = 7777)
+        {
+            ipAddress = string.IsNullOrEmpty(targetIp) ? "127.0.0.1" : targetIp.Trim();
+            port = targetPort;
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig.NetworkTransport is UnityTransport utp)
+            {
+                utp.SetConnectionData(ipAddress, port);
+                Debug.Log($"[GameNetworkManager] Cấu hình Client Wi-Fi: Kết nối tới {ipAddress}:{port}");
+            }
+        }
+
         private void SetTransportConnectionData()
         {
             if (NetworkManager.Singleton.NetworkConfig.NetworkTransport is UnityTransport utp)
             {
-                utp.SetConnectionData(ipAddress, port);
+                utp.SetConnectionData(ipAddress, port, "0.0.0.0");
             }
         }
 
@@ -202,25 +238,26 @@ namespace Worlzz.Network
             if (!showDebugGUI) return;
             if (NetworkManager.Singleton == null) return;
 
-            GUILayout.BeginArea(new Rect(15, 15, 320, 360));
-            GUI.Box(new Rect(0, 0, 320, 360), string.Empty);
+            GUILayout.BeginArea(new Rect(15, 15, 340, 390));
+            GUI.Box(new Rect(0, 0, 340, 390), string.Empty);
 
             GUILayout.BeginVertical("box");
-            GUILayout.Label("<size=16><b>🏎️ WORLZZ CAR COMBAT (NGO)</b></size>");
+            GUILayout.Label("<size=16><b>🏎️ WORLZZ CAR COMBAT (WI-FI)</b></size>");
+            GUILayout.Label($"IP Wi-Fi của máy: <color=yellow><b>{WifiNetworkHelper.GetLocalIPAddress()}</b></color>");
             GUILayout.Label($"Hỗ trợ tối đa: {maxPlayers} người chơi (2D Top-Down)");
             GUILayout.Space(6);
 
             // Khi chưa kết nối vào phòng nào
             if (!NetworkManager.Singleton.IsClient && !NetworkManager.Singleton.IsServer)
             {
-                GUILayout.Label("<b>Cấu hình mạng:</b>");
+                GUILayout.Label("<b>Cấu hình mạng Wi-Fi:</b>");
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("IP:", GUILayout.Width(35));
+                GUILayout.Label("Host IP:", GUILayout.Width(60));
                 ipAddress = GUILayout.TextField(ipAddress);
                 GUILayout.EndHorizontal();
 
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("Port:", GUILayout.Width(35));
+                GUILayout.Label("Port:", GUILayout.Width(60));
                 string portStr = GUILayout.TextField(port.ToString());
                 if (ushort.TryParse(portStr, out ushort parsedPort)) port = parsedPort;
                 GUILayout.EndHorizontal();
@@ -229,25 +266,28 @@ namespace Worlzz.Network
 
                 // Nút CHƠI ĐƠN VỚI BOT
                 GUI.backgroundColor = new Color(1f, 0.85f, 0.2f);
-                if (GUILayout.Button("<b>🏎️ CHƠI ĐƠN VỚI BOT (QUICK RACE)</b>", GUILayout.Height(38)))
+                if (GUILayout.Button("<b>🏎️ CHƠI ĐƠN VỚI BOT (QUICK RACE)</b>", GUILayout.Height(36)))
                 {
-                    SetTransportConnectionData();
+                    ConfigureHostTransport(port);
                     NetworkManager.Singleton.StartHost();
                 }
 
-                // Nút START HOST
+                // Nút TẠO PHÒNG CO-OP QUA WI-FI
                 GUI.backgroundColor = new Color(0.3f, 0.9f, 0.4f);
-                if (GUILayout.Button("<b>1. START HOST (Tạo phòng Multiplayer)</b>", GUILayout.Height(32)))
+                if (GUILayout.Button("<b>1. TẠO PHÒNG CO-OP (HOST WI-FI)</b>", GUILayout.Height(34)))
                 {
-                    SetTransportConnectionData();
-                    NetworkManager.Singleton.StartHost();
+                    ConfigureHostTransport(port);
+                    if (NetworkManager.Singleton.StartHost())
+                    {
+                        WifiNetworkDiscovery.Instance?.StartBroadcasting($"Phòng Co-op {ipAddress}", port, "Grand Prix", true);
+                    }
                 }
 
-                // Nút START CLIENT
+                // Nút THAM GIA PHÒNG WI-FI
                 GUI.backgroundColor = new Color(0.3f, 0.7f, 1f);
-                if (GUILayout.Button("<b>2. START CLIENT (Tham gia phòng)</b>", GUILayout.Height(32)))
+                if (GUILayout.Button("<b>2. THAM GIA QUA WI-FI (START CLIENT)</b>", GUILayout.Height(34)))
                 {
-                    SetTransportConnectionData();
+                    ConfigureClientTransport(ipAddress, port);
                     NetworkManager.Singleton.StartClient();
                 }
 
@@ -261,8 +301,8 @@ namespace Worlzz.Network
             // Khi đã kết nối (Đang là Host hoặc Client)
             else
             {
-                string role = NetworkManager.Singleton.IsHost ? "HOST (Máy chủ)" :
-                              NetworkManager.Singleton.IsServer ? "DEDICATED SERVER" : "CLIENT (Khách)";
+                string role = NetworkManager.Singleton.IsHost ? "HOST (Máy chủ Wi-Fi)" :
+                              NetworkManager.Singleton.IsServer ? "DEDICATED SERVER" : "CLIENT (Khách Wi-Fi)";
 
                 int currentCount = NetworkManager.Singleton.ConnectedClientsIds.Count;
                 ulong myId = NetworkManager.Singleton.LocalClientId;
@@ -276,6 +316,7 @@ namespace Worlzz.Network
                 GUI.backgroundColor = new Color(1f, 0.4f, 0.4f);
                 if (GUILayout.Button("<b>RỜI PHÒNG (DISCONNECT)</b>", GUILayout.Height(36)))
                 {
+                    WifiNetworkDiscovery.Instance?.StopAllDiscovery();
                     NetworkManager.Singleton.Shutdown();
                 }
             }

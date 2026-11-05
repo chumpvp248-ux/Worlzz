@@ -11,41 +11,41 @@ namespace Worlzz.Car
     {
         [Header("Engine & Speed")]
         [Tooltip("Lực tăng tốc khi tiến.")]
-        [SerializeField] private float accelerationFactor = 38f;
+        [SerializeField] private float accelerationFactor = 43f;
 
         [Tooltip("Tốc độ tối đa khi tiến (đơn vị unit/giây).")]
-        [SerializeField] private float maxSpeed = 22f;
+        [SerializeField] private float maxSpeed = 24.5f;
 
         [Tooltip("Lực gia tốc khi lùi.")]
-        [SerializeField] private float reverseFactor = 18f;
+        [SerializeField] private float reverseFactor = 20f;
 
         [Tooltip("Tốc độ lùi tối đa.")]
-        [SerializeField] private float maxReverseSpeed = 8f;
+        [SerializeField] private float maxReverseSpeed = 9f;
 
         [Tooltip("Lực phanh khi xe đang tiến mà người chơi nhấn lùi (hoặc ngược lại).")]
-        [SerializeField] private float brakeFactor = 50f;
+        [SerializeField] private float brakeFactor = 65f;
 
         [Header("Drift & Friction")]
         [Tooltip("Hệ số khử trượt ngang khi lái bình thường (0 = bám đường 100%, 1 = trượt như băng).")]
         [Range(0f, 1f)]
-        [SerializeField] private float normalDriftFactor = 0.90f;
+        [SerializeField] private float normalDriftFactor = 0.88f;
 
         [Tooltip("Hệ số trượt ngang khi kích hoạt phanh tay/drift.")]
         [Range(0f, 1f)]
-        [SerializeField] private float handbrakeDriftFactor = 0.97f;
+        [SerializeField] private float handbrakeDriftFactor = 0.96f;
 
         [Tooltip("Hệ số cản tự nhiên (linear drag) khi không nhấn ga để xe từ từ dừng lại.")]
         [SerializeField] private float idleDrag = 2.0f;
 
         [Header("Steering")]
         [Tooltip("Tốc độ bẻ lái (độ xoay góc tối đa mỗi giây).")]
-        [SerializeField] private float turnFactor = 190f;
+        [SerializeField] private float turnFactor = 205f;
 
         [Tooltip("Tốc độ tối thiểu để bắt đầu cho phép xe chuyển hướng.")]
         [SerializeField] private float minSpeedToTurn = 0.2f;
 
         [Tooltip("Độ nhạy đáp ứng góc lái (Lerp rate).")]
-        [SerializeField] private float steeringResponsiveness = 15f;
+        [SerializeField] private float steeringResponsiveness = 16f;
 
         [Tooltip("Đảo chiều đánh lái khi lùi giống xe thật.")]
         [SerializeField] private bool invertSteeringOnReverse = true;
@@ -72,10 +72,39 @@ namespace Worlzz.Car
         private Coroutine spinOutCoroutine;
         private float surfaceSpeedMultiplier = 1.0f;
         private float surfaceDriftMultiplier = 1.0f;
+        private Vector2 observedVelocity;
+        private Vector3 lastTrackedPos;
+
+        // Kỹ năng chuyên sâu: Drift Mini-Turbo (Mario Kart Sparks & Boost)
+        private float driftDuration;
+        private int currentDriftTier;
+        private int lastNotifiedDriftTier;
+
+        // Kỹ năng chuyên sâu: Start Dash (Rocket Start & Stall)
+        private float throttleHoldDuringCountdown;
+        private bool hasTriggeredStartDash;
+        private float stallTimer;
+
+        // Kỹ năng chuyên sâu: Slipstream / Drafting (Núp gió hút tốc độ)
+        private float draftingTimer;
+        private float draftingCooldown;
+        private bool isDrafting;
+
+        public int CurrentDriftTier => currentDriftTier;
+        public float DriftDuration => driftDuration;
+        public bool IsStalled => stallTimer > 0f;
+        public bool IsDrafting => isDrafting;
+        public float DraftingProgress => Mathf.Clamp01(draftingTimer / 1.35f);
+
+        public static event System.Action<TopDownCarController, int> OnMiniTurboBoostTriggered;
+        public static event System.Action<TopDownCarController> OnRocketStartTriggered;
+        public static event System.Action<TopDownCarController> OnEngineStallTriggered;
+        public static event System.Action<TopDownCarController> OnDraftingBoostTriggered;
 
         #region Public Properties / Telemetry
         /// <summary>
         /// Wrapper tương thích cả Unity 2022 LTS (rb.velocity) và Unity 6 (rb.linearVelocity).
+        /// Khi trên Client mạng (rb.simulated = false), tự động sử dụng observedVelocity nội suy từ toạ độ.
         /// </summary>
         public Vector2 Velocity
         {
@@ -83,6 +112,7 @@ namespace Worlzz.Car
             {
                 if (rb == null) EnsureComponents();
                 if (rb == null) return Vector2.zero;
+                if (!rb.simulated) return observedVelocity;
 #if UNITY_6000_0_OR_NEWER
                 return rb.linearVelocity;
 #else
@@ -93,6 +123,11 @@ namespace Worlzz.Car
             {
                 if (rb == null) EnsureComponents();
                 if (rb == null) return;
+                if (!rb.simulated)
+                {
+                    observedVelocity = value;
+                    return;
+                }
 #if UNITY_6000_0_OR_NEWER
                 rb.linearVelocity = value;
 #else
@@ -165,6 +200,15 @@ namespace Worlzz.Car
                 }
                 defaultLinearDrag = rb.linearDamping;
             }
+            if (TryGetComponent<Collider2D>(out var col) && col.sharedMaterial == null)
+            {
+                var mat = new PhysicsMaterial2D("Car_SmoothPhysicsMaterial")
+                {
+                    friction = 0.05f,
+                    bounciness = 0.2f
+                };
+                col.sharedMaterial = mat;
+            }
             if (baseMaxSpeed <= 0f) baseMaxSpeed = maxSpeed;
         }
 
@@ -179,8 +223,187 @@ namespace Worlzz.Car
 
         private void Update()
         {
+            if (rb != null && !rb.simulated)
+            {
+                float dt = Time.deltaTime;
+                if (dt > 0.0001f)
+                {
+                    Vector2 deltaPos = (Vector2)(transform.position - lastTrackedPos);
+                    Vector2 instantVel = deltaPos / dt;
+                    observedVelocity = Vector2.Lerp(observedVelocity, instantVel, dt * 15f);
+                }
+                lastTrackedPos = transform.position;
+            }
+            else
+            {
+                lastTrackedPos = transform.position;
+            }
+
             UpdateWheelVisuals();
+            UpdateDriftMiniTurbo();
+            UpdateRocketStartDetection();
+            UpdateDrafting();
         }
+
+        #region Kỹ năng 1: Drift Mini-Turbo (Mario Kart Drift Sparks)
+        private void UpdateDriftMiniTurbo()
+        {
+            // Điều kiện nạp Mini-Turbo: Giữ nút Drift (Shift), xe đang chạy (> 4.5 m/s) và đang đánh lái ôm cua
+            bool isDrifting = isHandbrake && CurrentSpeed > 4.5f && Mathf.Abs(currentInput.x) > 0.2f;
+
+            if (isDrifting)
+            {
+                driftDuration += Time.deltaTime;
+
+                int newTier = 0;
+                if (driftDuration >= 2.5f) newTier = 3;      // Tím: Ultra Mini-Turbo
+                else if (driftDuration >= 1.55f) newTier = 2; // Cam: Super Mini-Turbo
+                else if (driftDuration >= 0.75f) newTier = 1; // Xanh: Mini-Turbo
+
+                currentDriftTier = newTier;
+
+                if (currentDriftTier > lastNotifiedDriftTier)
+                {
+                    lastNotifiedDriftTier = currentDriftTier;
+                    Worlzz.Audio.AudioManager.Instance?.PlayMiniTurboSpark(transform.position, currentDriftTier);
+                }
+            }
+            else
+            {
+                // Khi người chơi nhả phanh tay (Drift Release): Phóng vọt cú bứt tốc theo cấp độ đã nạp!
+                if (currentDriftTier > 0)
+                {
+                    float impulse = currentDriftTier switch { 1 => 9.5f, 2 => 16f, _ => 23f };
+                    float speedMult = currentDriftTier switch { 1 => 1.22f, 2 => 1.36f, _ => 1.52f };
+                    float dur = currentDriftTier switch { 1 => 0.75f, 2 => 1.2f, _ => 1.75f };
+
+                    ApplyNitro(impulse, speedMult, dur);
+                    Worlzz.Audio.AudioManager.Instance?.PlayMiniTurboRelease(transform.position, currentDriftTier);
+                    OnMiniTurboBoostTriggered?.Invoke(this, currentDriftTier);
+                }
+
+                driftDuration = 0f;
+                currentDriftTier = 0;
+                lastNotifiedDriftTier = 0;
+            }
+        }
+        #endregion
+
+        #region Kỹ năng 2: Start Dash (Rocket Start & Engine Stall)
+        private void UpdateRocketStartDetection()
+        {
+            if (Worlzz.Race.RaceManager.Instance == null) return;
+
+            var matchState = Worlzz.Race.RaceManager.Instance.CurrentState;
+
+            // Trong lúc đếm ngược 3-2-1
+            if (matchState == Worlzz.Race.MatchState.Countdown)
+            {
+                hasTriggeredStartDash = false;
+                if (currentInput.y > 0.45f)
+                {
+                    throttleHoldDuringCountdown += Time.deltaTime;
+                }
+                else
+                {
+                    throttleHoldDuringCountdown = 0f;
+                }
+            }
+            // Khoảnh khắc đèn chuyển sang GO!
+            else if (matchState == Worlzz.Race.MatchState.Racing && !hasTriggeredStartDash)
+            {
+                hasTriggeredStartDash = true;
+
+                // Căn chuẩn nhịp (giữ ga từ 0.35s đến 1.25s trước hiệu lệnh GO!): ROCKET START!
+                if (throttleHoldDuringCountdown >= 0.35f && throttleHoldDuringCountdown <= 1.25f)
+                {
+                    ApplyNitro(28f, 1.45f, 1.8f);
+                    Worlzz.Audio.AudioManager.Instance?.PlayRocketStart(transform.position);
+                    OnRocketStartTriggered?.Invoke(this);
+                    Debug.Log($"[Racing] PERFECT ROCKET START! (Held: {throttleHoldDuringCountdown:F2}s)");
+                }
+                // Giữ ga quá sớm (> 1.75s, giữ lì từ số 3): Xe bị nghẹt ga / cháy máy tạm thời!
+                else if (throttleHoldDuringCountdown > 1.75f)
+                {
+                    stallTimer = 1.35f;
+                    Worlzz.Audio.AudioManager.Instance?.PlayEngineStall(transform.position);
+                    OnEngineStallTriggered?.Invoke(this);
+                    Debug.Log($"[Racing] ENGINE STALL! Giữ ga quá sớm (Held: {throttleHoldDuringCountdown:F2}s)");
+                }
+
+                throttleHoldDuringCountdown = 0f;
+            }
+        }
+        #endregion
+
+        #region Kỹ năng 3: Slipstream / Drafting (Núp gió hút tốc độ)
+        private void UpdateDrafting()
+        {
+            if (draftingCooldown > 0f)
+            {
+                draftingCooldown -= Time.deltaTime;
+                isDrafting = false;
+                return;
+            }
+
+            // Chỉ kích hoạt núp gió khi đang chạy tốc độ cao (> 8 m/s)
+            if (CurrentSpeed < 8.0f)
+            {
+                draftingTimer = Mathf.Max(0f, draftingTimer - Time.deltaTime * 2.5f);
+                isDrafting = false;
+                return;
+            }
+
+            bool foundLeadCar = false;
+            var allCars = Worlzz.Network.CarHealthAndCombat.AllCars;
+
+            for (int i = 0; i < allCars.Count; i++)
+            {
+                var rival = allCars[i];
+                if (rival == null || rival.gameObject == this.gameObject || rival.IsDead) continue;
+
+                Vector2 toRival = rival.transform.position - transform.position;
+                float dist = toRival.magnitude;
+
+                // Núp trong khoảng cự ly 2m - 7m ngay phía trước mũi xe
+                if (dist > 1.8f && dist < 7.2f)
+                {
+                    float forwardAlignment = Vector2.Dot(transform.up, toRival.normalized);
+                    float headingAlignment = Vector2.Dot(transform.up, rival.transform.up);
+
+                    if (forwardAlignment > 0.88f && headingAlignment > 0.65f)
+                    {
+                        foundLeadCar = true;
+                        break;
+                    }
+                }
+            }
+
+            if (foundLeadCar)
+            {
+                draftingTimer += Time.deltaTime;
+                isDrafting = true;
+
+                // Núp gió đủ 1.35s -> Phóng vọt cú bứt tốc Slipstream!
+                if (draftingTimer >= 1.35f)
+                {
+                    ApplyNitro(12f, 1.25f, 2.0f);
+                    Worlzz.Audio.AudioManager.Instance?.PlayDraftingWhoosh(transform.position);
+                    OnDraftingBoostTriggered?.Invoke(this);
+
+                    draftingTimer = 0f;
+                    draftingCooldown = 4.5f;
+                    isDrafting = false;
+                    Debug.Log("[Racing] SLIPSTREAM / DRAFTING BOOST TRIGGERED!");
+                }
+            }
+            else
+            {
+                draftingTimer = Mathf.Max(0f, draftingTimer - Time.deltaTime * 2f);
+                isDrafting = false;
+            }
+        }
+        #endregion
 
         /// <summary>
         /// Cập nhật góc quay trực quan của các bánh trước dựa theo input bẻ lái và tốc độ di chuyển.
@@ -252,6 +475,7 @@ namespace Worlzz.Car
 
         private void FixedUpdate()
         {
+            if (rb == null || !rb.simulated) return;
             if (isSpinningOut) return;
 
             ApplyEngineForce();
@@ -264,9 +488,20 @@ namespace Worlzz.Car
         /// </summary>
         private void ApplyEngineForce()
         {
+            // Xe đang bị chết máy (Engine Stall do giữ ga quá sớm lúc đếm ngược xuất phát)
+            if (stallTimer > 0f)
+            {
+                stallTimer -= Time.fixedDeltaTime;
+                rb.linearDamping = Mathf.Lerp(rb.linearDamping, idleDrag * 2f, Time.fixedDeltaTime * 4f);
+                return;
+            }
+
             float forwardSpeed = ForwardVelocity;
             float throttle = currentInput.y;
-            float effectiveMaxSpeed = maxSpeed * surfaceSpeedMultiplier;
+            // Khi kích hoạt Nitro: Miễn nhiễm giảm tốc độ khi đi vào bãi cỏ/cát lún
+            float effectiveSurfaceMultiplier = IsNitroActive ? Mathf.Max(surfaceSpeedMultiplier, 1.0f) : surfaceSpeedMultiplier;
+            float effectiveMaxSpeed = maxSpeed * effectiveSurfaceMultiplier;
+            float activeAccel = accelerationFactor * (IsNitroActive ? 1.35f : 1.0f);
 
             // Xử lý cản tự nhiên khi thả chân ga
             if (Mathf.Approximately(throttle, 0f))
@@ -289,7 +524,7 @@ namespace Worlzz.Car
                 // Nếu tốc độ chưa chạm ngưỡng maxSpeed thì tăng tốc dứt khoát
                 else if (forwardSpeed < effectiveMaxSpeed)
                 {
-                    rb.AddForce(transform.up * (throttle * accelerationFactor), ForceMode2D.Force);
+                    rb.AddForce(transform.up * (throttle * activeAccel), ForceMode2D.Force);
                 }
             }
             // Trường hợp 2: Nhấn lùi/phanh (throttle < 0)
@@ -306,6 +541,76 @@ namespace Worlzz.Car
                     rb.AddForce(transform.up * (throttle * reverseFactor), ForceMode2D.Force);
                 }
             }
+        }
+
+        /// <summary>
+        /// Áp dụng đặc tính vật lý cân bằng cho từng dòng xe (Car Archetypes):
+        /// - 0: RED TURBO (Supercar - Tốc độ tối đa cao nhất)
+        /// - 1: BLUE STREAK (Sports - Cân bằng toàn diện)
+        /// - 2: GREEN VIPER (Agile - Ôm cua cực sắc bén)
+        /// - 3: YELLOW BEAST (Muscle - Đề-pa cực bốc)
+        /// - 4: PURPLE PHANTOM (Drifter - Chuyên gia Drift đường đua)
+        /// - 5: ORANGE COMET (Lightweight - Nhẹ, lướt nhanh)
+        /// - 6: WHITE GHOST (Interceptor - Tốc độ ổn định đường trường)
+        /// - 7: CYBER TRUCK (Heavy Cruiser - Đầm chắc, cản gió đầm)
+        /// </summary>
+        public void ApplyCarArchetype(int variantIndex)
+        {
+            EnsureComponents();
+            int archetype = Mathf.Abs(variantIndex) % 8;
+            switch (archetype)
+            {
+                case 0: // RED TURBO
+                    accelerationFactor = 43f;
+                    baseMaxSpeed = 25.2f;
+                    turnFactor = 198f;
+                    normalDriftFactor = 0.88f;
+                    break;
+                case 1: // BLUE STREAK
+                    accelerationFactor = 44f;
+                    baseMaxSpeed = 24.5f;
+                    turnFactor = 205f;
+                    normalDriftFactor = 0.88f;
+                    break;
+                case 2: // GREEN VIPER
+                    accelerationFactor = 42f;
+                    baseMaxSpeed = 23.8f;
+                    turnFactor = 225f;
+                    normalDriftFactor = 0.85f;
+                    break;
+                case 3: // YELLOW BEAST
+                    accelerationFactor = 48f;
+                    baseMaxSpeed = 23.5f;
+                    turnFactor = 192f;
+                    normalDriftFactor = 0.90f;
+                    break;
+                case 4: // PURPLE PHANTOM
+                    accelerationFactor = 43f;
+                    baseMaxSpeed = 24.6f;
+                    turnFactor = 212f;
+                    normalDriftFactor = 0.91f;
+                    handbrakeDriftFactor = 0.96f;
+                    break;
+                case 5: // ORANGE COMET
+                    accelerationFactor = 46f;
+                    baseMaxSpeed = 24.2f;
+                    turnFactor = 208f;
+                    normalDriftFactor = 0.87f;
+                    break;
+                case 6: // WHITE GHOST
+                    accelerationFactor = 44f;
+                    baseMaxSpeed = 24.8f;
+                    turnFactor = 202f;
+                    normalDriftFactor = 0.88f;
+                    break;
+                case 7: // CYBER TRUCK
+                    accelerationFactor = 41f;
+                    baseMaxSpeed = 23.2f;
+                    turnFactor = 185f;
+                    normalDriftFactor = 0.86f;
+                    break;
+            }
+            maxSpeed = baseMaxSpeed;
         }
 
         /// <summary>

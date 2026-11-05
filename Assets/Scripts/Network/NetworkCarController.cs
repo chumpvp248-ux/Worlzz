@@ -52,8 +52,9 @@ namespace Worlzz.Network
             }
             else
             {
-                // Trên Client: Chuyển sang Kinematic và tắt mô phỏng để NetworkTransform nội suy mượt mà
-                carController.enabled = false;
+                // Trên Client: Giữ carController.enabled = true để tính observedVelocity và xoay bánh xe trực quan,
+                // nhưng tắt mô phỏng vật lý để NetworkTransform nội suy toạ độ mượt mà từ Server
+                carController.enabled = true;
                 rb.bodyType = RigidbodyType2D.Kinematic;
                 rb.simulated = false;
             }
@@ -93,14 +94,15 @@ namespace Worlzz.Network
                 lastSentHandbrake = handbrake;
                 lastSendTime = Time.time;
 
-                // Nếu Host chính là người lái chiếc xe này -> áp dụng ngay lập tức không cần chờ RPC
-                if (IsServer)
+                // Áp dụng ngay trên máy cục bộ để góc bánh xe và hiệu ứng phản hồi tức thì với 0ms độ trễ
+                if (carController != null)
                 {
                     carController.SetInput(input, handbrake);
                 }
-                else
+
+                // Nếu là Client: gửi input lên Server qua RPC không tin cậy (Unreliable) để giảm lag
+                if (!IsServer)
                 {
-                    // Client gửi input lên Host/Server qua ServerRpc không tin cậy (Unreliable) để giảm lag
                     SubmitInputServerRpc(input, handbrake);
                 }
             }
@@ -154,13 +156,16 @@ namespace Worlzz.Network
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
             {
-                if (Keyboard.current.spaceKey.isPressed || Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed)
+                // Dành riêng phím Shift và Ctrl cho Phanh tay / Drift; phím Space dành cho Vũ khí / Item
+                if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed
+                    || Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.rightCtrlKey.isPressed)
                     return true;
             }
 #endif
             try
             {
-                if (Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
+                if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
+                    || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
                     return true;
             }
             catch { }
