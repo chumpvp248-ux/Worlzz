@@ -93,12 +93,12 @@ namespace Worlzz.VFX
                 leftObj.transform.SetParent(transform);
                 leftObj.transform.localPosition = new Vector3(-halfTrackWidth, rearAxleOffset, 0f);
                 leftRearTrail = leftObj.AddComponent<TrailRenderer>();
-                ConfigureTrailRenderer(leftRearTrail);
             }
             else
             {
                 leftRearTrail.transform.localPosition = new Vector3(-halfTrackWidth, rearAxleOffset, 0f);
             }
+            ConfigureTrailRenderer(leftRearTrail);
 
             // 2. Bánh sau phải
             if (rightRearTrail == null)
@@ -107,12 +107,12 @@ namespace Worlzz.VFX
                 rightObj.transform.SetParent(transform);
                 rightObj.transform.localPosition = new Vector3(halfTrackWidth, rearAxleOffset, 0f);
                 rightRearTrail = rightObj.AddComponent<TrailRenderer>();
-                ConfigureTrailRenderer(rightRearTrail);
             }
             else
             {
                 rightRearTrail.transform.localPosition = new Vector3(halfTrackWidth, rearAxleOffset, 0f);
             }
+            ConfigureTrailRenderer(rightRearTrail);
 
             // 3. Bánh trước trái
             if (leftFrontTrail == null)
@@ -122,13 +122,13 @@ namespace Worlzz.VFX
                 lfObj.transform.localPosition = new Vector3(-halfTrackWidth, frontAxleOffset, 0f);
                 leftFrontTrail = lfObj.AddComponent<TrailRenderer>();
                 leftFrontWheelTransform = lfObj.transform;
-                ConfigureTrailRenderer(leftFrontTrail);
             }
             else
             {
                 leftFrontTrail.transform.localPosition = new Vector3(-halfTrackWidth, frontAxleOffset, 0f);
                 leftFrontWheelTransform = leftFrontTrail.transform;
             }
+            ConfigureTrailRenderer(leftFrontTrail);
 
             // 4. Bánh trước phải
             if (rightFrontTrail == null)
@@ -138,19 +138,95 @@ namespace Worlzz.VFX
                 rfObj.transform.localPosition = new Vector3(halfTrackWidth, frontAxleOffset, 0f);
                 rightFrontTrail = rfObj.AddComponent<TrailRenderer>();
                 rightFrontWheelTransform = rfObj.transform;
-                ConfigureTrailRenderer(rightFrontTrail);
             }
             else
             {
                 rightFrontTrail.transform.localPosition = new Vector3(halfTrackWidth, frontAxleOffset, 0f);
                 rightFrontWheelTransform = rightFrontTrail.transform;
             }
+            ConfigureTrailRenderer(rightFrontTrail);
 
             SetEmitting(false);
         }
 
+        private static Material sharedSkidTrailMaterial;
+        private static Material sharedSoftParticleMaterial;
+
+        /// <summary>
+        /// Tạo Material 2D an toàn cho cả URP 2D Standalone Build (tránh bị lỗi hồng/tím magenta do Shader.Find bị strip).
+        /// </summary>
+        public static Material CreateSafe2DMaterial(Component context, bool useSoftCircleTexture = false)
+        {
+            if (!useSoftCircleTexture && sharedSkidTrailMaterial != null)
+            {
+                return sharedSkidTrailMaterial;
+            }
+            if (useSoftCircleTexture && sharedSoftParticleMaterial != null)
+            {
+                return sharedSoftParticleMaterial;
+            }
+
+            Material baseMat = null;
+            if (context != null)
+            {
+                SpriteRenderer sr = context.GetComponentInChildren<SpriteRenderer>(true);
+                if (sr == null && context.transform.root != null)
+                {
+                    sr = context.transform.root.GetComponentInChildren<SpriteRenderer>(true);
+                }
+                if (sr != null && sr.sharedMaterial != null)
+                {
+                    baseMat = new Material(sr.sharedMaterial);
+                }
+            }
+
+            if (baseMat == null)
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default")
+                             ?? Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default")
+                             ?? Shader.Find("Sprites/Default")
+                             ?? Shader.Find("Unlit/Transparent");
+                if (shader != null)
+                {
+                    baseMat = new Material(shader);
+                }
+            }
+
+            if (baseMat != null)
+            {
+                if (useSoftCircleTexture)
+                {
+                    int size = 32;
+                    Texture2D softTex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+                    softTex.wrapMode = TextureWrapMode.Clamp;
+                    float center = (size - 1) * 0.5f;
+                    for (int y = 0; y < size; y++)
+                    {
+                        for (int x = 0; x < size; x++)
+                        {
+                            float dist = Vector2.Distance(new Vector2(x, y), new Vector2(center, center)) / center;
+                            float alpha = Mathf.Clamp01(1f - dist);
+                            alpha = alpha * alpha;
+                            softTex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+                        }
+                    }
+                    softTex.Apply();
+                    baseMat.mainTexture = softTex;
+                    sharedSoftParticleMaterial = baseMat;
+                }
+                else
+                {
+                    baseMat.mainTexture = Texture2D.whiteTexture;
+                    sharedSkidTrailMaterial = baseMat;
+                }
+            }
+
+            return baseMat;
+        }
+
         private void ConfigureTrailRenderer(TrailRenderer trail)
         {
+            if (trail == null) return;
             trail.time = skidmarkLifetime;
             trail.startWidth = baseTireWidth;
             trail.endWidth = baseTireWidth * 0.9f;
@@ -159,16 +235,25 @@ namespace Worlzz.VFX
             trail.alignment = LineAlignment.TransformZ;
             trail.sortingOrder = 1; // Nằm ngay trên nền đường (sortingOrder 0) và dưới xe (>= 5)
 
-            if (trail.material == null || trail.material.shader.name.Contains("Standard") || trail.material.name.Contains("Default-Material"))
+            Material safeMat = CreateSafe2DMaterial(this, false);
+            if (safeMat != null)
             {
-                Shader spriteShader = Shader.Find("Sprites/Default");
-                if (spriteShader != null)
-                {
-                    trail.material = new Material(spriteShader);
-                }
+                trail.sharedMaterial = safeMat;
             }
 
             UpdateTrailGradient(trail, 1.0f);
+        }
+
+        /// <summary>
+        /// Xóa toàn bộ vệt lốp đang nối với xe (gọi khi xe nổ/dịch chuyển tức thời để không kéo vệt ngang bản đồ).
+        /// </summary>
+        public void ClearAllTrails()
+        {
+            SetEmitting(false);
+            if (leftRearTrail != null) leftRearTrail.Clear();
+            if (rightRearTrail != null) rightRearTrail.Clear();
+            if (leftFrontTrail != null) leftFrontTrail.Clear();
+            if (rightFrontTrail != null) rightFrontTrail.Clear();
         }
 
         private void UpdateTrailGradient(TrailRenderer trail, float intensity)
@@ -202,12 +287,12 @@ namespace Worlzz.VFX
                 lsObj.transform.SetParent(transform);
                 lsObj.transform.localPosition = new Vector3(-halfTrackWidth, rearAxleOffset, 0f);
                 leftDriftSmoke = lsObj.AddComponent<ParticleSystem>();
-                ConfigureSmokeParticleSystem(leftDriftSmoke);
             }
             else
             {
                 leftDriftSmoke.transform.localPosition = new Vector3(-halfTrackWidth, rearAxleOffset, 0f);
             }
+            ConfigureSmokeParticleSystem(leftDriftSmoke);
 
             if (rightDriftSmoke == null)
             {
@@ -215,12 +300,12 @@ namespace Worlzz.VFX
                 rsObj.transform.SetParent(transform);
                 rsObj.transform.localPosition = new Vector3(halfTrackWidth, rearAxleOffset, 0f);
                 rightDriftSmoke = rsObj.AddComponent<ParticleSystem>();
-                ConfigureSmokeParticleSystem(rightDriftSmoke);
             }
             else
             {
                 rightDriftSmoke.transform.localPosition = new Vector3(halfTrackWidth, rearAxleOffset, 0f);
             }
+            ConfigureSmokeParticleSystem(rightDriftSmoke);
 
             leftSmokeEmission = leftDriftSmoke.emission;
             rightSmokeEmission = rightDriftSmoke.emission;
@@ -281,10 +366,10 @@ namespace Worlzz.VFX
 
             var renderer = ps.GetComponent<ParticleSystemRenderer>();
             renderer.sortingOrder = 3; // Nằm trên vệt lốp nhưng dưới thân xe
-            if (renderer.material == null || renderer.material.name.Contains("Default"))
+            Material safeSmokeMat = CreateSafe2DMaterial(this, true);
+            if (safeSmokeMat != null)
             {
-                Shader shader = Shader.Find("Sprites/Default");
-                if (shader != null) renderer.material = new Material(shader);
+                renderer.sharedMaterial = safeSmokeMat;
             }
         }
 

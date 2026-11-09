@@ -69,10 +69,13 @@ namespace Worlzz.Network
 
         private bool isRegisteredMessages = false;
 
+        private bool isDuplicateDestroyed = false;
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
             {
+                isDuplicateDestroyed = true;
                 Destroy(this);
                 return;
             }
@@ -82,16 +85,27 @@ namespace Worlzz.Network
 
         private void Start()
         {
+            EnsureCallbacksRegistered();
+        }
+
+        public void EnsureCallbacksRegistered()
+        {
             if (NetworkManager.Singleton != null)
             {
+                NetworkManager.Singleton.OnServerStarted -= HandleServerStarted;
                 NetworkManager.Singleton.OnServerStarted += HandleServerStarted;
+
+                NetworkManager.Singleton.OnClientConnectedCallback -= HandleClientConnected;
                 NetworkManager.Singleton.OnClientConnectedCallback += HandleClientConnected;
+
+                NetworkManager.Singleton.OnClientDisconnectCallback -= HandleClientDisconnected;
                 NetworkManager.Singleton.OnClientDisconnectCallback += HandleClientDisconnected;
             }
         }
 
         private void OnDestroy()
         {
+            if (isDuplicateDestroyed) return;
             if (Instance == this) Instance = null;
 
             UnregisterNetworkMessages();
@@ -442,7 +456,12 @@ namespace Worlzz.Network
         /// </summary>
         public void SetHostCarVariant(int variant)
         {
-            if (playerSlots.Count > 0 && playerSlots[0].IsHost)
+            if (playerSlots.Count == 0)
+            {
+                ulong hostId = NetworkManager.Singleton != null ? NetworkManager.Singleton.LocalClientId : 0UL;
+                AddPlayerToLobby(hostId, true, variant, "Chủ phòng (Bạn)");
+            }
+            else if (playerSlots[0].IsHost)
             {
                 var hostSlot = playerSlots[0];
                 hostSlot.SelectedCarVariant = variant;
@@ -495,7 +514,8 @@ namespace Worlzz.Network
         /// </summary>
         public void StartMatch()
         {
-            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsServer || isMatchStarted)
+            bool isHostOrOffline = NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening || NetworkManager.Singleton.IsServer;
+            if (!isHostOrOffline || isMatchStarted)
             {
                 Debug.LogWarning("[LobbyManager] Chỉ Chủ phòng mới có quyền bấm Bắt đầu trận đấu!");
                 return;

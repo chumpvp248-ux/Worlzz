@@ -67,15 +67,16 @@ namespace Worlzz.Race
         // Off-Track Warning & Auto-Destroy/Respawn state (Cảnh báo ra khỏi đường đua & Nổ xe hồi sinh về đoạn cũ)
         [Header("Off-Track Detection & Respawn")]
         [Tooltip("Khoảng cách từ tim đường (mét) được coi là đang nằm an toàn trên mặt đường nhựa.")]
-        [SerializeField] private float safeRoadHalfWidth = 9.5f;
+        [SerializeField] private float safeRoadHalfWidth = 7.5f;
         [Tooltip("Khoảng cách vượt ra khỏi tim đường (mét) bắt đầu bật cảnh báo lệch khỏi đường đua.")]
-        [SerializeField] private float offTrackWarningDistance = 12.5f;
+        [SerializeField] private float offTrackWarningDistance = 9.0f;
         [Tooltip("Khoảng cách vượt quá xa khỏi đường đua (mét) sẽ kích hoạt nổ xe tức thì.")]
-        [SerializeField] private float offTrackMaxInstantDistance = 24.0f;
+        [SerializeField] private float offTrackMaxInstantDistance = 17.5f;
         [Tooltip("Thời gian đếm ngược cảnh báo (giây) trước khi phá hủy xe và đưa về đoạn đường cũ.")]
-        [SerializeField] private float offTrackGraceDuration = 2.4f;
+        [SerializeField] private float offTrackGraceDuration = 1.6f;
 
         private float offTrackTimer = 0f;
+        private float postRespawnGraceTimer = 0f;
         private bool isOffTrackWarning = false;
         private float currentDistanceFromRoad = 0f;
         private Vector3 lastValidRoadPos;
@@ -124,8 +125,25 @@ namespace Worlzz.Race
         {
             carController = GetComponent<TopDownCarController>();
             carHealth = GetComponent<Worlzz.Network.CarHealthAndCombat>();
+            if (carHealth != null)
+            {
+                carHealth.OnRespawned -= HandleCarRespawned;
+                carHealth.OnRespawned += HandleCarRespawned;
+            }
+            if (safeRoadHalfWidth > 8.0f) safeRoadHalfWidth = 7.5f;
+            if (offTrackWarningDistance > 9.5f) offTrackWarningDistance = 9.0f;
+            if (offTrackMaxInstantDistance > 18.5f) offTrackMaxInstantDistance = 17.5f;
+            if (offTrackGraceDuration > 1.8f) offTrackGraceDuration = 1.6f;
+
             lastValidRoadPos = transform.position;
             lastValidRoadRot = transform.rotation;
+        }
+
+        private void HandleCarRespawned()
+        {
+            isOffTrackWarning = false;
+            offTrackTimer = 0f;
+            postRespawnGraceTimer = 1.5f;
         }
 
         private void Start()
@@ -230,13 +248,6 @@ namespace Worlzz.Race
                 return;
             }
 
-            if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
-            {
-                isOffTrackWarning = false;
-                offTrackTimer = 0f;
-                return;
-            }
-
             if (cachedWaypoints == null)
             {
                 cachedWaypoints = TrackWaypoints.Instance ?? FindAnyObjectByType<TrackWaypoints>();
@@ -257,6 +268,20 @@ namespace Worlzz.Race
                 lastValidRoadPos = roadPt;
                 lastValidRoadRot = roadRot;
                 hasValidRoadPose = true;
+            }
+
+            if (postRespawnGraceTimer > 0f)
+            {
+                postRespawnGraceTimer = Mathf.Max(0f, postRespawnGraceTimer - dt);
+                isOffTrackWarning = false;
+                offTrackTimer = 0f;
+                if (distFromRoad <= safeRoadHalfWidth)
+                {
+                    lastValidRoadPos = roadPt;
+                    lastValidRoadRot = roadRot;
+                    hasValidRoadPose = true;
+                }
+                return;
             }
 
             // 1. Xe đang nằm an toàn trên mặt đường đua
@@ -302,8 +327,15 @@ namespace Worlzz.Race
                 }
                 else
                 {
-                    transform.position = lastValidRoadPos;
-                    transform.rotation = lastValidRoadRot;
+                    transform.SetPositionAndRotation(lastValidRoadPos, lastValidRoadRot);
+                    if (TryGetComponent<Rigidbody2D>(out var rb2d))
+                    {
+                        rb2d.position = new Vector2(lastValidRoadPos.x, lastValidRoadPos.y);
+                        rb2d.rotation = lastValidRoadRot.eulerAngles.z;
+                        rb2d.linearVelocity = Vector2.zero;
+                        rb2d.angularVelocity = 0f;
+                        Physics2D.SyncTransforms();
+                    }
                     if (carController != null) carController.ResetPhysics();
                 }
             }

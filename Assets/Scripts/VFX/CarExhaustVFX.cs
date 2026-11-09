@@ -63,12 +63,12 @@ namespace Worlzz.VFX
                 exhaustObj.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
 
                 exhaustSmokeParticles = exhaustObj.AddComponent<ParticleSystem>();
-                ConfigureProceduralExhaust(exhaustSmokeParticles);
             }
             else
             {
                 exhaustSmokeParticles.transform.localPosition = exhaustOffset;
             }
+            ConfigureProceduralExhaust(exhaustSmokeParticles);
 
             emissionModule = exhaustSmokeParticles.emission;
             mainModule = exhaustSmokeParticles.main;
@@ -127,13 +127,10 @@ namespace Worlzz.VFX
 
             var renderer = ps.GetComponent<ParticleSystemRenderer>();
             renderer.sortingOrder = 2; // Dưới thân xe, trên vệt lốp
-            if (renderer.sharedMaterial == null)
+            Material safeMat = WheelSkidmarks.CreateSafe2DMaterial(this, true);
+            if (safeMat != null)
             {
-                Shader shader = Shader.Find("Particles/Standard Unlit") ?? Shader.Find("Sprites/Default");
-                if (shader != null)
-                {
-                    renderer.material = new Material(shader);
-                }
+                renderer.sharedMaterial = safeMat;
             }
         }
 

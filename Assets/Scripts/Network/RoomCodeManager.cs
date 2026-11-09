@@ -19,8 +19,8 @@ namespace Worlzz.Network
     {
         public static RoomCodeManager Instance { get; private set; }
 
-        // Bảng ký tự Crockford Base32 (bỏ các ký tự dễ nhầm: 0, 1, I, L, O, U)
-        private const string ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
+        // Bảng ký tự Crockford Base32 chuẩn 32 ký tự (bỏ các chữ cái dễ nhầm: I, L, O, U)
+        private const string ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
         [Header("Room State")]
         public string InternetRoomCode { get; private set; } = string.Empty;
@@ -56,11 +56,19 @@ namespace Worlzz.Network
         {
             if (string.IsNullOrEmpty(ipAddress) || !IPAddress.TryParse(ipAddress.Trim(), out IPAddress ip))
             {
-                return string.Empty;
+                ip = IPAddress.Loopback;
+            }
+
+            if (ip.AddressFamily == AddressFamily.InterNetworkV6 && ip.IsIPv4MappedToIPv6)
+            {
+                ip = ip.MapToIPv4();
             }
 
             byte[] bytes = ip.GetAddressBytes();
-            if (bytes.Length != 4) return string.Empty;
+            if (bytes == null || bytes.Length != 4)
+            {
+                bytes = new byte[] { 127, 0, 0, 1 };
+            }
 
             // Port delta: nếu là cổng mặc định 7777 thì delta = 0, ngược lại bù offset từ 7000
             byte portOffset = (byte)(port == 7777 ? 0 : Mathf.Clamp(port - 7000, 1, 255));
@@ -80,7 +88,8 @@ namespace Worlzz.Network
             char[] chars = new char[9];
             for (int i = 8; i >= 0; i--)
             {
-                chars[i] = ALPHABET[(int)(packed & 0x1F)];
+                int idx = (int)(packed & 0x1FUL) % ALPHABET.Length;
+                chars[i] = ALPHABET[idx];
                 packed >>= 5;
             }
 
@@ -105,11 +114,14 @@ namespace Worlzz.Network
             }
 
             // Chuẩn hoá: Xoá tiền tố, dấu gạch nối, khoảng trắng và chuyển chữ hoa
-            string clean = roomCode.Trim().ToUpper()
+            string clean = roomCode.Trim().ToUpperInvariant()
                 .Replace("WZ-", string.Empty)
                 .Replace("WZ", string.Empty)
                 .Replace("-", string.Empty)
-                .Replace(" ", string.Empty);
+                .Replace(" ", string.Empty)
+                .Replace('O', '0')
+                .Replace('I', '1')
+                .Replace('L', '1');
 
             if (clean.Length != 9)
             {
@@ -128,7 +140,7 @@ namespace Worlzz.Network
                     errorReason = $"Ký tự '{c}' không hợp lệ trong mã phòng!";
                     return false;
                 }
-                packed = (packed << 5) | (ulong)(val & 0x1F);
+                packed = (packed << 5) | ((ulong)(uint)(val & 0x1F));
             }
 
             // Tách các thành phần dữ liệu

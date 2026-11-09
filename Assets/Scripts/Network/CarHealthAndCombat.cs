@@ -72,6 +72,9 @@ namespace Worlzz.Network
         private bool hasOverrideRespawnPose = false;
         private Vector3 overrideRespawnPos;
         private Quaternion overrideRespawnRot;
+        private int pendingTeleportFrames = 0;
+        private Vector3 pendingTeleportPos;
+        private Quaternion pendingTeleportRot;
 
         // Events để gắn UI / Âm thanh ngoài
         public static event Action<ulong, ulong> OnPlayerKilledPlayer; // (victimClientId, killerClientId)
@@ -87,6 +90,93 @@ namespace Worlzz.Network
         public int CurrentHealth => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? currentHealth.Value : offlineHealth;
         public bool IsDead => isDead;
         public bool IsInvulnerable => isInvulnerable;
+        public float RespawnTimerRemaining => Mathf.Max(0f, respawnTimer);
+        public bool IsOffTrackRespawnPending => isDead && hasOverrideRespawnPose;
+
+        private void ClearAllTrailsSafe()
+        {
+            if (TryGetComponent<Worlzz.VFX.WheelSkidmarks>(out var skidmarks))
+            {
+                skidmarks.ClearAllTrails();
+            }
+            var trails = GetComponentsInChildren<TrailRenderer>(true);
+            for (int i = 0; i < trails.Length; i++)
+            {
+                if (trails[i] != null) trails[i].Clear();
+            }
+        }
+
+        /// <summary>
+        /// Dịch chuyển tức thời cả Transform, Rigidbody2D (Box2D) và NetworkTransform về đoạn đường hợp lệ
+        /// mà không bị nội suy vật lý kéo ngược lại vị trí chết cũ.
+        /// </summary>
+        public void TeleportToPose(Vector3 targetPos, Quaternion targetRot)
+        {
+            EnsureComponents();
+            Vector3 cleanPos = new Vector3(targetPos.x, targetPos.y, 0f);
+
+            ClearAllTrailsSafe();
+            transform.SetPositionAndRotation(cleanPos, targetRot);
+
+            if (rb != null)
+            {
+                bool shouldSimulate = !(IsSpawned && NetworkManager != null && NetworkManager.IsListening && !IsServer);
+                rb.simulated = shouldSimulate;
+                if (shouldSimulate)
+                {
+                    var prevInterp = rb.interpolation;
+                    rb.interpolation = RigidbodyInterpolation2D.None;
+                    rb.bodyType = RigidbodyType2D.Dynamic;
+                    rb.position = new Vector2(cleanPos.x, cleanPos.y);
+                    rb.rotation = targetRot.eulerAngles.z;
+                    rb.linearVelocity = Vector2.zero;
+                    rb.angularVelocity = 0f;
+                    Physics2D.SyncTransforms();
+                    rb.interpolation = prevInterp;
+                }
+                else
+                {
+                    rb.bodyType = RigidbodyType2D.Kinematic;
+                    rb.position = new Vector2(cleanPos.x, cleanPos.y);
+                    rb.rotation = targetRot.eulerAngles.z;
+                }
+            }
+
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening && IsServer)
+            {
+                if (TryGetComponent<Unity.Netcode.Components.NetworkTransform>(out var netTransform))
+                {
+                    try
+                    {
+                        netTransform.Teleport(cleanPos, targetRot, transform.localScale);
+                    }
+                    catch (Exception) { }
+                }
+            }
+
+            pendingTeleportFrames = 3;
+            pendingTeleportPos = cleanPos;
+            pendingTeleportRot = targetRot;
+            ClearAllTrailsSafe();
+        }
+
+        private void FixedUpdate()
+        {
+            if (pendingTeleportFrames > 0)
+            {
+                pendingTeleportFrames--;
+                transform.SetPositionAndRotation(pendingTeleportPos, pendingTeleportRot);
+                if (rb != null && rb.simulated)
+                {
+                    rb.position = new Vector2(pendingTeleportPos.x, pendingTeleportPos.y);
+                    rb.rotation = pendingTeleportRot.eulerAngles.z;
+                    rb.linearVelocity = Vector2.zero;
+                    rb.angularVelocity = 0f;
+                    Physics2D.SyncTransforms();
+                }
+                ClearAllTrailsSafe();
+            }
+        }
 
         public void EnsureComponents()
         {
@@ -345,9 +435,11 @@ namespace Worlzz.Network
             isDead = true;
 
             lastDeathPosition = transform.position;
+            respawnTimer = hasOverrideRespawnPose ? 1.25f : respawnDelay;
             StopInvulnerability();
 
             EnsureComponents();
+            ClearAllTrailsSafe();
 
             // Vô hiệu hóa điều khiển và vật lý
             if (carController != null)
@@ -355,8 +447,14 @@ namespace Worlzz.Network
                 carController.ResetPhysics();
                 carController.enabled = false;
             }
-            if (rb != null) rb.simulated = false;
+            if (rb != null)
+            {
+                rb.linearVelocity = Vector2.zero;
+                rb.angularVelocity = 0f;
+                rb.simulated = false;
+            }
             SetCollidersActive(false);
+            SetRenderersActive(false);
 
             if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
             {
@@ -370,9 +468,6 @@ namespace Worlzz.Network
             }
             else
             {
-                respawnTimer = respawnDelay;
-                SetRenderersActive(false);
-
                 if (explosionPrefab != null)
                 {
                     Instantiate(explosionPrefab, transform.position, Quaternion.identity);
@@ -388,7 +483,7 @@ namespace Worlzz.Network
                 OnDied?.Invoke(killerClientId);
             }
 
-            // Bắt đầu đếm ngược 3 giây hồi sinh
+            // Bắt đầu đếm ngược hồi sinh
             if (Application.isPlaying && isActiveAndEnabled)
             {
                 StartCoroutine(RespawnRoutine());
@@ -399,7 +494,8 @@ namespace Worlzz.Network
         private void ExplodeClientRpc(Vector3 explosionPos, ulong killerClientId)
         {
             isDead = true;
-            respawnTimer = respawnDelay;
+            respawnTimer = hasOverrideRespawnPose ? 1.25f : respawnDelay;
+            ClearAllTrailsSafe();
 
             // Ẩn hiển thị thân xe
             SetRenderersActive(false);
@@ -454,8 +550,7 @@ namespace Worlzz.Network
         {
             if (hasOverrideRespawnPose)
             {
-                transform.position = overrideRespawnPos;
-                transform.rotation = overrideRespawnRot;
+                TeleportToPose(overrideRespawnPos, overrideRespawnRot);
                 hasOverrideRespawnPose = false;
             }
             ResetHealthOffline();
@@ -463,7 +558,8 @@ namespace Worlzz.Network
 
         private IEnumerator RespawnRoutine()
         {
-            yield return new WaitForSeconds(respawnDelay);
+            float waitDuration = hasOverrideRespawnPose ? 1.25f : respawnDelay;
+            yield return new WaitForSeconds(waitDuration);
 
             // Tìm vị trí hồi sinh: ưu tiên đoạn đường cũ hợp lệ (nếu bị nổ do đi ra khỏi đường đua)
             Vector3 respawnPos;
@@ -492,36 +588,27 @@ namespace Worlzz.Network
                 respawnRot = transform.rotation;
             }
 
-            // Đặt lại toạ độ
-            transform.position = respawnPos;
-            transform.rotation = respawnRot;
-
             // Đặt lại máu đầy
+            offlineHealth = maxHealth;
             if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
             {
                 currentHealth.Value = maxHealth;
             }
-            else
-            {
-                offlineHealth = maxHealth;
-                OnHealthChanged?.Invoke(offlineHealth, maxHealth);
-            }
+            OnHealthChanged?.Invoke(maxHealth, maxHealth);
             isDead = false;
 
-            // Kích hoạt lại vật lý
+            // Kích hoạt lại vật lý và dịch chuyển tức thời cả Transform + Rigidbody2D + NetworkTransform
             EnsureComponents();
+            TeleportToPose(respawnPos, respawnRot);
+
             if (carController != null)
             {
                 carController.ResetPhysics();
                 carController.enabled = true;
             }
-            if (rb != null)
-            {
-                rb.simulated = true;
-                rb.linearVelocity = Vector2.zero;
-                rb.angularVelocity = 0f;
-            }
             SetCollidersActive(true);
+            SetRenderersActive(true);
+            RestoreRenderersAlpha();
 
             // Bắt đầu 2 giây nhấp nháy bất tử trên Server
             StartInvulnerability(invulnerabilityDuration);
@@ -533,7 +620,6 @@ namespace Worlzz.Network
             }
             else
             {
-                SetRenderersActive(true);
                 OnRespawned?.Invoke();
             }
         }
@@ -541,37 +627,25 @@ namespace Worlzz.Network
         [ClientRpc]
         private void RespawnClientRpc(Vector3 newPos, Quaternion newRot)
         {
-            transform.position = newPos;
-            transform.rotation = newRot;
             isDead = false;
+            offlineHealth = maxHealth;
+            TeleportToPose(newPos, newRot);
 
             // Hiện lại thân xe
             SetRenderersActive(true);
+            RestoreRenderersAlpha();
 
             if (TryGetComponent<TopDownCarController>(out var controller))
             {
                 controller.ResetPhysics();
                 controller.enabled = true;
             }
-            if (rb != null)
-            {
-                rb.simulated = IsServer;
-                if (IsServer)
-                {
-                    rb.bodyType = RigidbodyType2D.Dynamic;
-                    rb.linearVelocity = Vector2.zero;
-                    rb.angularVelocity = 0f;
-                }
-                else
-                {
-                    rb.bodyType = RigidbodyType2D.Kinematic;
-                }
-            }
             SetCollidersActive(true);
 
             // Bắt đầu 2 giây nhấp nháy bất tử trên Client
             StartInvulnerability(invulnerabilityDuration);
 
+            OnHealthChanged?.Invoke(maxHealth, maxHealth);
             OnRespawned?.Invoke();
         }
 

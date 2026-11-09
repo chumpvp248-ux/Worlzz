@@ -51,8 +51,8 @@ namespace Worlzz.VFX
                 shrapnelObj.transform.localPosition = Vector3.zero;
 
                 shrapnelParticles = shrapnelObj.AddComponent<ParticleSystem>();
-                ConfigureShrapnelSystem(shrapnelParticles);
             }
+            ConfigureShrapnelSystem(shrapnelParticles);
 
             // Tự động tạo quả cầu lửa
             if (fireballParticles == null)
@@ -62,8 +62,8 @@ namespace Worlzz.VFX
                 fireObj.transform.localPosition = Vector3.zero;
 
                 fireballParticles = fireObj.AddComponent<ParticleSystem>();
-                ConfigureFireballSystem(fireballParticles);
             }
+            ConfigureFireballSystem(fireballParticles);
 
             // Tự động tạo khói đen
             if (smokeParticles == null)
@@ -73,8 +73,8 @@ namespace Worlzz.VFX
                 smokeObj.transform.localPosition = Vector3.zero;
 
                 smokeParticles = smokeObj.AddComponent<ParticleSystem>();
-                ConfigureSmokeSystem(smokeParticles);
             }
+            ConfigureSmokeSystem(smokeParticles);
         }
 
         private void ConfigureShrapnelSystem(ParticleSystem ps)
@@ -203,13 +203,11 @@ namespace Worlzz.VFX
 
         private void SetDefaultMaterial(ParticleSystemRenderer renderer)
         {
-            if (renderer.sharedMaterial == null)
+            if (renderer == null) return;
+            Material safeMat = WheelSkidmarks.CreateSafe2DMaterial(this, true);
+            if (safeMat != null)
             {
-                Shader shader = Shader.Find("Particles/Standard Unlit") ?? Shader.Find("Sprites/Default");
-                if (shader != null)
-                {
-                    renderer.material = new Material(shader);
-                }
+                renderer.sharedMaterial = safeMat;
             }
         }
 

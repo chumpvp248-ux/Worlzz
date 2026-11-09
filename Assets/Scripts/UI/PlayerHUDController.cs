@@ -1425,6 +1425,25 @@ namespace Worlzz.UI
                 DrawShadowedLabel(new Rect(nrX, nrY + 36f, nrW, 24f), "Thành tích vòng đua xuất sắc nhất của bạn đã được ghi nhận!", nrSubStyle, Color.white, Color.black);
             }
 
+            // 2.0. Banner Nổ Xe & Đang Hồi Sinh Về Đoạn Đường Cũ
+            if (localCarHealth != null && localCarHealth.IsDead)
+            {
+                float deadW = 520f;
+                float deadH = 92f;
+                float deadX = (Screen.width - deadW) / 2f;
+                float deadY = Screen.height * 0.25f;
+
+                Color borderFlash = (Mathf.PingPong(Time.time * 12f, 1f) > 0.5f) ? Color.red : Color.yellow;
+                DrawBeveledBox(new Rect(deadX, deadY, deadW, deadH), new Color(0.20f, 0.03f, 0.03f, 0.96f), borderFlash, 3);
+
+                GUIStyle deadStyle = new GUIStyle(GUI.skin.label) { fontSize = 21, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                DrawShadowedLabel(new Rect(deadX, deadY + 10f, deadW, 34f), $"[!] XE ĐÃ PHÁ HỦY! ĐANG ĐƯA VỀ ĐOẠN CŨ ({localCarHealth.RespawnTimerRemaining:F1}s) [!]", deadStyle, Color.red, Color.black, 2);
+
+                GUIStyle subDeadStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                DrawShadowedLabel(new Rect(deadX, deadY + 48f, deadW, 30f), "TỰ ĐỘNG PHỤC HỒI 100% HP TẠI ĐOẠN ĐƯỜNG HỢP LỆ TRƯỚC ĐÓ!", subDeadStyle, Color.yellow, Color.black);
+                return;
+            }
+
             // 2a. Cảnh báo Lệch Khỏi Đường Đua & Đếm Ngược Nổ Xe Hồi Sinh Về Đoạn Cũ (Off-Track Warning)
             if (localRaceTracker != null && localRaceTracker.IsOffTrackWarning && !localRaceTracker.IsFinished)
             {
@@ -1737,19 +1756,20 @@ namespace Worlzz.UI
                 DrawShadowedLabel(new Rect(popX, popY, popW, popH), techName, popStyle, Color.yellow, Color.black, 2);
             }
 
-            // 7. Nhãn Tên Bản Đồ & Chế Độ Góc Nhìn Camera (Đặt tách biệt bên dưới khung Lap/HP tại Y=168..218 để không bao giờ đè chữ)
+            // 7. Nhãn Tên Bản Đồ & Chế Độ Góc Nhìn Camera (Đặt tách biệt bên dưới khung Lap/HP tại Y=168..227 để không bao giờ đè chữ)
             if (Worlzz.Environment.TrackEnvironmentManager.Instance != null &&
                 Worlzz.Environment.TrackEnvironmentManager.Instance.CurrentAppliedTrack != null)
             {
                 var trk = Worlzz.Environment.TrackEnvironmentManager.Instance.CurrentAppliedTrack;
-                Rect mapBadgeRect = new Rect(20f, 168f, 320f, 24f);
+                Rect mapBadgeRect = new Rect(20f, 168f, 320f, 32f);
                 DrawBeveledBox(mapBadgeRect, new Color(0.05f, 0.08f, 0.14f, 0.92f), trk.themeColor, 1);
 
                 GUIStyle mapStyle = new GUIStyle(GUI.skin.label)
                 {
-                    fontSize = 11,
+                    fontSize = 10,
                     fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter
+                    alignment = TextAnchor.MiddleCenter,
+                    wordWrap = true
                 };
                 DrawShadowedLabel(mapBadgeRect, $"BẢN ĐỒ: {trk.displayName.ToUpper()}", mapStyle, Color.white, Color.black, 1);
             }
@@ -1757,7 +1777,7 @@ namespace Worlzz.UI
             if (Worlzz.Camera.SmoothFollowCamera2D.Instance != null)
             {
                 var camFollow = Worlzz.Camera.SmoothFollowCamera2D.Instance;
-                Rect camBadgeRect = new Rect(20f, 195f, 320f, 24f);
+                Rect camBadgeRect = new Rect(20f, 203f, 320f, 24f);
                 DrawBeveledBox(camBadgeRect, new Color(0.05f, 0.10f, 0.18f, 0.92f), new Color(0.2f, 0.75f, 1f, 0.85f), 1);
 
                 GUIStyle camStyle = new GUIStyle(GUI.skin.label)

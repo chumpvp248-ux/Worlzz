@@ -102,6 +102,9 @@ public static class AutonomousAutoQA
             TestTrack02IndustrialScene();
             TestTrack03GrandPrixScene();
 
+            // 3.5. Đóng gói bản chạy thực tế Windows 64-bit (.exe)
+            BuildStandaloneWindows64();
+
             // 4. Tổng kết báo cáo QA
             SaveQAReport();
         }
@@ -732,23 +735,32 @@ public static class AutonomousAutoQA
 
                 // Đặt xe trên đoạn đường thẳng hợp lệ (0, 40)
                 carObj.transform.position = new Vector3(0f, 40f, 0f);
+                rb.position = new Vector2(0f, 40f);
                 tracker.EvaluateOffTrackBounds(0.1f);
                 Vector3 savedPos = tracker.LastValidRoadPos;
 
-                // Đưa xe văng ra khỏi đường 16m -> Bật cảnh báo Off-Track
-                carObj.transform.position = new Vector3(-16f, 40f, 0f);
-                tracker.EvaluateOffTrackBounds(0.5f);
+                // Đưa xe văng ra khỏi đường 11m (> 9m ngưỡng cảnh báo) -> Bật cảnh báo Off-Track
+                carObj.transform.position = new Vector3(-11f, 40f, 0f);
+                rb.position = new Vector2(-11f, 40f);
+                tracker.EvaluateOffTrackBounds(0.3f);
                 bool warningTriggered = tracker.IsOffTrackWarning;
 
-                // Sau khi hết thời gian cảnh báo (2.5s) -> Xe bị phá hủy (IsDead = true) và khi hồi sinh sẽ về lại đoạn đường cũ (0, 40)
-                tracker.EvaluateOffTrackBounds(2.5f);
+                // Sau khi hết thời gian cảnh báo (1.6s) -> Xe bị phá hủy (IsDead = true) và khi hồi sinh sẽ dịch chuyển cả Transform & Rigidbody2D về lại đoạn đường cũ (0, 40)
+                tracker.EvaluateOffTrackBounds(1.6f);
                 bool destroyedOnOffTrack = health.IsDead;
                 health.CompleteCustomRespawnImmediate();
-                bool respawnedAtOldSegment = Vector2.Distance(carObj.transform.position, savedPos) < 2.5f && !health.IsDead;
+                bool respawnedAtOldSegment = Vector2.Distance(carObj.transform.position, savedPos) < 2.5f &&
+                                             Vector2.Distance(rb.position, (Vector2)savedPos) < 2.5f &&
+                                             !health.IsDead &&
+                                             health.CurrentHealth == health.MaxHealth;
+
+                Material safeTrailMat = Worlzz.VFX.WheelSkidmarks.CreateSafe2DMaterial(ctrl, false);
+                Material safeSmokeMat = Worlzz.VFX.WheelSkidmarks.CreateSafe2DMaterial(ctrl, true);
+                bool vfxMatsValid = safeTrailMat != null && safeSmokeMat != null;
 
                 AddTest("MapUpgrade", "OffTrackWarningAndDestroyRespawn",
-                    warningTriggered && destroyedOnOffTrack && respawnedAtOldSegment,
-                    $"Lệch khỏi đường đua: Cảnh báo={warningTriggered} -> Nổ xe={destroyedOnOffTrack} -> Hồi sinh về đoạn cũ {carObj.transform.position}");
+                    warningTriggered && destroyedOnOffTrack && respawnedAtOldSegment && vfxMatsValid,
+                    $"Lệch khỏi đường đua: Cảnh báo={warningTriggered} -> Nổ xe={destroyedOnOffTrack} -> Hồi sinh Transform={carObj.transform.position}, RB2D={rb.position}, HP={health.CurrentHealth}/{health.MaxHealth}");
             }
             finally
             {
@@ -838,6 +850,15 @@ public static class AutonomousAutoQA
             string shotGarage = $"{SCREENSHOTS_DIR}/MainMenu_Scene_garage_shop.png";
             CaptureCameraToPNG(cam, shotGarage, 1920, 1080, "Mở Xưởng Độ Xe & Nâng Cấp Phụ Tùng (Nút 5)");
             GarageUI.Instance?.CloseGarage();
+
+            // Kiểm thử nút 1: Tạo Phòng (Host Game)
+            menuUI.OnHostGameClicked();
+            GameObject lobbyPanelObj = GameObject.Find("LobbyPanel");
+            bool lobbyOpened = lobbyPanelObj != null && lobbyPanelObj.activeInHierarchy;
+            AddTest("MainMenu_UI", "Button1_HostLobbyOpens", lobbyOpened, "Bấm nút 1 Tạo Phòng (Host) khởi tạo thành công và mở Sảnh chờ Lobby");
+            string shotHost = $"{SCREENSHOTS_DIR}/MainMenu_Scene_host_lobby.png";
+            CaptureCameraToPNG(cam, shotHost, 1920, 1080, "Mở Sảnh Chờ 8 Người Chơi Khi Bấm Tạo Phòng (Nút 1)");
+            menuUI.OnDisconnectClicked();
         }
 
         // 3. Giả lập mở Settings Menu
@@ -1046,6 +1067,27 @@ public static class AutonomousAutoQA
         Debug.Log($"[AutonomousAutoQA] 📸 [SCREENSHOT] {Path.GetFileName(outputPath)} ({width}x{height}, {bytes.Length} bytes): {stateDescription}");
     }
     #endregion
+
+    [MenuItem("Worlzz/📦 Build Standalone Windows 64-bit")]
+    public static void BuildStandaloneWindows64()
+    {
+        string buildDir = "Builds/Windows";
+        if (!Directory.Exists(buildDir)) Directory.CreateDirectory(buildDir);
+
+        string exePath = $"{buildDir}/Worlzz.exe";
+        string[] scenes = new string[]
+        {
+            "Assets/Scenes/MainMenu_Scene.unity",
+            "Assets/Scenes/Track01_CityCircuit.unity",
+            "Assets/Scenes/Track02_Industrial.unity",
+            "Assets/Scenes/Track03_GrandPrix.unity"
+        };
+
+        var reportBuild = BuildPipeline.BuildPlayer(scenes, exePath, BuildTarget.StandaloneWindows64, BuildOptions.None);
+        bool buildOk = reportBuild.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded;
+        Debug.Log($"[AutonomousAutoQA] 📦 Build Windows Result: {reportBuild.summary.result} -> {exePath}");
+        AddTest("Build", "StandaloneWindows64Build", buildOk, $"Đóng gói bản chạy thực tế {exePath}: {reportBuild.summary.result}");
+    }
 
     private static void SaveQAReport()
     {

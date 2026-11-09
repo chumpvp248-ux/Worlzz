@@ -410,10 +410,10 @@ MonoBehaviour:
     m_InternalValue: 0
   isWrongWay:
     m_InternalValue: 0
-  safeRoadHalfWidth: 9.5
-  offTrackWarningDistance: 12.5
-  offTrackMaxInstantDistance: 24
-  offTrackGraceDuration: 2.4
+  safeRoadHalfWidth: 7.5
+  offTrackWarningDistance: 9
+  offTrackMaxInstantDistance: 17.5
+  offTrackGraceDuration: 1.6
   showDebugGUI: 0
 --- !u!114 &1831451545444826178
 MonoBehaviour:

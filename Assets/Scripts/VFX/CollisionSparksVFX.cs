@@ -45,8 +45,8 @@ namespace Worlzz.VFX
                 sparksObj.transform.localPosition = Vector3.zero;
 
                 sparksParticleSystem = sparksObj.AddComponent<ParticleSystem>();
-                ConfigureProceduralSparks(sparksParticleSystem);
             }
+            ConfigureProceduralSparks(sparksParticleSystem);
 
             emissionModule = sparksParticleSystem.emission;
             emissionModule.enabled = false;
@@ -85,13 +85,10 @@ namespace Worlzz.VFX
             renderer.lengthScale = 1.6f;
             renderer.sortingOrder = 10; // Hiển thị trên cả thân xe
 
-            if (renderer.sharedMaterial == null)
+            Material safeMat = WheelSkidmarks.CreateSafe2DMaterial(this, true);
+            if (safeMat != null)
             {
-                Shader shader = Shader.Find("Particles/Standard Unlit") ?? Shader.Find("Sprites/Default");
-                if (shader != null)
-                {
-                    renderer.material = new Material(shader);
-                }
+                renderer.sharedMaterial = safeMat;
             }
         }
 

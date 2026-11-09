@@ -34,11 +34,17 @@ namespace Worlzz.Network
 
         // Lưu danh sách xe đã spawn tương ứng với từng ClientId
         private readonly Dictionary<ulong, GameObject> spawnedCars = new Dictionary<ulong, GameObject>();
+        private bool isDuplicateDestroyed = false;
 
         private void Awake()
         {
             if (Instance != null && Instance != this)
             {
+                isDuplicateDestroyed = true;
+                if (TryGetComponent<NetworkManager>(out var dupNet))
+                {
+                    dupNet.enabled = false;
+                }
                 Destroy(gameObject);
                 return;
             }
@@ -56,7 +62,13 @@ namespace Worlzz.Network
                 return;
             }
 
-            // Thiết lập Network Tick Rate tối ưu
+            EnsureCallbacksRegistered();
+        }
+
+        public void EnsureCallbacksRegistered()
+        {
+            if (NetworkManager.Singleton == null) return;
+
             if (networkTickRate > 0 && NetworkManager.Singleton.NetworkConfig != null)
             {
                 NetworkManager.Singleton.NetworkConfig.TickRate = networkTickRate;
@@ -67,14 +79,106 @@ namespace Worlzz.Network
                 NetworkManager.Singleton.NetworkConfig.ConnectionApproval = true;
             }
 
-            // Đăng ký các sự kiện kết nối
+            NetworkManager.Singleton.ConnectionApprovalCallback -= ApprovalCheck;
             NetworkManager.Singleton.ConnectionApprovalCallback += ApprovalCheck;
+
+            NetworkManager.Singleton.OnClientConnectedCallback -= OnClientConnected;
             NetworkManager.Singleton.OnClientConnectedCallback += OnClientConnected;
+
+            NetworkManager.Singleton.OnClientDisconnectCallback -= OnClientDisconnected;
             NetworkManager.Singleton.OnClientDisconnectCallback += OnClientDisconnected;
+        }
+
+        /// <summary>
+        /// Khởi tạo Host an toàn với cơ chế tự động dọn dẹp phiên cũ và tự động chuyển đổi cổng UDP dự phòng (7777..7785)
+        /// nếu cổng 7777 đang bị chiếm dụng bởi tiến trình khác hoặc Editor.
+        /// </summary>
+        public bool TryStartHostWithFallback(string preferredIp, out ushort activePort)
+        {
+            activePort = port > 0 ? port : (ushort)7777;
+            if (NetworkManager.Singleton == null) return false;
+
+            EnsureCallbacksRegistered();
+
+            if (NetworkManager.Singleton.IsHost || NetworkManager.Singleton.IsServer)
+            {
+                return true;
+            }
+
+            if (NetworkManager.Singleton.IsListening || NetworkManager.Singleton.IsClient || NetworkManager.Singleton.ShutdownInProgress)
+            {
+                try
+                {
+                    NetworkManager.Singleton.Shutdown(true);
+                    NetworkManager.Singleton.NetworkConfig?.NetworkTransport?.Shutdown();
+                }
+                catch (System.Exception) { }
+            }
+
+            string safeIp = string.IsNullOrWhiteSpace(preferredIp) ? WifiNetworkHelper.GetLocalIPAddress() : preferredIp.Trim();
+            if (string.IsNullOrWhiteSpace(safeIp)) safeIp = "127.0.0.1";
+
+            UnityTransport utp = NetworkManager.Singleton.NetworkConfig?.NetworkTransport as UnityTransport;
+            ushort[] candidatePorts = new ushort[] { 7777, 7778, 7779, 7780, 7781, 7782, 7783, 7784, 7785, 0 };
+
+            if (utp != null)
+            {
+                foreach (ushort candidate in candidatePorts)
+                {
+                    try
+                    {
+                        utp.Shutdown();
+                        utp.SetConnectionData(safeIp, candidate, "0.0.0.0");
+                        if (NetworkManager.Singleton.StartHost())
+                        {
+                            activePort = candidate == 0 ? (ushort)7777 : candidate;
+                            port = activePort;
+                            ipAddress = safeIp;
+                            Debug.Log($"[GameNetworkManager] Khởi tạo Host thành công tại {safeIp}:{activePort} (Listen: 0.0.0.0)");
+                            return true;
+                        }
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Debug.LogWarning($"[GameNetworkManager] Thử cổng {candidate} thất bại: {ex.Message}");
+                    }
+                }
+
+                // Fallback cuối cùng: bind loopback 127.0.0.1
+                foreach (ushort candidate in new ushort[] { 7777, 7778, 0 })
+                {
+                    try
+                    {
+                        utp.Shutdown();
+                        utp.SetConnectionData("127.0.0.1", candidate, "127.0.0.1");
+                        if (NetworkManager.Singleton.StartHost())
+                        {
+                            activePort = candidate == 0 ? (ushort)7777 : candidate;
+                            port = activePort;
+                            ipAddress = safeIp;
+                            Debug.Log($"[GameNetworkManager] Khởi tạo Host (Loopback Fallback) thành công tại 127.0.0.1:{activePort}");
+                            return true;
+                        }
+                    }
+                    catch (System.Exception) { }
+                }
+            }
+            else
+            {
+                if (NetworkManager.Singleton.StartHost())
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void OnDestroy()
         {
+            if (isDuplicateDestroyed) return;
+            if (Instance == this) Instance = null;
+
             if (WifiNetworkDiscovery.HasInstance)
             {
                 WifiNetworkDiscovery.Instance.StopAllDiscovery();

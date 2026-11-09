@@ -451,14 +451,14 @@ namespace Worlzz.UI
         {
             if (lobbyPanel == null) return;
 
-            // Nếu đã có Slot_0 từ scene setup thì bỏ qua
-            if (lobbyPanel.transform.Find("Slot_0") != null) return;
-
-            // Ẩn 2 thẻ cũ (HostCard và ClientCard) nếu đang tồn tại
+            // Luôn ẩn 2 thẻ cũ (HostCard và ClientCard) nếu đang tồn tại để không đè lên lưới 8 vị trí
             Transform oldHost = lobbyPanel.transform.Find("HostCard");
             if (oldHost != null) oldHost.gameObject.SetActive(false);
             Transform oldClient = lobbyPanel.transform.Find("ClientCard");
             if (oldClient != null) oldClient.gameObject.SetActive(false);
+
+            // Nếu đã có Slot_0 từ scene setup thì bỏ qua bước khởi tạo mới
+            if (lobbyPanel.transform.Find("Slot_0") != null) return;
 
             // Mở rộng kích thước LobbyPanel vừa cho 8 thẻ (1360 x 750)
             RectTransform lmRt = lobbyPanel.GetComponent<RectTransform>();
@@ -907,8 +907,8 @@ namespace Worlzz.UI
                     ? RoomCodeManager.Instance.InternetRoomCode
                     : RoomCodeManager.EncodeRoomCode(WifiNetworkHelper.GetLocalIPAddress(), 7777));
 
-            bool isHost = NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer;
-            int pCount = LobbyManager.Instance != null ? LobbyManager.Instance.playerSlots.Count : 1;
+            bool isHost = NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening || NetworkManager.Singleton.IsServer;
+            int pCount = LobbyManager.Instance != null ? Mathf.Max(1, LobbyManager.Instance.playerSlots.Count) : 1;
 
             if (lobbyRoomCodeText != null)
             {
@@ -919,7 +919,10 @@ namespace Worlzz.UI
 
             if (lobbyPlayerCountText != null)
             {
-                lobbyPlayerCountText.text = $"Sĩ số: <color=cyan>{pCount} / 8 Người chơi</color>";
+                lobbyPlayerCountText.richText = true;
+                lobbyPlayerCountText.textWrappingMode = TextWrappingModes.NoWrap;
+                lobbyPlayerCountText.overflowMode = TextOverflowModes.Overflow;
+                lobbyPlayerCountText.text = $"Sĩ số: {pCount} / 8 Tay đua";
             }
 
             // Bản đồ
@@ -932,9 +935,15 @@ namespace Worlzz.UI
 
             // AI Bots
             bool bots = LobbyManager.Instance != null ? LobbyManager.Instance.fillEmptyWithBots : isBotsEnabled;
-            string botStatus = bots ? "<color=cyan>BẬT (Điền đủ 8 xe)</color>" : "<color=gray>TẮT (Chỉ người chơi)</color>";
-            string botNote = isHost ? "" : " <color=#A0E0FF>(Chủ phòng thiết lập)</color>";
-            if (lobbyBotsTitleText != null) lobbyBotsTitleText.text = $"AI Bots: {botStatus}{botNote}";
+            string botStatus = bots ? "BẬT (Điền đủ 8 xe)" : "TẮT (Chỉ người chơi)";
+            string botNote = isHost ? "" : " (Chủ phòng)";
+            if (lobbyBotsTitleText != null)
+            {
+                lobbyBotsTitleText.richText = true;
+                lobbyBotsTitleText.textWrappingMode = TextWrappingModes.NoWrap;
+                lobbyBotsTitleText.overflowMode = TextOverflowModes.Overflow;
+                lobbyBotsTitleText.text = $"AI Bots: {botStatus}{botNote}";
+            }
             if (lobbyBotsButton != null)
             {
                 lobbyBotsButton.gameObject.SetActive(isHost);
@@ -950,9 +959,27 @@ namespace Worlzz.UI
                 if (lobbySlots != null && i < lobbySlots.Length && lobbySlots[i] != null && lobbySlots[i].slotRoot != null)
                 {
                     var sUI = lobbySlots[i];
-                    if (slots != null && i < slots.Count)
+                    bool hasSlotData = slots != null && i < slots.Count;
+                    LobbyManager.PlayerSlotData pData = default;
+                    if (hasSlotData)
                     {
-                        var pData = slots[i];
+                        pData = slots[i];
+                    }
+                    else if (i == 0 && isHost)
+                    {
+                        hasSlotData = true;
+                        pData = new LobbyManager.PlayerSlotData
+                        {
+                            ClientId = myClientId,
+                            IsHost = true,
+                            IsReady = true,
+                            SelectedCarVariant = selectedCarVariant,
+                            PlayerName = "Chủ phòng (Host)"
+                        };
+                    }
+
+                    if (hasSlotData)
+                    {
                         bool isMe = (pData.ClientId == myClientId);
                         int carVar = pData.SelectedCarVariant;
 
@@ -1181,9 +1208,18 @@ namespace Worlzz.UI
         public void ShowLobbyView(bool showLobby)
         {
             isInLobby = showLobby;
+            if (lobbyPanel == null || mainButtonsPanel == null || showroomCarPanel == null)
+            {
+                AutoWirePanels();
+            }
 
             if (mainButtonsPanel != null) mainButtonsPanel.SetActive(!showLobby);
             if (showroomCarPanel != null) showroomCarPanel.SetActive(!showLobby);
+            if (showroomCarTransform != null) showroomCarTransform.gameObject.SetActive(!showLobby);
+            if (trackTitleText != null) trackTitleText.gameObject.SetActive(!showLobby);
+            if (trackTitleLegacyText != null) trackTitleLegacyText.gameObject.SetActive(!showLobby);
+            if (statusText != null) statusText.gameObject.SetActive(!showLobby);
+            if (statusLegacyText != null) statusLegacyText.gameObject.SetActive(!showLobby);
             if (joinRoomPanel != null) joinRoomPanel.SetActive(false);
 
             if (lobbyPanel != null)
@@ -1195,7 +1231,7 @@ namespace Worlzz.UI
                     AutoWireButtons();
                     BindAllButtonListeners();
 
-                    bool isHost = NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer;
+                    bool isHost = NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening || NetworkManager.Singleton.IsServer;
                     if (isHost)
                     {
                         LobbyManager.Instance?.SetHostCarVariant(selectedCarVariant);
@@ -1213,8 +1249,17 @@ namespace Worlzz.UI
 
         public void ShowJoinRoomView(bool showJoin)
         {
+            if (joinRoomPanel == null || mainButtonsPanel == null)
+            {
+                AutoWirePanels();
+            }
             if (mainButtonsPanel != null) mainButtonsPanel.SetActive(!showJoin);
             if (showroomCarPanel != null) showroomCarPanel.SetActive(!showJoin);
+            if (showroomCarTransform != null) showroomCarTransform.gameObject.SetActive(!showJoin);
+            if (trackTitleText != null) trackTitleText.gameObject.SetActive(!showJoin);
+            if (trackTitleLegacyText != null) trackTitleLegacyText.gameObject.SetActive(!showJoin);
+            if (statusText != null) statusText.gameObject.SetActive(!showJoin);
+            if (statusLegacyText != null) statusLegacyText.gameObject.SetActive(!showJoin);
             if (lobbyPanel != null) lobbyPanel.SetActive(false);
 
             if (joinRoomPanel != null)
@@ -1232,89 +1277,107 @@ namespace Worlzz.UI
         #endregion
 
         #region Button Handlers
+        private bool TryStartHostSafe(out ushort boundPort)
+        {
+            boundPort = 7777;
+            if (!Application.isPlaying) return false;
+
+            string localIp = WifiNetworkHelper.GetLocalIPAddress();
+            LobbyManager.Instance?.EnsureCallbacksRegistered();
+
+            if (GameNetworkManager.Instance != null)
+            {
+                return GameNetworkManager.Instance.TryStartHostWithFallback(localIp, out boundPort);
+            }
+
+            if (NetworkManager.Singleton == null) return false;
+            if (NetworkManager.Singleton.IsHost || NetworkManager.Singleton.IsServer) return true;
+
+            if (NetworkManager.Singleton.IsListening || NetworkManager.Singleton.IsClient || NetworkManager.Singleton.ShutdownInProgress)
+            {
+                try
+                {
+                    NetworkManager.Singleton.Shutdown(true);
+                    NetworkManager.Singleton.NetworkConfig?.NetworkTransport?.Shutdown();
+                }
+                catch (System.Exception) { }
+            }
+
+            if (NetworkManager.Singleton.NetworkConfig != null && NetworkManager.Singleton.ConnectionApprovalCallback == null)
+            {
+                NetworkManager.Singleton.NetworkConfig.ConnectionApproval = false;
+            }
+
+            if (NetworkManager.Singleton.NetworkConfig?.NetworkTransport is UnityTransport utp)
+            {
+                ushort[] ports = new ushort[] { 7777, 7778, 7779, 7780, 7781, 0 };
+                foreach (ushort candidate in ports)
+                {
+                    try
+                    {
+                        utp.Shutdown();
+                        utp.SetConnectionData(localIp, candidate, "0.0.0.0");
+                        if (NetworkManager.Singleton.StartHost())
+                        {
+                            boundPort = candidate == 0 ? (ushort)7777 : candidate;
+                            return true;
+                        }
+                    }
+                    catch (System.Exception) { }
+                }
+            }
+
+            return NetworkManager.Singleton.StartHost();
+        }
+
         public void OnQuickRaceClicked()
         {
             SetStatus("Đang khởi tạo trận đấu đơn với AI Bots...");
+            Worlzz.GameModes.BattleArenaManager.Instance?.StopArena();
             ApplyTransportSettings();
 
             isBotsEnabled = true;
             if (LobbyManager.Instance != null) LobbyManager.Instance.fillEmptyWithBots = true;
             if (GameSceneLoader.Instance != null) GameSceneLoader.Instance.FillEmptySlotsWithBots = true;
 
-            if (NetworkManager.Singleton != null)
-            {
-                if (NetworkManager.Singleton.IsListening)
-                {
-                    StartCoroutine(StartMatchRoutine(true));
-                    return;
-                }
-
-                if (NetworkManager.Singleton.StartHost())
-                {
-                    StartCoroutine(StartMatchRoutine(true));
-                }
-                else
-                {
-                    StartCoroutine(StartMatchRoutine(true));
-                }
-            }
-            else
-            {
-                StartCoroutine(StartMatchRoutine(true));
-            }
+            TryStartHostSafe(out _);
+            StartCoroutine(StartMatchRoutine(true));
         }
 
         public void OnHostGameClicked()
         {
-            if (RoomCodeManager.Instance == null)
+            RoomCodeManager roomCodeMgr = RoomCodeManager.Instance;
+            if (roomCodeMgr == null)
             {
-                gameObject.AddComponent<RoomCodeManager>();
+                roomCodeMgr = GetComponent<RoomCodeManager>();
+                if (roomCodeMgr == null) roomCodeMgr = gameObject.AddComponent<RoomCodeManager>();
             }
 
+            Worlzz.GameModes.BattleArenaManager.Instance?.StopArena();
             string localIp = WifiNetworkHelper.GetLocalIPAddress();
             SetStatus("Đang khởi tạo phòng đua và tạo Mã phòng Join Code...");
 
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig.NetworkTransport is UnityTransport utp)
-            {
-                utp.SetConnectionData(localIp, 7777, "0.0.0.0");
-            }
+            bool hostStarted = TryStartHostSafe(out ushort activePort);
+            var trkMeta = GetTrackMetadataByMenuIndex(selectedTrack);
+            string trackName = trkMeta.displayName;
 
-            if (NetworkManager.Singleton != null)
+            bool isCoop = LobbyManager.Instance != null ? LobbyManager.Instance.isCoopMode : true;
+            if (Application.isPlaying)
             {
-                if (NetworkManager.Singleton.IsListening)
+                WifiNetworkDiscovery.Instance?.StartBroadcasting($"Phòng Co-op {localIp}", activePort, trackName, isCoop, 1, 8);
+                if (roomCodeMgr != null)
                 {
-                    ShowLobbyView(true);
-                    return;
+                    _ = roomCodeMgr.SetupHostCodesAsync(activePort);
                 }
-
-                if (NetworkManager.Singleton.StartHost())
+                if (hostStarted)
                 {
-                    string trackName = selectedTrack switch
-                    {
-                        0 => "Track 01: Grand Prix F1",
-                        1 => "Track 02: Industrial",
-                        _ => "Track 03: City Circuit"
-                    };
-
-                    bool isCoop = LobbyManager.Instance != null ? LobbyManager.Instance.isCoopMode : true;
-                    WifiNetworkDiscovery.Instance?.StartBroadcasting($"Phòng Co-op {localIp}", 7777, trackName, isCoop, 1, 8);
-
-                    _ = RoomCodeManager.Instance.SetupHostCodesAsync(7777);
                     _ = Worlzz.Network.Online.OnlineRelayManager.Instance?.HostOnlineGameAsync(8);
-                    LobbyManager.Instance?.SetHostCarVariant(selectedCarVariant);
+                }
+            }
+            LobbyManager.Instance?.SetHostCarVariant(selectedCarVariant);
 
-                    SetStatus("<color=green>Đã tạo phòng thành công!</color> Đang lấy mã phòng Internet...");
-                    ShowLobbyView(true);
-                }
-                else
-                {
-                    SetStatus("<color=red>Không thể khởi tạo Host!</color>");
-                }
-            }
-            else
-            {
-                ShowLobbyView(true);
-            }
+            SetStatus("<color=green>Đã tạo phòng thành công!</color> Đang lấy mã phòng Internet...");
+            ShowLobbyView(true);
         }
 
         public void OnJoinGameClicked()
@@ -1516,10 +1579,7 @@ namespace Worlzz.UI
             if (LobbyManager.Instance != null) LobbyManager.Instance.fillEmptyWithBots = fillBots;
             if (GameSceneLoader.Instance != null) GameSceneLoader.Instance.FillEmptySlotsWithBots = fillBots;
 
-            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsListening)
-            {
-                NetworkManager.Singleton.StartHost();
-            }
+            TryStartHostSafe(out _);
 
             StartCoroutine(StartCustomSceneRoutine(targetSceneName, fillBots));
         }
@@ -1582,9 +1642,17 @@ namespace Worlzz.UI
             WifiNetworkDiscovery.Instance?.StopAllDiscovery();
             LobbyManager.Instance?.UnregisterNetworkMessages();
 
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            if (NetworkManager.Singleton != null)
             {
-                NetworkManager.Singleton.Shutdown();
+                try
+                {
+                    if (NetworkManager.Singleton.IsListening)
+                    {
+                        NetworkManager.Singleton.Shutdown(true);
+                    }
+                    NetworkManager.Singleton.NetworkConfig?.NetworkTransport?.Shutdown();
+                }
+                catch (System.Exception) { }
             }
 
             ShowLobbyView(false);
@@ -1595,7 +1663,7 @@ namespace Worlzz.UI
 
         public void OnStartMatchClicked()
         {
-            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsServer)
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && !NetworkManager.Singleton.IsServer)
             {
                 Debug.LogWarning("[MainMenuUI] Chỉ Chủ phòng mới được bấm Bắt đầu trận đấu!");
                 return;
