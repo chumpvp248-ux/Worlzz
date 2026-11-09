@@ -903,12 +903,8 @@ namespace Worlzz.UI
 
             // Bản đồ
             int trk = LobbyManager.Instance != null ? LobbyManager.Instance.selectedTrackIndex : selectedTrack;
-            string trkTitle = trk switch
-            {
-                0 => "Track 01: Grand Prix Circuit (F1)",
-                1 => "Track 02: Industrial (Nhà Máy)",
-                _ => "Track 03: City Circuit (Đường Phố)"
-            };
+            var trkMeta = GetTrackMetadataByMenuIndex(trk);
+            string trkTitle = $"{trkMeta.displayName} ({trkMeta.themeName})";
             string trkNote = isHost ? "" : " <color=#A0E0FF>(Chủ phòng chọn)</color>";
             if (lobbyTrackTitleText != null) lobbyTrackTitleText.text = $"Đường đua: <color=yellow>{trkTitle}</color>{trkNote}";
             if (lobbyTrackButton != null) lobbyTrackButton.gameObject.SetActive(isHost);
@@ -1430,9 +1426,29 @@ namespace Worlzz.UI
             UpdateAllLobbyUIElements();
         }
 
+        public static Worlzz.GameModes.TrackMetadata GetTrackMetadataByMenuIndex(int menuIndex)
+        {
+            string id = (Mathf.Abs(menuIndex) % 10) switch
+            {
+                0 => "track_03_grand_prix",
+                1 => "track_02_industrial",
+                2 => "track_01_city",
+                3 => "track_04_sunset_bay",
+                4 => "track_05_neon_express",
+                5 => "track_06_desert_canyon",
+                6 => "track_07_arctic_glacier",
+                7 => "track_08_cyber_highway",
+                8 => "track_09_volcano_ring",
+                _ => "arena_01_colosseum"
+            };
+            return Worlzz.GameModes.TrackDatabase.GetTrackById(id);
+        }
+
         public void OnToggleTrackClicked()
         {
-            selectedTrack = (selectedTrack + 1) % 3;
+            selectedTrack = (selectedTrack + 1) % 10;
+            var meta = GetTrackMetadataByMenuIndex(selectedTrack);
+            Worlzz.GameModes.TrackDatabase.ActiveTrackId = meta.trackId;
             UpdateTrackDisplay();
 
             if (LobbyManager.Instance != null && NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
@@ -1553,22 +1569,15 @@ namespace Worlzz.UI
         #region Display Helpers
         private void UpdateTrackDisplay()
         {
-            string trackName = selectedTrack switch
-            {
-                0 => "BẢN ĐỒ 1: GRAND PRIX CIRCUIT (ĐƯỜNG ĐUA F1)",
-                1 => "BẢN ĐỒ 2: INDUSTRIAL (NHÀ MÁY & XE LỬA)",
-                _ => "BẢN ĐỒ 3: CITY CIRCUIT (ĐƯỜNG PHỐ MÙA HÈ)"
-            };
+            var meta = GetTrackMetadataByMenuIndex(selectedTrack);
+            Worlzz.GameModes.TrackDatabase.ActiveTrackId = meta.trackId;
+
+            string trackName = $"BẢN ĐỒ {selectedTrack + 1}/10: {meta.displayName.ToUpper()} [{meta.themeName.ToUpper()}]";
 
             if (trackTitleText != null) trackTitleText.text = trackName;
             if (trackTitleLegacyText != null) trackTitleLegacyText.text = trackName;
 
-            string btnLabel = selectedTrack switch
-            {
-                0 => "4. 🏁 ĐỔI BẢN ĐỒ (HIỆN TẠI: TRACK 1 - GRAND PRIX)",
-                1 => "4. 🏁 ĐỔI BẢN ĐỒ (HIỆN TẠI: TRACK 2 - INDUSTRIAL)",
-                _ => "4. 🏁 ĐỔI BẢN ĐỒ (HIỆN TẠI: TRACK 3 - CITY)"
-            };
+            string btnLabel = $"4. 🏁 ĐỔI BẢN ĐỒ ({selectedTrack + 1}/10: {meta.displayName.ToUpper()})";
 
             UpdateButtonLabel(trackButton, btnLabel);
         }
@@ -1649,12 +1658,9 @@ namespace Worlzz.UI
                 }
             }
 
-            string trackScene = selectedTrack switch
-            {
-                0 => GameSceneLoader.SCENE_GRAND_PRIX,
-                1 => GameSceneLoader.SCENE_INDUSTRIAL,
-                _ => GameSceneLoader.SCENE_CITY_CIRCUIT
-            };
+            var meta = GetTrackMetadataByMenuIndex(selectedTrack);
+            Worlzz.GameModes.TrackDatabase.ActiveTrackId = meta.trackId;
+            string trackScene = meta.targetSceneName;
 
             if (GameSceneLoader.Instance != null)
             {

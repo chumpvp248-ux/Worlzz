@@ -75,6 +75,7 @@ namespace Worlzz.Editor
                 EnsureTMPEssentialsImported();
                 EnsureDirectories();
                 GenerateAllProceduralSprites();
+                GrandPrixTrackBuilder.GenerateProceduralGrandPrixSprites();
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
             }
             catch (Exception ex)
@@ -1102,6 +1103,7 @@ namespace Worlzz.Editor
             raceMgrObj.AddComponent<RaceManager>();
             raceMgrObj.AddComponent<PlayerHUDController>();
             raceMgrObj.AddComponent<PostRaceUI>();
+            raceMgrObj.AddComponent<TrackEnvironmentManager>();
 
             // Minimap Camera (Camera phụ chiếu radar bản đồ)
             GameObject minimapObj = new GameObject("Minimap_Camera");
@@ -1196,8 +1198,7 @@ namespace Worlzz.Editor
                 new Vector3(0f, -20f, 0f)      // CP 9: Điểm đón trước khi vào lưới xuất phát
             };
 
-            Sprite bannerSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Road_markings", "Marking_FinishLine") 
-                ?? LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
+            Sprite bannerSprite = LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
             for (int i = 0; i < cpCoords.Length; i++)
             {
                 GameObject cp = new GameObject($"Checkpoint_{i:00}");
@@ -1211,12 +1212,16 @@ namespace Worlzz.Editor
                 TrackCheckpoint comp = cp.AddComponent<TrackCheckpoint>();
                 comp.SetIndex(i);
 
-                // Thêm hình ảnh vạch đích ở CP 0
+                // Thêm hình ảnh vạch đích kẻ ô bàn cờ trải ngang trọn mặt đường ở CP 0
                 if (i == 0)
                 {
-                    SpriteRenderer bsr = cp.AddComponent<SpriteRenderer>();
+                    GameObject bannerVisual = new GameObject("StartFinish_Banner");
+                    bannerVisual.transform.SetParent(cp.transform, false);
+                    bannerVisual.transform.localPosition = Vector3.zero;
+                    bannerVisual.transform.localScale = new Vector3(3.35f, 1.5f, 1f);
+                    SpriteRenderer bsr = bannerVisual.AddComponent<SpriteRenderer>();
                     bsr.sprite = bannerSprite;
-                    bsr.sortingOrder = 1;
+                    bsr.sortingOrder = -6;
                 }
             }
 
@@ -1362,6 +1367,7 @@ namespace Worlzz.Editor
             raceMgrObj.AddComponent<RaceManager>();
             raceMgrObj.AddComponent<PlayerHUDController>();
             raceMgrObj.AddComponent<PostRaceUI>();
+            raceMgrObj.AddComponent<TrackEnvironmentManager>();
 
             // Minimap Camera (Camera phụ chiếu radar bản đồ)
             GameObject minimapObj = new GameObject("Minimap_Camera");
@@ -1452,8 +1458,7 @@ namespace Worlzz.Editor
                 new Vector3(0f, -20f, 0f)      // CP 7: Điểm đón trước khi vào lưới xuất phát
             };
 
-            Sprite bannerSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Road_markings", "Marking_FinishLine") 
-                ?? LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
+            Sprite bannerSprite = LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
             for (int i = 0; i < cpCoords.Length; i++)
             {
                 GameObject cp = new GameObject($"Checkpoint_{i:00}");
@@ -1469,9 +1474,13 @@ namespace Worlzz.Editor
 
                 if (i == 0)
                 {
-                    SpriteRenderer bsr = cp.AddComponent<SpriteRenderer>();
+                    GameObject bannerVisual = new GameObject("StartFinish_Banner");
+                    bannerVisual.transform.SetParent(cp.transform, false);
+                    bannerVisual.transform.localPosition = Vector3.zero;
+                    bannerVisual.transform.localScale = new Vector3(3.35f, 1.5f, 1f);
+                    SpriteRenderer bsr = bannerVisual.AddComponent<SpriteRenderer>();
                     bsr.sprite = bannerSprite;
-                    bsr.sortingOrder = 1;
+                    bsr.sortingOrder = -6;
                 }
             }
 
@@ -1829,72 +1838,256 @@ namespace Worlzz.Editor
         {
             if (wpCoords == null || wpCoords.Length == 0) return;
 
+            // Làm mượt quỹ đạo đường đua bằng Catmull-Rom Spline (tăng gấp 4 lần mật độ điểm)
+            Vector3[] smoothSpline = GrandPrixTrackBuilder.GenerateSmoothCatmullRomLoop(wpCoords, 4);
+
             Shader srpShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default");
             if (srpShader == null) srpShader = Shader.Find("Sprites/Default");
 
+            // 0. Thảm nền sân (Backdrop)
+            Sprite bgSprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_GrassBackdrop.png");
+            if (bgSprite != null)
+            {
+                GameObject bgObj = new GameObject("Background_Backdrop");
+                bgObj.transform.SetParent(parent, false);
+                bgObj.transform.position = new Vector3(50f, 20f, 1f);
+                bgObj.transform.localScale = new Vector3(260f, 250f, 1f);
+                var bgSr = bgObj.AddComponent<SpriteRenderer>();
+                bgSr.sprite = bgSprite;
+                bgSr.sortingOrder = -30;
+                bgSr.color = new Color(0.55f, 0.72f, 0.58f, 1f);
+            }
+
+            // 1. Lề đường phụ (Outer Run-off Shoulder - Width 18.8f, SortingOrder = -14)
+            Color shoulderColor = Color.Lerp(roadColor, new Color(0.75f, 0.68f, 0.52f, 1f), 0.45f);
+            Material shoulderMat = new Material(srpShader) { color = shoulderColor };
+            GameObject shoulderObj = new GameObject("Racetrack_Shoulder");
+            shoulderObj.transform.SetParent(parent, false);
+            LineRenderer slr = shoulderObj.AddComponent<LineRenderer>();
+            slr.useWorldSpace = true;
+            slr.loop = true;
+            slr.numCornerVertices = 6;
+            slr.numCapVertices = 6;
+            slr.startWidth = 18.8f;
+            slr.endWidth = 18.8f;
+            slr.sortingOrder = -14;
+            slr.material = shoulderMat;
+            slr.startColor = shoulderColor;
+            slr.endColor = shoulderColor;
+            slr.positionCount = smoothSpline.Length;
+            for (int i = 0; i < smoothSpline.Length; i++) slr.SetPosition(i, smoothSpline[i] + new Vector3(0, 0, 0.05f));
+
+            // 2. Gờ giảm tốc Curbs sọc thể thao (Width 15.8f, SortingOrder = -11)
+            Color curbTint = Color.Lerp(Color.white, curbColor, 0.25f);
             Material curbMat = new Material(srpShader);
-            curbMat.color = curbColor;
+            Texture2D curbTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_CurbStriped.png");
+            if (curbTex != null) curbMat.mainTexture = curbTex;
+            curbMat.color = curbTint;
 
-            Material roadMat = new Material(srpShader);
-            roadMat.color = roadColor;
-
-            Material centerMat = new Material(srpShader);
-            centerMat.color = new Color(1f, 0.88f, 0.25f, 0.95f);
-
-            // 1. Curbs / Shoulder (Width 16f, Z = 0.04f, SortingOrder = -10)
             GameObject curbObj = new GameObject("Racetrack_Curbs");
             curbObj.transform.SetParent(parent, false);
-            curbObj.transform.localPosition = new Vector3(0, 0, 0.04f);
             LineRenderer clr = curbObj.AddComponent<LineRenderer>();
             clr.useWorldSpace = true;
             clr.loop = true;
-            clr.numCornerVertices = 4;
-            clr.numCapVertices = 4;
-            clr.startWidth = 16f;
-            clr.endWidth = 16f;
-            clr.sortingOrder = -10;
+            clr.numCornerVertices = 6;
+            clr.numCapVertices = 6;
+            clr.startWidth = 15.8f;
+            clr.endWidth = 15.8f;
+            clr.sortingOrder = -11;
             clr.material = curbMat;
-            clr.startColor = curbColor;
-            clr.endColor = curbColor;
-            clr.positionCount = wpCoords.Length;
-            for (int i = 0; i < wpCoords.Length; i++) clr.SetPosition(i, wpCoords[i] + new Vector3(0, 0, 0.04f));
+            clr.textureMode = LineTextureMode.Tile;
+            clr.startColor = curbTint;
+            clr.endColor = curbTint;
+            clr.positionCount = smoothSpline.Length;
+            for (int i = 0; i < smoothSpline.Length; i++) clr.SetPosition(i, smoothSpline[i] + new Vector3(0, 0, 0.04f));
 
-            // 2. Asphalt Roadbed (Width 13f, Z = 0.02f, SortingOrder = -8)
+            // 3. Mặt đường nhựa Asphalt hạt mịn (Width 13.4f, SortingOrder = -9)
+            Color roadTint = new Color(0.95f, 0.96f, 0.98f, 1f);
+            Material roadMat = new Material(srpShader);
+            Texture2D roadTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_AsphaltTile.png");
+            if (roadTex != null) roadMat.mainTexture = roadTex;
+            roadMat.color = roadTint;
+
             GameObject roadObj = new GameObject("Racetrack_Asphalt");
             roadObj.transform.SetParent(parent, false);
-            roadObj.transform.localPosition = new Vector3(0, 0, 0.02f);
             LineRenderer rlr = roadObj.AddComponent<LineRenderer>();
             rlr.useWorldSpace = true;
             rlr.loop = true;
-            rlr.numCornerVertices = 4;
-            rlr.numCapVertices = 4;
-            rlr.startWidth = 13f;
-            rlr.endWidth = 13f;
-            rlr.sortingOrder = -8;
+            rlr.numCornerVertices = 6;
+            rlr.numCapVertices = 6;
+            rlr.startWidth = 13.4f;
+            rlr.endWidth = 13.4f;
+            rlr.sortingOrder = -9;
             rlr.material = roadMat;
-            rlr.startColor = roadColor;
-            rlr.endColor = roadColor;
-            rlr.positionCount = wpCoords.Length;
-            for (int i = 0; i < wpCoords.Length; i++) rlr.SetPosition(i, wpCoords[i] + new Vector3(0, 0, 0.02f));
+            rlr.textureMode = LineTextureMode.Tile;
+            rlr.startColor = roadTint;
+            rlr.endColor = roadTint;
+            rlr.positionCount = smoothSpline.Length;
+            for (int i = 0; i < smoothSpline.Length; i++) rlr.SetPosition(i, smoothSpline[i] + new Vector3(0, 0, 0.02f));
 
-            // 3. Center Marking Line (Width 0.6f, Z = 0.00f, SortingOrder = -6)
+            // 4. Vạch kẻ mép đường trắng 2 bên (White Edge Lines)
+            CreateSmoothEdgeLine(parent, smoothSpline, 6.1f, srpShader, "Road_Edge_Outer");
+            CreateSmoothEdgeLine(parent, smoothSpline, -6.1f, srpShader, "Road_Edge_Inner");
+
+            // 5. Vạch tim đường đứt đoạn (Center Marking Line, SortingOrder = -7)
+            Material centerMat = new Material(srpShader);
+            Texture2D dashTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_RoadDashed.png");
+            if (dashTex != null) centerMat.mainTexture = dashTex;
+            Color yellowMarking = new Color(1f, 0.90f, 0.28f, 0.95f);
+            centerMat.color = yellowMarking;
+
             GameObject centerObj = new GameObject("Racetrack_CenterLine");
             centerObj.transform.SetParent(parent, false);
-            centerObj.transform.localPosition = Vector3.zero;
             LineRenderer cnlr = centerObj.AddComponent<LineRenderer>();
             cnlr.useWorldSpace = true;
             cnlr.loop = true;
-            cnlr.numCornerVertices = 2;
-            cnlr.numCapVertices = 2;
-            cnlr.startWidth = 0.6f;
-            cnlr.endWidth = 0.6f;
-            cnlr.sortingOrder = -6;
+            cnlr.numCornerVertices = 4;
+            cnlr.numCapVertices = 4;
+            cnlr.startWidth = 0.55f;
+            cnlr.endWidth = 0.55f;
+            cnlr.sortingOrder = -7;
             cnlr.material = centerMat;
-            Color yellowMarking = new Color(1f, 0.88f, 0.25f, 0.95f);
+            cnlr.textureMode = LineTextureMode.Tile;
             cnlr.startColor = yellowMarking;
             cnlr.endColor = yellowMarking;
-            cnlr.positionCount = wpCoords.Length;
-            for (int i = 0; i < wpCoords.Length; i++) cnlr.SetPosition(i, wpCoords[i]);
+            cnlr.positionCount = smoothSpline.Length;
+            for (int i = 0; i < smoothSpline.Length; i++) cnlr.SetPosition(i, smoothSpline[i]);
+
+            // 6. Đặt 6 Dải Tăng Tốc Zing Speed (SpeedBoostPad) dọc đường đua
+            GrandPrixTrackBuilder.CreateGrandPrixBoostPads(parent, smoothSpline);
+
+            // 7. Đặt Mũi tên chỉ hướng trên mặt đường & Biển báo Chevron góc cua & Đèn đường
+            DecorateTrackWithMarkingsAndProps(parent, smoothSpline);
+        }
+
+        private static void CreateSmoothEdgeLine(Transform parent, Vector3[] spline, float offsetDist, Shader shader, string name)
+        {
+            GameObject edgeObj = new GameObject(name);
+            edgeObj.transform.SetParent(parent, false);
+            var elr = edgeObj.AddComponent<LineRenderer>();
+            elr.useWorldSpace = true;
+            elr.loop = true;
+            elr.numCornerVertices = 4;
+            elr.numCapVertices = 4;
+            elr.startWidth = 0.32f;
+            elr.endWidth = 0.32f;
+            elr.sortingOrder = -8;
+            Material lineMat = new Material(shader) { color = new Color(0.95f, 0.95f, 0.95f, 0.9f) };
+            elr.material = lineMat;
+            elr.positionCount = spline.Length;
+
+            int n = spline.Length;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 pPrev = spline[(i - 1 + n) % n];
+                Vector3 pNext = spline[(i + 1) % n];
+                Vector3 forward = (pNext - pPrev).normalized;
+                Vector3 normal = new Vector3(-forward.y, forward.x, 0f);
+                elr.SetPosition(i, spline[i] + normal * offsetDist + new Vector3(0, 0, 0.01f));
+            }
+        }
+
+        private static void DecorateTrackWithMarkingsAndProps(Transform parent, Vector3[] spline)
+        {
+            if (spline == null || spline.Length < 12) return;
+
+            GameObject decoRoot = new GameObject("Track_ProDecorations");
+            decoRoot.transform.SetParent(parent, false);
+
+            Sprite arrowStraight = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Road_markings", "Marking_ArrowStraight");
+            Sprite arrowTurn = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Road_markings", "Marking_ArrowTurn");
+            Sprite chevronSprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_ChevronSign.png");
+            Sprite treeSprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_Tree.png");
+            Sprite pitBuildingSprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_RedSmallBuilding.png");
+
+            int n = spline.Length;
+            for (int i = 0; i < n; i += 4)
+            {
+                Vector3 pPrev = spline[(i - 1 + n) % n];
+                Vector3 pNext = spline[(i + 1) % n];
+                Vector3 fwd = (pNext - pPrev).normalized;
+                Vector3 normal = new Vector3(-fwd.y, fwd.x, 0f);
+                float angleDeg = Mathf.Atan2(fwd.y, fwd.x) * Mathf.Rad2Deg;
+                float rotZ = angleDeg - 90f;
+
+                Vector3 pAhead = spline[(i + 4) % n];
+                Vector3 fwdAhead = (pAhead - spline[i]).normalized;
+                float crossZ = fwd.x * fwdAhead.y - fwd.y * fwdAhead.x;
+
+                // Mũi tên chỉ hướng trên mặt đường
+                if (Mathf.Abs(crossZ) > 0.18f && arrowTurn != null)
+                {
+                    GameObject arr = new GameObject($"RoadArrow_Turn_{i:D2}");
+                    arr.transform.SetParent(decoRoot.transform, false);
+                    arr.transform.position = spline[i] + new Vector3(0, 0, -0.01f);
+                    arr.transform.rotation = Quaternion.Euler(0, 0, rotZ);
+                    arr.transform.localScale = new Vector3(crossZ > 0 ? -2.2f : 2.2f, 2.2f, 1f);
+                    var sr = arr.AddComponent<SpriteRenderer>();
+                    sr.sprite = arrowTurn;
+                    sr.sortingOrder = -7;
+
+                    // Biển báo Chevron bên lề ngoài khúc cua (cách tim đường 10.8m an toàn)
+                    if (chevronSprite != null)
+                    {
+                        Vector3 signPos = spline[i] + (crossZ > 0 ? -normal : normal) * 10.8f;
+                        if (GetDistanceToPolyline(signPos, spline) >= 9.8f)
+                        {
+                            GameObject sign = new GameObject($"ChevronSign_{i:D2}");
+                            sign.transform.SetParent(decoRoot.transform, false);
+                            sign.transform.position = signPos;
+                            sign.transform.rotation = Quaternion.Euler(0, 0, angleDeg);
+                            sign.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
+                            var ssr = sign.AddComponent<SpriteRenderer>();
+                            ssr.sprite = chevronSprite;
+                            ssr.sortingOrder = 5;
+                        }
+                    }
+                }
+                else if (arrowStraight != null && i % 8 == 0)
+                {
+                    GameObject arr = new GameObject($"RoadArrow_Straight_{i:D2}");
+                    arr.transform.SetParent(decoRoot.transform, false);
+                    arr.transform.position = spline[i] + new Vector3(0, 0, -0.01f);
+                    arr.transform.rotation = Quaternion.Euler(0, 0, rotZ);
+                    arr.transform.localScale = new Vector3(2.1f, 2.1f, 1f);
+                    var sr = arr.AddComponent<SpriteRenderer>();
+                    sr.sprite = arrowStraight;
+                    sr.sortingOrder = -7;
+                }
+
+                // Cây xanh ven đường (cách tim đường 14.5m an toàn)
+                if (i % 8 == 0 && treeSprite != null)
+                {
+                    Vector3 treePos = spline[i] - normal * 14.5f;
+                    if (GetDistanceToPolyline(treePos, spline) >= 13.0f)
+                    {
+                        GameObject tObj = new GameObject($"Roadside_Tree_{i:D2}");
+                        tObj.transform.SetParent(decoRoot.transform, false);
+                        tObj.transform.position = treePos;
+                        tObj.transform.localScale = new Vector3(0.42f, 0.42f, 1f);
+                        var tsr = tObj.AddComponent<SpriteRenderer>();
+                        tsr.sprite = treeSprite;
+                        tsr.sortingOrder = 9;
+                    }
+                }
+            }
+
+            // Đặt Tòa nhà Điều hành Pit Stop bên cạnh đường xuất phát (X = -18, Y = 18 - an toàn ngoài đường đua)
+            if (pitBuildingSprite != null)
+            {
+                Vector3 pitPos = new Vector3(-18f, 18f, 0f);
+                if (GetDistanceToPolyline(pitPos, spline) >= 12.5f)
+                {
+                    GameObject pitObj = new GameObject("PitStop_ControlBuilding");
+                    pitObj.transform.SetParent(decoRoot.transform, false);
+                    pitObj.transform.position = pitPos;
+                    pitObj.transform.rotation = Quaternion.Euler(0, 0, 90f);
+                    pitObj.transform.localScale = Vector3.one;
+                    var gsr = pitObj.AddComponent<SpriteRenderer>();
+                    gsr.sprite = pitBuildingSprite;
+                    gsr.sortingOrder = 6;
+                }
+            }
         }
 
         private static TextMeshProUGUI CreateTMPText(Transform parent, string name, string content, Vector2 size, float fontSize, Color color, TextAlignmentOptions align = TextAlignmentOptions.Center)

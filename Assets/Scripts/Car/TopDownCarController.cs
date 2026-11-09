@@ -90,16 +90,47 @@ namespace Worlzz.Car
         private float draftingCooldown;
         private bool isDrafting;
 
+        // Kỹ năng Zing Speed (QQ Speed / Speed Drifters): N2O Gauge, Double Jet (W-W), WCW & CWW Boost
+        public const int MAX_N2O_TANKS = 2;
+        private float n2oGauge; // 0% -> 100%
+        private int storedN2OTanks; // Tối đa 2 bình N2O đỏ
+        private float jetWindowTimer;
+        private int jetComboStep; // 0: chưa phun, 1: Tiểu phun đơn (Single Jet), 2: Phun khí đôi (Double Jet)
+        private float n2oTankTimer;
+        private bool isN2OTankActive;
+        private bool isWcwActive;
+        private bool isCwwActive;
+        private float lastDriftSteerSign;
+        private string activeTechniqueName = string.Empty;
+        private float activeTechniqueTimer;
+        private float trackBaseSpeedMultiplier = 1.0f;
+        private float trackBaseGripMultiplier = 1.0f;
+
         public int CurrentDriftTier => currentDriftTier;
         public float DriftDuration => driftDuration;
         public bool IsStalled => stallTimer > 0f;
         public bool IsDrafting => isDrafting;
         public float DraftingProgress => Mathf.Clamp01(draftingTimer / 1.35f);
 
+        // Zing Speed Telemetry Properties
+        public float N2OGauge => n2oGauge;
+        public int StoredN2OTanks => storedN2OTanks;
+        public int MaxN2OTanks => MAX_N2O_TANKS;
+        public bool IsDoubleJetWindowOpen => jetWindowTimer > 0f;
+        public float DoubleJetWindowRemaining => Mathf.Max(0f, jetWindowTimer);
+        public int CurrentJetComboStep => jetComboStep;
+        public bool IsN2OTankActive => isN2OTankActive;
+        public bool IsWCWBoostActive => isWcwActive;
+        public bool IsCWWBoostActive => isCwwActive;
+        public string ActiveZingTechniqueName => activeTechniqueTimer > 0f ? activeTechniqueName : string.Empty;
+        public float ActiveZingTechniqueTimer => Mathf.Max(0f, activeTechniqueTimer);
+
         public static event System.Action<TopDownCarController, int> OnMiniTurboBoostTriggered;
         public static event System.Action<TopDownCarController> OnRocketStartTriggered;
         public static event System.Action<TopDownCarController> OnEngineStallTriggered;
         public static event System.Action<TopDownCarController> OnDraftingBoostTriggered;
+        public static event System.Action<TopDownCarController, int> OnN2OTankCharged;
+        public static event System.Action<TopDownCarController> OnCWWBoostTriggered;
 
         #region Public Properties / Telemetry
         /// <summary>
@@ -271,19 +302,26 @@ namespace Worlzz.Car
 
             UpdateWheelVisuals();
             UpdateDriftMiniTurbo();
+            UpdateZingSpeedMechanics();
             UpdateRocketStartDetection();
             UpdateDrafting();
         }
 
-        #region Kỹ năng 1: Drift Mini-Turbo (Mario Kart Drift Sparks)
+        #region Kỹ năng 1: Drift Mini-Turbo (Mario Kart Drift Sparks) & Nạp N2O Zing Speed
         private void UpdateDriftMiniTurbo()
         {
-            // Điều kiện nạp Mini-Turbo: Giữ nút Drift (Shift), xe đang chạy (> 4.5 m/s) và đang đánh lái ôm cua
-            bool isDrifting = isHandbrake && CurrentSpeed > 4.5f && Mathf.Abs(currentInput.x) > 0.2f;
+            // Điều kiện nạp Mini-Turbo & N2O: Giữ nút Drift (Shift), xe đang chạy (> 4.0 m/s) và đang đánh lái ôm cua
+            bool isDrifting = isHandbrake && CurrentSpeed > 4.0f && Mathf.Abs(currentInput.x) > 0.15f;
 
             if (isDrifting)
             {
                 driftDuration += Time.deltaTime;
+                lastDriftSteerSign = Mathf.Sign(currentInput.x);
+
+                // Tích khí N2O tự động theo chuẩn Zing Speed (dựa trên tốc độ và độ văng ngang)
+                float slipBonus = Mathf.Clamp(Mathf.Abs(LateralVelocity) * 2.5f, 0f, 22f);
+                float chargeRate = 42f + slipBonus;
+                AddN2OGauge(chargeRate * Time.deltaTime);
 
                 int newTier = 0;
                 if (driftDuration >= 2.5f) newTier = 3;      // Tím: Ultra Mini-Turbo
@@ -300,6 +338,19 @@ namespace Worlzz.Car
             }
             else
             {
+                // Khi người chơi nhả phanh tay sau khi giữ Drift >= 0.40s: Mở cửa sổ Phun Khí Đôi (Double Jet W-W) kiểu Zing Speed!
+                if (driftDuration >= 0.40f)
+                {
+                    jetWindowTimer = 0.85f;
+                    jetComboStep = 0;
+
+                    // Kiểm tra kỹ thuật Đoạn Khí Drift (Snap Drift): Bẻ ngược lái ngay lúc nhả Drift để ngắt văng ngang
+                    if (Mathf.Abs(currentInput.x) > 0.25f && lastDriftSteerSign != 0f && Mathf.Sign(currentInput.x) != lastDriftSteerSign)
+                    {
+                        ExecuteSnapDrift();
+                    }
+                }
+
                 // Khi người chơi nhả phanh tay (Drift Release): Phóng vọt cú bứt tốc theo cấp độ đã nạp!
                 if (currentDriftTier > 0)
                 {
@@ -315,6 +366,211 @@ namespace Worlzz.Car
                 driftDuration = 0f;
                 currentDriftTier = 0;
                 lastNotifiedDriftTier = 0;
+            }
+        }
+        #endregion
+
+        #region Kỹ năng 1B: Cơ Chế Đua Zing Speed (N2O Gauge, Double Jet W-W, WCW & CWW Combo, Snap Drift)
+        private void UpdateZingSpeedMechanics()
+        {
+            if (activeTechniqueTimer > 0f)
+            {
+                activeTechniqueTimer -= Time.deltaTime;
+            }
+
+            if (jetWindowTimer > 0f)
+            {
+                jetWindowTimer -= Time.deltaTime;
+                if (jetWindowTimer <= 0f)
+                {
+                    jetComboStep = 0;
+                }
+            }
+
+            if (n2oTankTimer > 0f)
+            {
+                n2oTankTimer -= Time.deltaTime;
+                if (n2oTankTimer <= 0f)
+                {
+                    isN2OTankActive = false;
+                    isWcwActive = false;
+                    isCwwActive = false;
+                }
+            }
+
+            // Hỗ trợ AI Bot tự động thi triển kỹ năng Zing Speed (Double Jet & CWW Boost) trên đoạn thẳng
+            if (TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled)
+            {
+                if (jetWindowTimer > 0.2f && jetComboStep < 2 && Mathf.Abs(currentInput.x) < 0.35f)
+                {
+                    TriggerJetBoostTap();
+                }
+                if (storedN2OTanks > 0 && !isN2OTankActive && CurrentSpeed > 12f && Mathf.Abs(currentInput.x) < 0.2f)
+                {
+                    ActivateStoredN2O();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cộng thanh năng lượng N2O (0..100%). Khi chạm ngưỡng 100%, tự động đóng gói thành 1 Bình N2O Đỏ (tối đa 2 bình).
+        /// </summary>
+        public void AddN2OGauge(float amount)
+        {
+            if (amount <= 0f) return;
+            n2oGauge += amount;
+
+            while (n2oGauge >= 100f)
+            {
+                if (storedN2OTanks < MAX_N2O_TANKS)
+                {
+                    n2oGauge -= 100f;
+                    storedN2OTanks++;
+                    Worlzz.Audio.AudioManager.Instance?.PlayPickup(transform.position);
+                    ShowZingTechniquePopup($"🧪 NẠP ĐẦY BÌNH N2O ({storedN2OTanks}/{MAX_N2O_TANKS})!", 1.5f);
+                    OnN2OTankCharged?.Invoke(this, storedN2OTanks);
+                }
+                else
+                {
+                    n2oGauge = 100f;
+                    break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Kích hoạt Tiểu Phun / Phun Khí Đôi (Double Jet W-W) khi người chơi nhấp phím [W] sau khi thoát cua Drift.
+        /// Nếu đang có Bình N2O Đỏ hoạt động, tự động tiến hóa thành tổ hợp WCW hoặc CWW Boost!
+        /// </summary>
+        public bool TriggerJetBoostTap()
+        {
+            if (jetWindowTimer <= 0f) return false;
+
+            if (jetComboStep == 0)
+            {
+                jetComboStep = 1;
+                jetWindowTimer = 0.75f; // Gia hạn cửa sổ để bấm nhịp W thứ 2
+
+                if (isN2OTankActive)
+                {
+                    isWcwActive = true;
+                    ApplyNitro(18f, 1.45f, 2.8f);
+                    ShowZingTechniquePopup("⚡ TỔ HỢP WCW BOOST (145% SPEED)!", 2.0f);
+                }
+                else
+                {
+                    ApplyNitro(11.5f, 1.25f, 0.9f);
+                    ShowZingTechniquePopup("💨 TIỂU PHUN (SINGLE JET)!", 1.2f);
+                }
+
+                Worlzz.Audio.AudioManager.Instance?.PlayMiniTurboRelease(transform.position, 2);
+                return true;
+            }
+            else if (jetComboStep == 1)
+            {
+                jetComboStep = 2;
+                jetWindowTimer = 0.55f; // Vẫn cho phép bấm N2O muộn để thành WCW
+
+                if (isN2OTankActive)
+                {
+                    isCwwActive = true;
+                    isWcwActive = false;
+                    ApplyNitro(26f, 1.54f, 3.2f);
+                    ShowZingTechniquePopup("🌈 SIÊU TỔ HỢP CWW BOOST (154% MAX OVERDRIVE)!", 2.6f);
+                    OnCWWBoostTriggered?.Invoke(this);
+                }
+                else
+                {
+                    ApplyNitro(17.5f, 1.35f, 1.3f);
+                    ShowZingTechniquePopup("🔥 PHUN KHÍ ĐÔI (DOUBLE JET W-W)!", 1.7f);
+                }
+
+                Worlzz.Audio.AudioManager.Instance?.PlayMiniTurboRelease(transform.position, 3);
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Kích hoạt 1 Bình N2O Đỏ đang dự trữ (Phím E / LeftCtrl / Space).
+        /// Kết hợp với cửa sổ Double Jet để tạo thành WCW hoặc CWW Boost chuẩn Zing Speed!
+        /// </summary>
+        public bool ActivateStoredN2O()
+        {
+            if (storedN2OTanks <= 0) return false;
+
+            storedN2OTanks--;
+            isN2OTankActive = true;
+            n2oTankTimer = 3.0f;
+
+            if (jetComboStep >= 2)
+            {
+                isCwwActive = true;
+                isWcwActive = false;
+                ApplyNitro(26f, 1.54f, 3.2f);
+                ShowZingTechniquePopup("🌈 SIÊU TỔ HỢP CWW BOOST (154% MAX OVERDRIVE)!", 2.6f);
+                OnCWWBoostTriggered?.Invoke(this);
+            }
+            else if (jetComboStep == 1)
+            {
+                isWcwActive = true;
+                jetWindowTimer = Mathf.Max(jetWindowTimer, 0.75f); // Cho phép bồi thêm nhịp W thứ 2 để lên CWW
+                ApplyNitro(20f, 1.45f, 2.8f);
+                ShowZingTechniquePopup("⚡ TỔ HỢP WCW BOOST (145% SPEED)!", 2.2f);
+            }
+            else
+            {
+                if (jetWindowTimer > 0f)
+                {
+                    jetWindowTimer = Mathf.Max(jetWindowTimer, 0.85f); // Bấm C trước, sẵn sàng bấm W-W để lên CWW!
+                }
+                ApplyNitro(20f, 1.38f, 2.8f);
+                ShowZingTechniquePopup("🚀 BUNG BÌNH N2O ĐỎ (138% SPEED)!", 1.8f);
+            }
+
+            Worlzz.Audio.AudioManager.Instance?.PlayNitro(transform.position);
+            return true;
+        }
+
+        /// <summary>
+        /// Kỹ thuật Đoạn Khí Drift (Snap Drift): Thu hồi lập tức vận tốc trượt ngang chuyển thành vận tốc tiến + thưởng N2O.
+        /// </summary>
+        public void ExecuteSnapDrift()
+        {
+            EnsureComponents();
+            float preservedSpeed = Mathf.Max(ForwardVelocity, CurrentSpeed * 0.92f);
+            Velocity = transform.up * preservedSpeed;
+            AddN2OGauge(18f);
+            ShowZingTechniquePopup("💨 ĐOẠN KHÍ DRIFT (SNAP DRIFT +18% N2O)!", 1.6f);
+        }
+
+        /// <summary>
+        /// Kích hoạt khi xe cán qua Dải Tăng Tốc (SpeedBoostPad) trên mặt đường đua.
+        /// </summary>
+        public void TriggerBoostPad(float impulse = 22f, float speedMult = 1.40f, float duration = 1.4f, float n2oBonus = 25f)
+        {
+            ApplyNitro(impulse, speedMult, duration);
+            AddN2OGauge(n2oBonus);
+            ShowZingTechniquePopup("⚡ DẢI TĂNG TỐC (+25% N2O)!", 1.3f);
+            Worlzz.Audio.AudioManager.Instance?.PlayNitro(transform.position);
+        }
+
+        public void ShowZingTechniquePopup(string title, float duration = 1.6f)
+        {
+            activeTechniqueName = title;
+            activeTechniqueTimer = duration;
+        }
+
+        private void OnCollisionEnter2D(Collision2D collision)
+        {
+            // Phạt hao hụt 25% khí N2O đang nạp dở nếu va đập mạnh vào tường trong lúc đang Drift (chuẩn Zing Speed)
+            if (isHandbrake && n2oGauge > 5f && collision.relativeVelocity.magnitude > 6f)
+            {
+                if (collision.collider != null && collision.collider.GetComponentInParent<TopDownCarController>() == null)
+                {
+                    n2oGauge = Mathf.Max(0f, n2oGauge - 25f);
+                }
             }
         }
         #endregion
@@ -495,12 +751,23 @@ namespace Worlzz.Car
         }
 
         /// <summary>
-        /// Thay đổi thông số mặt đường (dùng cho bãi cỏ, cát lún, đường nhựa).
+        /// Thay đổi thông số mặt đường cục bộ (dùng cho bãi cỏ, cát lún, đường nhựa).
         /// </summary>
         public void SetSurfaceModifier(float speedMultiplier, float driftMultiplier)
         {
-            surfaceSpeedMultiplier = Mathf.Clamp(speedMultiplier, 0.1f, 1.5f);
-            surfaceDriftMultiplier = Mathf.Clamp(driftMultiplier, 0.5f, 1.5f);
+            surfaceSpeedMultiplier = Mathf.Clamp(speedMultiplier * trackBaseSpeedMultiplier, 0.1f, 1.5f);
+            surfaceDriftMultiplier = Mathf.Clamp(driftMultiplier * trackBaseGripMultiplier, 0.5f, 1.5f);
+        }
+
+        /// <summary>
+        /// Áp dụng đặc tính vật lý mặt đường theo Chủ đề Bản đồ (Băng trơn Bắc Cực, Cát Sa Mạc, Đường Từ Trường Cyberpunk).
+        /// </summary>
+        public void SetTrackBasePhysics(float baseSpeedMult, float baseDriftMult)
+        {
+            trackBaseSpeedMultiplier = Mathf.Clamp(baseSpeedMult, 0.7f, 1.25f);
+            trackBaseGripMultiplier = Mathf.Clamp(baseDriftMult, 0.8f, 1.25f);
+            surfaceSpeedMultiplier = trackBaseSpeedMultiplier;
+            surfaceDriftMultiplier = trackBaseGripMultiplier;
         }
 
         private void FixedUpdate()

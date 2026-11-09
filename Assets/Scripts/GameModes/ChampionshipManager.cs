@@ -112,6 +112,7 @@ namespace Worlzz.GameModes
         {
             if (CurrentTrack == null) return;
 
+            TrackDatabase.ActiveTrackId = CurrentTrack.trackId;
             OnRoundStarted?.Invoke(CurrentCup, CurrentRound + 1);
             if (GameSceneLoader.Instance != null)
             {

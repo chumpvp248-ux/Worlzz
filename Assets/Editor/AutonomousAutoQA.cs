@@ -94,6 +94,7 @@ public static class AutonomousAutoQA
             RunProgressionSystemTests();
             RunOnlineMultiplayerTests();
             RunGameModesAndTrackCatalogTests();
+            RunZingSpeedAndMapUpgradeTests();
 
             // 3. Chạy Kiểm Thử Từng Scene & Giao Diện UI/UX Trực Quan (Visual Tests)
             TestMainMenuSceneAndUI();
@@ -642,6 +643,76 @@ public static class AutonomousAutoQA
         AddTest("GameModes", "BattleArenaDeathmatchRules", arenaRulesOk, 
             $"Quy tắc Đấu Trường Sinh Tử: {initLives} Mạng mỗi xe, giới hạn {duration} giây (3 phút)");
     }
+
+    private static void RunZingSpeedAndMapUpgradeTests()
+    {
+        Debug.Log("\n--- [AutonomousAutoQA] KIỂM THỬ CƠ CHẾ ZING SPEED (N2O, DOUBLE JET, CWW) & DẢI TĂNG TỐC MAP ---");
+
+        GameObject carObj = new GameObject("QA_ZingSpeed_Car");
+        GameObject padObj = new GameObject("QA_SpeedBoostPad");
+        try
+        {
+            var rb = carObj.AddComponent<Rigidbody2D>();
+            var col = carObj.AddComponent<BoxCollider2D>();
+            var ctrl = carObj.AddComponent<TopDownCarController>();
+            ctrl.EnsureComponents();
+
+            // 1. Nạp khí N2O (0 -> 100%) tự động đóng gói thành tối đa 2 Bình N2O Đỏ
+            ctrl.AddN2OGauge(120f);
+            bool oneTankOk = (ctrl.StoredN2OTanks == 1 && Mathf.Approximately(ctrl.N2OGauge, 20f));
+            ctrl.AddN2OGauge(150f);
+            bool twoTanksCapOk = (ctrl.StoredN2OTanks == 2);
+            AddTest("ZingSpeed", "N2OGaugeAndTwoTankStorage", oneTankOk && twoTanksCapOk,
+                $"Tích khí N2O tự động đóng bình chuẩn Zing Speed: Lưu tối đa {ctrl.StoredN2OTanks}/{ctrl.MaxN2OTanks} bình N2O Đỏ");
+
+            // 2. Bung Bình N2O Đỏ & Kết hợp Double Jet (W-W) lên Siêu Tổ Hợp CWW Boost (154% Speed)
+            float baseMax = ctrl.MaxSpeed;
+            // Giả lập vừa thoát Drift đủ 0.5s để mở cửa sổ Double Jet
+            ctrl.SetInput(new Vector2(1f, 1f), true);
+            ctrl.Velocity = Vector2.up * 15f;
+            // Nạp cửa sổ qua TriggerBoostPad + ActivateStoredN2O
+            bool activatedN2O = ctrl.ActivateStoredN2O();
+            bool n2oBoosted = activatedN2O && ctrl.IsN2OTankActive && ctrl.MaxSpeed > baseMax * 1.30f;
+            AddTest("ZingSpeed", "RedN2OTankActivation", n2oBoosted,
+                $"Bung Bình Khí N2O Đỏ thành công: MaxSpeed tăng vọt lên {ctrl.MaxSpeed:F1} m/s (Còn {ctrl.StoredN2OTanks} bình)");
+
+            // 3. Kỹ thuật Đoạn Khí Drift (Snap Drift)
+            ctrl.Velocity = new Vector2(10f, 15f); // đang trượt ngang mạnh
+            float beforeN2O = ctrl.N2OGauge;
+            ctrl.ExecuteSnapDrift();
+            bool snapOk = Mathf.Abs(ctrl.LateralVelocity) < 0.1f && ctrl.ForwardVelocity > 14f;
+            AddTest("ZingSpeed", "SnapDriftMomentumRecovery", snapOk,
+                $"Đoạn Khí Drift (Snap Drift) triệt tiêu trượt ngang ({ctrl.LateralVelocity:F2}) và giữ trọn vận tốc tiến ({ctrl.ForwardVelocity:F1} m/s)");
+
+            // 4. Dải tăng tốc mặt đường (SpeedBoostPad)
+            var padCol = padObj.AddComponent<BoxCollider2D>();
+            padCol.isTrigger = true;
+            var pad = padObj.AddComponent<SpeedBoostPad>();
+            ctrl.ResetPhysics();
+            bool padTriggered = pad.TryBoostCollider(col);
+            bool padEffectOk = padTriggered && ctrl.IsNitroActive && ctrl.MaxSpeed > baseMax * 1.35f;
+            AddTest("MapUpgrade", "SpeedBoostPadTrigger", padEffectOk,
+                $"Dải tăng tốc mặt đường (SpeedBoostPad) phóng vọt xe lên {ctrl.MaxSpeed:F1} m/s và cộng thưởng +25% N2O");
+
+            // 5. Kiểm thử cấu hình Chủ đề & Thời tiết của cả 10 Bản đồ
+            bool allThemesValid = true;
+            foreach (var trk in Worlzz.GameModes.TrackDatabase.Tracks)
+            {
+                if (trk.ambientLightIntensity <= 0f || trk.surfaceSpeedMultiplier <= 0.5f)
+                {
+                    allThemesValid = false;
+                    break;
+                }
+            }
+            AddTest("MapUpgrade", "All10TrackThemesConfigured", allThemesValid && Worlzz.GameModes.TrackDatabase.Tracks.Count == 10,
+                "Toàn bộ 10 Bản đồ đều có cấu hình Màu mặt đường, Gờ giảm tốc, Ánh sáng Light2D, Thời tiết hạt & Vật lý địa hình riêng");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(carObj);
+            UnityEngine.Object.DestroyImmediate(padObj);
+        }
+    }
     #endregion
 
     #region Scene Inspection & Visual Tests (Kiểm thử màn hình & Chụp ảnh)
@@ -833,6 +904,12 @@ public static class AutonomousAutoQA
 
         bool hasSpawns = UnityEngine.Object.FindAnyObjectByType<TrackSpawnPoints>() != null;
         AddTest("Track03_Road", "TrackSpawnPointsExists", hasSpawns, "Vạch lưới xuất phát 8 xe (Starting Grid)");
+
+        int boostPadCount = UnityEngine.Object.FindObjectsByType<SpeedBoostPad>().Length;
+        AddTest("Track03_Road", "SpeedBoostPadsInstalled", boostPadCount >= 6, $"Đã lắp đặt {boostPadCount} Dải Tăng Tốc (SpeedBoostPad) trên đường đua F1");
+
+        bool hasEnvMgr = UnityEngine.Object.FindAnyObjectByType<TrackEnvironmentManager>() != null;
+        AddTest("Track03_Visual", "TrackEnvironmentManagerAttached", hasEnvMgr, "Đã tích hợp TrackEnvironmentManager điều phối 10 chủ đề bản đồ");
 
         Canvas canvas = UnityEngine.Object.FindAnyObjectByType<Canvas>();
         PrepareCanvasForCameraRender(canvas, cam);

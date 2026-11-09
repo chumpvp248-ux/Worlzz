@@ -86,6 +86,7 @@ namespace Worlzz.GameModes
             IsArenaActive = true;
             IsMatchFinished = false;
             TimeRemaining = MATCH_DURATION;
+            TrackDatabase.ActiveTrackId = "arena_01_colosseum";
 
             combatants.Clear();
             combatants.Add(new ArenaCombatant(0, "Bạn (Người chơi)", true));

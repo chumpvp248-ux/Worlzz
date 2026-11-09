@@ -1600,6 +1600,140 @@ namespace Worlzz.UI
                 };
                 DrawShadowedLabel(new Rect(dX, dY, dW, dH), $"💨 NÚP GIÓ (DRAFTING)... {prog * 100f:F0}%", dfStyle, Color.white, Color.black);
             }
+
+            // 4. Bảng Thanh Nạp Khí N2O & Bình Khí N2O Dự Trữ Chuẩn Zing Speed
+            DrawZingSpeedN2OPanelGUI();
+        }
+
+        private void DrawZingSpeedN2OPanelGUI()
+        {
+            if (localCarController == null) return;
+
+            float minimapReservedWidth = 210f;
+            float spacing = 16f;
+            float panelW = 195f;
+            float panelH = 66f;
+            float panelX = Screen.width - minimapReservedWidth - panelW - spacing;
+            float panelY = Screen.height - 118f - 20f - panelH - 8f;
+
+            // Nếu đang có pill trạng thái nổi trên đồng hồ tốc độ thì đẩy bảng N2O lên 36px để không đè nhau
+            if ((localCarWeapon != null && localCarWeapon.IsStarmanActive) ||
+                localCarController.IsNitroActive || localCarController.IsSkidding)
+            {
+                panelY -= 38f;
+            }
+
+            float n2oPct = Mathf.Clamp(localCarController.N2OGauge, 0f, 100f);
+            int tanks = localCarController.StoredN2OTanks;
+            int maxTanks = localCarController.MaxN2OTanks;
+
+            Color borderCol = tanks > 0 ? new Color(1f, 0.35f, 0.25f, 0.95f) : new Color(0.15f, 0.65f, 0.95f, 0.85f);
+            if (localCarController.IsCWWBoostActive)
+            {
+                borderCol = Color.HSVToRGB(Mathf.PingPong(Time.unscaledTime * 3f, 1f), 0.9f, 1f);
+            }
+
+            DrawBeveledBox(new Rect(panelX, panelY, panelW, panelH), new Color(0.05f, 0.08f, 0.15f, 0.94f), borderCol, 2);
+
+            // Thanh nạp N2O (0% -> 100%)
+            Rect barBg = new Rect(panelX + 8f, panelY + 8f, panelW - 16f, 18f);
+            GUI.color = new Color(0.08f, 0.12f, 0.20f, 0.95f);
+            GUI.DrawTexture(barBg, Texture2D.whiteTexture);
+
+            Color fillCol = n2oPct > 80f ? new Color(1f, 0.3f, 0.2f, 0.95f) :
+                            (n2oPct > 45f ? new Color(1f, 0.82f, 0.15f, 0.95f) : new Color(0.05f, 0.88f, 1f, 0.95f));
+            GUI.color = fillCol;
+            GUI.DrawTexture(new Rect(barBg.x + 2f, barBg.y + 2f, (barBg.width - 4f) * (n2oPct / 100f), barBg.height - 4f), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            GUIStyle barLabelStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter
+            };
+            DrawShadowedLabel(barBg, $"⚡ TÍCH KHÍ N2O: {n2oPct:F0}%", barLabelStyle, Color.white, Color.black, 1);
+
+            // 2 Ô Bình N2O Đỏ Dự Trữ
+            float slotW = (panelW - 22f) * 0.5f;
+            float slotH = 28f;
+            float slotY = panelY + 31f;
+
+            for (int i = 0; i < maxTanks; i++)
+            {
+                bool hasTank = i < tanks;
+                Rect slotRect = new Rect(panelX + 8f + i * (slotW + 6f), slotY, slotW, slotH);
+                Color slotBg = hasTank ? new Color(0.78f, 0.12f, 0.18f, 0.95f) : new Color(0.10f, 0.14f, 0.22f, 0.8f);
+                Color slotBorder = hasTank ? new Color(1f, 0.85f, 0.2f, 1f) : new Color(0.25f, 0.32f, 0.45f, 0.7f);
+
+                DrawBeveledBox(slotRect, slotBg, slotBorder, 1);
+
+                string tankLabel = hasTank ? $"🔥 N2O #{i + 1} [E]" : $"TRỐNG #{i + 1}";
+                DrawShadowedLabel(slotRect, tankLabel, barLabelStyle, hasTank ? Color.yellow : new Color(0.6f, 0.7f, 0.8f, 0.7f), Color.black, 1);
+            }
+
+            // 5. Cửa sổ Nhắc Nhịp Phun Khí Đôi (Double Jet [W] Timing Prompt) ở chính giữa màn hình dưới
+            if (localCarController.IsDoubleJetWindowOpen)
+            {
+                float jetW = 390f;
+                float jetH = 40f;
+                float jetX = (Screen.width - jetW) * 0.5f;
+                float jetY = Screen.height - 135f;
+
+                int step = localCarController.CurrentJetComboStep;
+                Color jetBg = (step == 0) ? new Color(0.95f, 0.45f, 0.05f, 0.95f) : new Color(0.75f, 0.12f, 0.92f, 0.95f);
+                string jetMsg = (step == 0)
+                    ? "🔥 NHẤP [W] NGAY -> TIỂU PHUN / WCW BOOST! 🔥"
+                    : "🌈 NHẤP [W] LẦN 2 -> DOUBLE JET / CWW OVERDRIVE! 🌈";
+
+                DrawBeveledBox(new Rect(jetX, jetY, jetW, jetH), jetBg, Color.yellow, 2);
+
+                GUIStyle jetStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 13,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+                DrawShadowedLabel(new Rect(jetX, jetY, jetW, jetH), jetMsg, jetStyle, Color.white, Color.black, 2);
+            }
+
+            // 6. Popup Kỹ Thuật Zing Speed (SINGLE JET / DOUBLE JET / WCW / CWW / SNAP DRIFT)
+            string techName = localCarController.ActiveZingTechniqueName;
+            if (!string.IsNullOrEmpty(techName))
+            {
+                float popW = 430f;
+                float popH = 36f;
+                float popX = (Screen.width - popW) * 0.5f;
+                float popY = Screen.height - 182f;
+
+                Color popBorder = localCarController.IsCWWBoostActive ? Color.magenta : Color.cyan;
+                DrawBeveledBox(new Rect(popX, popY, popW, popH), new Color(0.06f, 0.10f, 0.22f, 0.95f), popBorder, 2);
+
+                GUIStyle popStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 14,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+                DrawShadowedLabel(new Rect(popX, popY, popW, popH), techName, popStyle, Color.yellow, Color.black, 2);
+            }
+
+            // 7. Nhãn Tên Bản Đồ & Chủ Đề Hiện Tại (Góc trên bên trái, dưới khung Lap/HP)
+            if (Worlzz.Environment.TrackEnvironmentManager.Instance != null &&
+                Worlzz.Environment.TrackEnvironmentManager.Instance.CurrentAppliedTrack != null)
+            {
+                var trk = Worlzz.Environment.TrackEnvironmentManager.Instance.CurrentAppliedTrack;
+                Rect mapBadgeRect = new Rect(20f, 150f, 290f, 26f);
+                DrawBeveledBox(mapBadgeRect, new Color(0.05f, 0.08f, 0.14f, 0.88f), trk.themeColor, 1);
+
+                GUIStyle mapStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 11,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+                DrawShadowedLabel(mapBadgeRect, $"🗺️ {trk.displayName} • {trk.themeName}", mapStyle, Color.white, Color.black, 1);
+            }
         }
         #endregion
 
@@ -1615,7 +1749,7 @@ namespace Worlzz.UI
 
             // 2. Khung hộp thoại trung tâm
             float boxW = 540f;
-            float boxH = showInGameSettings ? 530f : 470f;
+            float boxH = showInGameSettings ? 530f : 495f;
             float boxX = (Screen.width - boxW) / 2f;
             float boxY = (Screen.height - boxH) / 2f;
 
@@ -1629,11 +1763,11 @@ namespace Worlzz.UI
             GUI.color = new Color(0.12f, 0.16f, 0.24f, 0.95f);
             GUILayout.BeginVertical("box");
             GUI.color = Color.white;
-            GUILayout.Label("<b>🎮 HƯỚNG DẪN ĐIỀU KHIỂN:</b>");
-            GUILayout.Label("• <b>WASD / Phím Mũi Tên</b>: Tăng tốc, Phanh lùi, Đánh lái cua");
-            GUILayout.Label("• <b>Phím Shift / Space</b>: Phanh tay & Kéo Drift ôm cua gắt");
-            GUILayout.Label("• <b>Phím Space / E</b>: Dừng Roulette & Khai hỏa Vật phẩm");
-            GUILayout.Label("• <b>Phím M</b>: Chuyển đổi góc nhìn bản đồ Minimap");
+            GUILayout.Label("<b>🎮 HƯỚNG DẪN ĐIỀU KHIỂN & KỸ NĂNG ZING SPEED:</b>");
+            GUILayout.Label("• <b>WASD / Mũi Tên</b>: Lái xe • <b>Shift</b>: Kéo Drift ôm cua & Tích Khí N2O");
+            GUILayout.Label("• <b>Nhấp [W] + [W] sau khi thoát Drift</b>: Phun Khí Đôi (Double Jet)");
+            GUILayout.Label("• <b>Phím [E] / [Ctrl] + [W-W]</b>: Bung Bình N2O Đỏ & Siêu Tổ Hợp CWW Boost!");
+            GUILayout.Label("• <b>Phím Space</b>: Khai hỏa Vũ khí • <b>Phím M</b>: Đổi góc nhìn Minimap");
             GUILayout.Label("• <b>Phím Esc / P</b>: Mở / Đóng Menu tạm dừng này");
             GUILayout.EndVertical();
 

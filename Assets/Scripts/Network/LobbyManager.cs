@@ -319,6 +319,8 @@ namespace Worlzz.Network
                 if (msg == null) return;
 
                 selectedTrackIndex = msg.trackIndex;
+                var trkMeta = Worlzz.UI.MainMenuUI.GetTrackMetadataByMenuIndex(selectedTrackIndex);
+                Worlzz.GameModes.TrackDatabase.ActiveTrackId = trkMeta.trackId;
                 fillEmptyWithBots = msg.fillBots;
                 isCoopMode = msg.isCoop;
                 currentRoomCode = msg.roomCode;
@@ -503,12 +505,9 @@ namespace Worlzz.Network
             Debug.Log("[LobbyManager] CHỦ PHÒNG BẮT ĐẦU TRẬN ĐẤU...");
             WifiNetworkDiscovery.Instance?.StopBroadcasting();
 
-            selectedTrackName = selectedTrackIndex switch
-            {
-                0 => Worlzz.SceneManagement.GameSceneLoader.SCENE_GRAND_PRIX,
-                1 => Worlzz.SceneManagement.GameSceneLoader.SCENE_INDUSTRIAL,
-                _ => Worlzz.SceneManagement.GameSceneLoader.SCENE_CITY_CIRCUIT
-            };
+            var trkMeta = Worlzz.UI.MainMenuUI.GetTrackMetadataByMenuIndex(selectedTrackIndex);
+            Worlzz.GameModes.TrackDatabase.ActiveTrackId = trkMeta.trackId;
+            selectedTrackName = trkMeta.targetSceneName;
 
             string targetScene = selectedTrackName;
 

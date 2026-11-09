@@ -55,6 +55,7 @@ namespace Worlzz.GameModes
         {
             IsTimeTrialActive = true;
             CurrentTrackId = trackId;
+            TrackDatabase.ActiveTrackId = trackId;
             CurrentLapTime = 0f;
             currentCheckpointIdx = 0;
             LastSplitDelta = 0f;

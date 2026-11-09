@@ -150,6 +150,7 @@ namespace Worlzz.Editor
             var raceManager = raceMgrObj.AddComponent<RaceManager>();
             raceMgrObj.AddComponent<PlayerHUDController>();
             raceMgrObj.AddComponent<PostRaceUI>();
+            raceMgrObj.AddComponent<TrackEnvironmentManager>();
 
             // 5. Minimap Camera (Quan sát toàn bộ sa bàn 240x150)
             GameObject minimapObj = new GameObject("Minimap_Camera");
@@ -274,8 +275,9 @@ namespace Worlzz.Editor
             // 13b. Biển báo Chevron chỉ hướng cỡ lớn tại các góc cua
             CreateChevronTurnSigns(envRoot.transform, splinePoints);
 
-            // 14. Vật phẩm vũ khí (ItemBox) & Hòm gỗ
+            // 14. Vật phẩm vũ khí (ItemBox), Hòm gỗ & Dải Tăng Tốc Zing Speed (SpeedBoostPad)
             SpawnTrackItemsAndCrates(envRoot.transform, splinePoints);
+            CreateGrandPrixBoostPads(envRoot.transform, splinePoints);
 
             // 15. Tường bao chống văng xe khỏi bản đồ (Map Boundaries)
             CreateMapBoundaries(envRoot.transform);
@@ -289,7 +291,7 @@ namespace Worlzz.Editor
         }
 
         #region 1. Procedural Texture Generation for Track Surfaces
-        private static void GenerateProceduralGrandPrixSprites()
+        public static void GenerateProceduralGrandPrixSprites()
         {
             // A. Nền cỏ xanh lá phong cách pixel art tự nhiên (#5C7C1E)
             CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_GrassBackdrop.png", 64, 64, (x, y) =>
@@ -346,6 +348,26 @@ namespace Worlzz.Editor
                     return new Color(0.12f, 0.12f, 0.14f, 1f);
 
                 return bgYellow;
+            });
+
+            // F. Dải tăng tốc Zing Speed (SpeedBoostPad Chevron 64x32)
+            CreateProceduralTexture($"{SPRITES_DIR}/SpeedBoostPad_Chevron.png", 64, 32, (x, y) =>
+            {
+                if (y < 2 || y >= 30)
+                    return new Color(0.15f, 0.90f, 1f, 0.95f);
+
+                float dy = Mathf.Abs(y - 15.5f);
+                for (int c = 0; c < 3; c++)
+                {
+                    float peakX = 16f + c * 18f - dy * 0.75f;
+                    if (x >= peakX - 5f && x <= peakX)
+                    {
+                        if (x >= peakX - 3f && x <= peakX - 1f)
+                            return new Color(1f, 0.95f, 0.30f, 1f);
+                        return Color.white;
+                    }
+                }
+                return new Color(0.08f, 0.14f, 0.24f, 0.92f);
             });
         }
 
@@ -463,7 +485,7 @@ namespace Worlzz.Editor
             };
         }
 
-        private static Vector3[] GenerateSmoothCatmullRomLoop(Vector3[] pts, int subdivisions)
+        public static Vector3[] GenerateSmoothCatmullRomLoop(Vector3[] pts, int subdivisions)
         {
             int n = pts.Length;
             List<Vector3> smooth = new List<Vector3>(n * subdivisions);
@@ -648,8 +670,7 @@ namespace Worlzz.Editor
 
         private static void CreateStartFinishVisuals(Transform parent, Vector3 finishPos)
         {
-            Sprite finishSprite = GetMiniPixelSprite("Props/Road_markings", "Marking_FinishLine")
-                ?? LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
+            Sprite finishSprite = LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
 
             // Vạch đích kẻ ô bàn cờ (Checkered Finish Line) ngang qua mặt đường Y = -52
             GameObject finishLine = new GameObject("StartFinish_Banner");
@@ -659,7 +680,7 @@ namespace Worlzz.Editor
             var sr = finishLine.AddComponent<SpriteRenderer>();
             sr.sprite = finishSprite;
             sr.sortingOrder = -8;
-            finishLine.transform.localScale = new Vector3(14.5f, 1.8f, 1f);
+            finishLine.transform.localScale = new Vector3(3.5f, 1.8f, 1f);
 
             // Ô xuất phát vẽ trên mặt đường (Starting Grid Slots 1-8)
             Sprite dashSprite = GetMiniPixelSprite("Props/Road_markings", "Marking_RoadDashes")
@@ -1400,19 +1421,20 @@ namespace Worlzz.Editor
                 }
             }
 
-            // 4. Đèn đường (Street Light) chiếu sáng đoạn thẳng xuất phát
-            if (lightSprite != null)
+            // 4. Biển báo mũi tên dọc đoạn thẳng xuất phát
+            Sprite startChevron = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_ChevronSign.png");
+            if (startChevron != null)
             {
-                float[] lightX = new float[] { -60f, -30f, 0f, 30f, 60f };
+                float[] lightX = new float[] { -60f, -30f, 35f, 60f };
                 foreach (var lx in lightX)
                 {
-                    GameObject lObj = new GameObject("StreetLight");
+                    GameObject lObj = new GameObject("MainStraight_MarkerSign");
                     lObj.transform.SetParent(safetyRoot.transform, false);
-                    lObj.transform.position = new Vector3(lx, -60f, 0f);
+                    lObj.transform.position = new Vector3(lx, -61.5f, 0f);
                     var sr = lObj.AddComponent<SpriteRenderer>();
-                    sr.sprite = lightSprite;
+                    sr.sprite = startChevron;
                     sr.sortingOrder = 12;
-                    lObj.transform.localScale = new Vector3(2.6f, 2.6f, 1f);
+                    lObj.transform.localScale = new Vector3(1.8f, 1.8f, 1f);
                 }
             }
 
@@ -1485,6 +1507,45 @@ namespace Worlzz.Editor
                     cr.transform.SetParent(itemsRoot.transform);
                     cr.transform.position = pos;
                 }
+            }
+        }
+
+        public static void CreateGrandPrixBoostPads(Transform parent, Vector3[] spline)
+        {
+            if (spline == null || spline.Length < 8) return;
+
+            GameObject padsRoot = new GameObject("Track_SpeedBoostPads");
+            padsRoot.transform.SetParent(parent, false);
+
+            Sprite padSprite = LoadSpriteSafe($"{SPRITES_DIR}/SpeedBoostPad_Chevron.png")
+                ?? SpeedBoostPad.GetOrCreateProceduralPadSprite();
+
+            float[] padFractions = new float[] { 0.03f, 0.12f, 0.26f, 0.44f, 0.55f, 0.68f, 0.85f, 0.95f };
+            int n = spline.Length;
+
+            for (int i = 0; i < padFractions.Length; i++)
+            {
+                int idx = Mathf.FloorToInt(padFractions[i] * n) % n;
+                Vector3 pPrev = spline[(idx - 1 + n) % n];
+                Vector3 pNext = spline[(idx + 1) % n];
+                Vector3 fwd = (pNext - pPrev).normalized;
+                float angle = Mathf.Atan2(fwd.y, fwd.x) * Mathf.Rad2Deg;
+
+                GameObject padObj = new GameObject($"SpeedBoostPad_{i + 1:D2}");
+                padObj.transform.SetParent(padsRoot.transform, false);
+                padObj.transform.position = new Vector3(spline[idx].x, spline[idx].y, -0.02f);
+                padObj.transform.rotation = Quaternion.Euler(0f, 0f, angle);
+                padObj.transform.localScale = new Vector3(1.5f, 1.5f, 1f);
+
+                var sr = padObj.AddComponent<SpriteRenderer>();
+                sr.sprite = padSprite;
+                sr.sortingOrder = -7;
+
+                var bc = padObj.AddComponent<BoxCollider2D>();
+                bc.isTrigger = true;
+                bc.size = new Vector2(4.0f, 2.2f);
+
+                padObj.AddComponent<SpeedBoostPad>();
             }
         }
 

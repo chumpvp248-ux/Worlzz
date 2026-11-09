@@ -55,6 +55,8 @@ namespace Worlzz.Car
 
             Vector2 input = Vector2.zero;
             bool handbrake = false;
+            bool jetTapPressed = false;
+            bool n2oActivatePressed = false;
 
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
@@ -63,11 +65,24 @@ namespace Worlzz.Car
                 if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) input.y -= 1f;
                 if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) input.x -= 1f;
                 if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) input.x += 1f;
-                // Dành riêng phím Shift và Ctrl cho Phanh tay / Drift; phím Space dành cho Vũ khí / Item
-                if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed
-                    || Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.rightCtrlKey.isPressed)
+
+                // Phím Shift dành cho Phanh tay / Drift
+                if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed)
                 {
                     handbrake = true;
+                }
+
+                // Zing Speed: Nhấp W / Mũi tên Lên / F sau khi thoát cua để kích hoạt Tiểu Phun & Double Jet (W-W)
+                if (Keyboard.current.wKey.wasPressedThisFrame || Keyboard.current.upArrowKey.wasPressedThisFrame || Keyboard.current.fKey.wasPressedThisFrame)
+                {
+                    jetTapPressed = true;
+                }
+
+                // Zing Speed: Bấm Ctrl / E / N để bung Bình Khí N2O Đỏ (kết hợp W-W thành CWW / WCW Boost!)
+                if (Keyboard.current.leftCtrlKey.wasPressedThisFrame || Keyboard.current.rightCtrlKey.wasPressedThisFrame
+                    || Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.nKey.wasPressedThisFrame)
+                {
+                    n2oActivatePressed = true;
                 }
             }
 #endif
@@ -82,16 +97,34 @@ namespace Worlzz.Car
                     {
                         input = new Vector2(h, v);
                     }
-                    if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
-                        || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
+                    if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
                     {
                         handbrake = true;
+                    }
+                    if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.F))
+                    {
+                        jetTapPressed = true;
+                    }
+                    if (Input.GetKeyDown(KeyCode.LeftControl) || Input.GetKeyDown(KeyCode.RightControl)
+                        || Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.N))
+                    {
+                        n2oActivatePressed = true;
                     }
                 }
                 catch { }
             }
 
             carController.SetInput(input, handbrake);
+
+            if (jetTapPressed && carController.IsDoubleJetWindowOpen)
+            {
+                carController.TriggerJetBoostTap();
+            }
+
+            if (n2oActivatePressed)
+            {
+                carController.ActivateStoredN2O();
+            }
         }
     }
 }
