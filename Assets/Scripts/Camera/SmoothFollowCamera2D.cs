@@ -43,7 +43,13 @@ namespace Worlzz.Camera
         [Tooltip("Tốc độ chuyển đổi độ zoom (Lerp rate).")]
         [SerializeField] private float zoomDampSpeed = 3.0f;
 
-        [Header("3. Cinematic Dutch Tilt (Góc nghiêng máy quay)")]
+        [Header("3. Cinematic Dutch Tilt & Car Heading Rotation")]
+        [Tooltip("Cho phép góc quay camera xoay theo hướng mũi xe (mặc định: Bật). Nhấn phím [C] trong trận để đổi chế độ.")]
+        [SerializeField] private bool rotateWithCar = true;
+
+        [Tooltip("Độ mượt khi camera xoay theo góc lái của xe (giây).")]
+        [SerializeField] private float rotationSmoothTime = 0.08f;
+
         [Tooltip("Góc nghiêng tối đa của camera khi bẻ lái gắt hoặc drift (độ).")]
         [SerializeField] private float maxLeanAngle = 2.4f;
 
@@ -81,6 +87,14 @@ namespace Worlzz.Camera
 
         private float currentLeanAngle = 0f;
         private float leanVelocity = 0f;
+        private float currentFollowAngleZ = 0f;
+        private float followAngleVelocity = 0f;
+
+        public bool RotateWithCar
+        {
+            get => rotateWithCar;
+            set => rotateWithCar = value;
+        }
 
         private float currentPunchOffset = 0f;
         private bool wasNitroActiveLastFrame = false;
@@ -277,12 +291,19 @@ namespace Worlzz.Camera
                 speedLines.BindCar(carController);
             }
 
-            // Lập tức nhảy tới vị trí xe để tránh giật camera khi mới spawn
+            // Lập tức nhảy tới vị trí và góc hướng của xe để tránh giật camera khi mới spawn
             if (target != null)
             {
                 Vector3 initialPos = target.position;
                 initialPos.z = -10f;
                 transform.position = initialPos;
+
+                currentFollowAngleZ = target.eulerAngles.z;
+                followAngleVelocity = 0f;
+                if (rotateWithCar)
+                {
+                    transform.rotation = Quaternion.Euler(0f, 0f, currentFollowAngleZ);
+                }
             }
             Debug.Log($"[Camera] SmoothFollowCamera2D đã liên kết thành công với xe mục tiêu: {target.name}");
         }
@@ -381,6 +402,12 @@ namespace Worlzz.Camera
 
         private void ApplyTraumaAndRotation()
         {
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.cKey.wasPressedThisFrame)
+            {
+                rotateWithCar = !rotateWithCar;
+            }
+#endif
             float shakeAngleZ = 0f;
 
             if (currentTrauma > 0f)
@@ -396,8 +423,17 @@ namespace Worlzz.Camera
                 currentTrauma = Mathf.Max(0f, currentTrauma - traumaDecayRate * Time.deltaTime);
             }
 
-            // Kết hợp góc nghiêng Dutch Tilt và rung chấn màn hình
-            float finalAngleZ = currentLeanAngle + shakeAngleZ;
+            if (rotateWithCar && target != null)
+            {
+                currentFollowAngleZ = Mathf.SmoothDampAngle(currentFollowAngleZ, target.eulerAngles.z, ref followAngleVelocity, rotationSmoothTime);
+            }
+            else
+            {
+                currentFollowAngleZ = Mathf.SmoothDampAngle(currentFollowAngleZ, 0f, ref followAngleVelocity, rotationSmoothTime);
+            }
+
+            // Kết hợp góc hướng mũi xe + góc nghiêng Dutch Tilt + rung chấn màn hình
+            float finalAngleZ = currentFollowAngleZ + currentLeanAngle + shakeAngleZ;
             transform.rotation = Quaternion.Euler(0f, 0f, finalAngleZ);
         }
 

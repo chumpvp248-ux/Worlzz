@@ -179,6 +179,11 @@ namespace Worlzz.UI
 
             UpdateButtonLabel(hostButton, "1. TẠO PHÒNG (MÃ JOIN CODE)");
             UpdateButtonLabel(joinButton, "2. NHẬP MÃ PHÒNG (JOIN CODE)");
+            UpdateButtonLabel(quickRaceButton, "3. CHƠI ĐƠN VỚI BOT (QUICK RACE)");
+            UpdateButtonLabel(modeSelectButton, "4. CHỌN CHẾ ĐỘ & GIẢI CÚP (MODES)");
+            UpdateButtonLabel(garageButton, "5. XƯỞNG & NÂNG CẤP XE (GARAGE)");
+            UpdateButtonLabel(settingsButton, "8. CÀI ĐẶT (SETTINGS)");
+            UpdateButtonLabel(quitButton, "9. THOÁT GAME");
 
             if (NetworkManager.Singleton != null)
             {
@@ -788,8 +793,24 @@ namespace Worlzz.UI
                 _ => "CÂN BẰNG TOÀN DIỆN | TỐC ĐỘ: 85% | GIA TỐC: 85% | CUA: 85%"
             };
 
-            if (showroomCarNameText != null) showroomCarNameText.text = $"🏎️ {carName.ToUpper()}";
+            if (showroomCarNameText != null) showroomCarNameText.text = carName.ToUpper();
             if (showroomDriverNameText != null) showroomDriverNameText.text = $"Tài xế: {driverName}\n<color=#66DDFF><size=11>{statSummary}</size></color>";
+        }
+
+        public void SetSelectedCarFromGarage(int carVariant)
+        {
+            EnsureShowroomCar();
+            if (allCarSprites != null && allCarSprites.Length > 0)
+            {
+                selectedCarVariant = Mathf.Clamp(carVariant, 0, allCarSprites.Length - 1);
+            }
+            else
+            {
+                selectedCarVariant = Mathf.Max(0, carVariant);
+            }
+            PlayerPrefs.SetInt("SelectedCarVariant", selectedCarVariant);
+            PlayerPrefs.Save();
+            UpdateShowroomCarUI();
         }
 
         public void NextCar()
@@ -1460,17 +1481,81 @@ namespace Worlzz.UI
 
         public void OnGarageClicked()
         {
-            if (GarageUI.Instance != null)
+            GarageUI garage = GarageUI.Instance != null ? GarageUI.Instance : GetComponent<GarageUI>();
+            if (garage == null)
             {
-                GarageUI.Instance.OpenGarage();
+                garage = gameObject.AddComponent<GarageUI>();
+            }
+            if (garage != null)
+            {
+                garage.OpenGarage();
+                SetStatus("Đã mở Xưởng độ xe & Nâng cấp phụ tùng (Garage).");
             }
         }
 
         public void OnModeSelectClicked()
         {
-            if (GameModeSelectUI.Instance != null)
+            GameModeSelectUI modeUI = GameModeSelectUI.Instance != null ? GameModeSelectUI.Instance : GetComponent<GameModeSelectUI>();
+            if (modeUI == null)
             {
-                GameModeSelectUI.Instance.OpenModal();
+                modeUI = gameObject.AddComponent<GameModeSelectUI>();
+            }
+            if (modeUI != null)
+            {
+                modeUI.OpenModal();
+                SetStatus("Đã mở Bảng chọn Chế độ chơi & Giải Cúp (Modes).");
+            }
+        }
+
+        public void StartCustomModeMatch(string targetSceneName, bool fillBots)
+        {
+            SetStatus($"Đang khởi tạo chế độ thi đấu trên đường đua {targetSceneName}...");
+            ApplyTransportSettings();
+
+            isBotsEnabled = fillBots;
+            if (LobbyManager.Instance != null) LobbyManager.Instance.fillEmptyWithBots = fillBots;
+            if (GameSceneLoader.Instance != null) GameSceneLoader.Instance.FillEmptySlotsWithBots = fillBots;
+
+            if (NetworkManager.Singleton != null && !NetworkManager.Singleton.IsListening)
+            {
+                NetworkManager.Singleton.StartHost();
+            }
+
+            StartCoroutine(StartCustomSceneRoutine(targetSceneName, fillBots));
+        }
+
+        private IEnumerator StartCustomSceneRoutine(string targetSceneName, bool fillBots)
+        {
+            if (LobbyManager.Instance != null)
+            {
+                LobbyManager.Instance.fillEmptyWithBots = fillBots;
+            }
+            if (GameSceneLoader.Instance != null)
+            {
+                GameSceneLoader.Instance.FillEmptySlotsWithBots = fillBots;
+            }
+
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            {
+                float timeout = 2.0f;
+                while (!(NetworkManager.Singleton.IsServer || NetworkManager.Singleton.IsHost) && timeout > 0f)
+                {
+                    yield return new WaitForSeconds(0.1f);
+                    timeout -= 0.1f;
+                }
+            }
+
+            if (GameSceneLoader.Instance != null)
+            {
+                GameSceneLoader.Instance.LoadRaceTrack(targetSceneName);
+            }
+            else if (NetworkManager.Singleton != null && NetworkManager.Singleton.SceneManager != null && NetworkManager.Singleton.IsServer)
+            {
+                NetworkManager.Singleton.SceneManager.LoadScene(targetSceneName, LoadSceneMode.Single);
+            }
+            else
+            {
+                UnityEngine.SceneManagement.SceneManager.LoadScene(targetSceneName);
             }
         }
 
@@ -1577,7 +1662,7 @@ namespace Worlzz.UI
             if (trackTitleText != null) trackTitleText.text = trackName;
             if (trackTitleLegacyText != null) trackTitleLegacyText.text = trackName;
 
-            string btnLabel = $"4. 🏁 ĐỔI BẢN ĐỒ ({selectedTrack + 1}/10: {meta.displayName.ToUpper()})";
+            string btnLabel = $"6. ĐỔI BẢN ĐỒ ({selectedTrack + 1}/10: {meta.displayName.ToUpper()})";
 
             UpdateButtonLabel(trackButton, btnLabel);
         }
@@ -1585,8 +1670,8 @@ namespace Worlzz.UI
         private void UpdateBotsDisplay()
         {
             string botText = isBotsEnabled
-                ? "5. 🤖 AI BOTS: BẬT (TỰ ĐIỀN ĐỦ 8 XE)"
-                : "5. 🤖 AI BOTS: TẮT (CHỈ NGƯỜI CHƠI)";
+                ? "7. AI BOTS: BẬT (TỰ ĐIỀN ĐỦ 8 XE)"
+                : "7. AI BOTS: TẮT (CHỈ NGƯỜI CHƠI)";
 
             Color botColor = isBotsEnabled
                 ? new Color(0.15f, 0.82f, 0.85f)

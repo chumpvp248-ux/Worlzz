@@ -114,7 +114,11 @@ namespace Worlzz.GameModes
 
             TrackDatabase.ActiveTrackId = CurrentTrack.trackId;
             OnRoundStarted?.Invoke(CurrentCup, CurrentRound + 1);
-            if (GameSceneLoader.Instance != null)
+            if (Worlzz.UI.MainMenuUI.Instance != null)
+            {
+                Worlzz.UI.MainMenuUI.Instance.StartCustomModeMatch(CurrentTrack.targetSceneName, true);
+            }
+            else if (GameSceneLoader.Instance != null)
             {
                 GameSceneLoader.Instance.LoadRaceTrack(CurrentTrack.targetSceneName);
             }

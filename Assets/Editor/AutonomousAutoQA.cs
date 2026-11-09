@@ -753,18 +753,39 @@ public static class AutonomousAutoQA
         // Bắt buộc Canvas hiển thị lên Camera để chụp ảnh chuẩn 1920x1080
         PrepareCanvasForCameraRender(canvas, cam);
 
+        MainMenuUI menuUI = UnityEngine.Object.FindAnyObjectByType<MainMenuUI>();
+        if (menuUI != null)
+        {
+            menuUI.SetSelectedCarFromGarage(0);
+        }
+
         // 1. Chụp ảnh Default Main Menu
         string shot1 = $"{SCREENSHOTS_DIR}/MainMenu_Scene_default.png";
         CaptureCameraToPNG(cam, shot1, 1920, 1080, "Trạng thái mặc định: Menu chính & Xe trưng bày Showroom");
 
-        // 2. Giả lập click nút "Đổi bản đồ" (TrackBtn)
-        MainMenuUI menuUI = UnityEngine.Object.FindAnyObjectByType<MainMenuUI>();
+        // 2. Giả lập click nút "Đổi bản đồ" (TrackBtn), nút 4 (ModeSelectBtn) và nút 5 (GarageBtn)
         if (menuUI != null)
         {
             menuUI.OnToggleTrackClicked();
             string shot2 = $"{SCREENSHOTS_DIR}/MainMenu_Scene_track_toggled.png";
             CaptureCameraToPNG(cam, shot2, 1920, 1080, "Sau khi bấm nút Đổi bản đồ (Chuyển sang Industrial)");
             AddTest("MainMenu_UI", "TrackToggleAction", true, "Đổi bản đồ thành công");
+
+            // Kiểm thử nút 4: Chọn Chế Độ & Giải Cúp (Modes)
+            menuUI.OnModeSelectClicked();
+            bool modeOpen = GameModeSelectUI.Instance != null && GameModeSelectUI.Instance.IsOpen;
+            AddTest("MainMenu_UI", "Button4_ModeSelectModalOpens", modeOpen, "Bấm nút 4 mở thành công bảng Chọn Chế Độ & Giải Cúp");
+            string shotMode = $"{SCREENSHOTS_DIR}/MainMenu_Scene_mode_select.png";
+            CaptureCameraToPNG(cam, shotMode, 1920, 1080, "Mở Bảng Chọn Chế Độ & Giải Cúp (Nút 4)");
+            GameModeSelectUI.Instance?.CloseModal();
+
+            // Kiểm thử nút 5: Xưởng & Nâng Cấp Xe (Garage)
+            menuUI.OnGarageClicked();
+            bool garageOpen = GarageUI.Instance != null && GarageUI.Instance.IsOpen;
+            AddTest("MainMenu_UI", "Button5_GarageModalOpens", garageOpen, "Bấm nút 5 mở thành công Xưởng Độ Xe & Nâng Cấp Phụ Tùng");
+            string shotGarage = $"{SCREENSHOTS_DIR}/MainMenu_Scene_garage_shop.png";
+            CaptureCameraToPNG(cam, shotGarage, 1920, 1080, "Mở Xưởng Độ Xe & Nâng Cấp Phụ Tùng (Nút 5)");
+            GarageUI.Instance?.CloseGarage();
         }
 
         // 3. Giả lập mở Settings Menu

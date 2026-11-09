@@ -16,7 +16,23 @@ namespace Worlzz.Progression
     /// </summary>
     public class ProgressionManager : MonoBehaviour
     {
-        public static ProgressionManager Instance { get; private set; }
+        private static ProgressionManager instance;
+        public static ProgressionManager Instance
+        {
+            get
+            {
+                if (instance == null)
+                {
+                    instance = FindAnyObjectByType<ProgressionManager>();
+                    if (instance != null && instance.currentData == null)
+                    {
+                        instance.LoadOrCreateSave();
+                    }
+                }
+                return instance;
+            }
+            private set => instance = value;
+        }
 
         private const string SAVE_FILE_NAME = "worlzz_save.json";
         private const string BACKUP_FILE_NAME = "worlzz_save.bak";
@@ -75,7 +91,10 @@ namespace Worlzz.Progression
                 return;
             }
             Instance = this;
-            DontDestroyOnLoad(gameObject);
+            if (Application.isPlaying)
+            {
+                DontDestroyOnLoad(gameObject);
+            }
 
             LoadOrCreateSave();
         }
