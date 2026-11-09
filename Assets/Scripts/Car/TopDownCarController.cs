@@ -221,6 +221,36 @@ namespace Worlzz.Car
             }
         }
 
+        private void Start()
+        {
+            if (Worlzz.Progression.ProgressionManager.Instance != null)
+            {
+                // Chỉ áp dụng nâng cấp cho xe người chơi cục bộ
+                var netObj = GetComponent<Unity.Netcode.NetworkObject>();
+                if (netObj == null || netObj.IsOwner)
+                {
+                    int carId = Worlzz.Progression.ProgressionManager.Instance.SelectedCarId;
+                    var upgrades = Worlzz.Progression.ProgressionManager.Instance.GetCarUpgrades(carId);
+                    ApplyProgressionUpgrades(upgrades.engineLevel, upgrades.turboLevel, upgrades.handlingLevel);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Áp dụng các chỉ số nâng cấp từ Xưởng Garage:
+        /// - Engine: +5% Tốc độ tối đa mỗi cấp (tối đa +25%)
+        /// - Turbo: +6% Gia tốc mỗi cấp (tối đa +30%)
+        /// - Handling: +5% Tốc độ đánh lái & tăng độ bám đường khi ôm cua
+        /// </summary>
+        public void ApplyProgressionUpgrades(int engineLevel, int turboLevel, int handlingLevel)
+        {
+            if (baseMaxSpeed <= 0f) baseMaxSpeed = maxSpeed;
+            maxSpeed = baseMaxSpeed * (1f + engineLevel * 0.05f);
+            accelerationFactor = 43f * (1f + turboLevel * 0.06f);
+            turnFactor = 205f * (1f + handlingLevel * 0.05f);
+            normalDriftFactor = Mathf.Clamp(0.88f - handlingLevel * 0.015f, 0.75f, 0.95f);
+        }
+
         private void Update()
         {
             if (rb != null && !rb.simulated)

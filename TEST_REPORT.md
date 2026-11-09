@@ -2,8 +2,8 @@
 
 **Dự án:** Worlzz Racing 2D (Top-Down Racing Game)  
 **Môi trường thực thi:** Unity `6000.6.7f1` (64-bit) | Windows 11 x64 | URP 17.6.0  
-**Ngày kiểm thử:** 29/10/2026  
-**Kết quả kiểm thử tự động:** **57 / 57 Test Cases PASS (100%)** | **0 Lỗi Engine** | **0 Cảnh báo**  
+**Ngày kiểm thử:** 09/11/2026  
+**Kết quả kiểm thử tự động:** **82 / 82 Test Cases PASS (100%)** | **0 Lỗi Engine** | **0 Cảnh báo**  
 **Kết quả Build Standalone:** **THÀNH CÔNG** (`Builds/Windows/Worlzz.exe` - Updated)
 
 ---
@@ -25,13 +25,13 @@
 
 ---
 
-## 2. MA TRẬN 57 TEST CASES TỰ ĐỘNG (AUTONOMOUS AUTO QA)
+## 2. MA TRẬN 82 TEST CASES TỰ ĐỘNG (AUTONOMOUS AUTO QA)
 
 ```json
 {
-    "timestamp": "2026-10-29T03:11:08Z",
-    "totalTests": 57,
-    "passed": 57,
+    "timestamp": "2026-11-09T00:37:54Z",
+    "totalTests": 82,
+    "passed": 82,
     "failed": 0,
     "warnings": 0,
     "hasErrors": false
@@ -107,6 +107,20 @@
     - `TrackCheckpointsComplete`: Đầy đủ các Checkpoint khép kín chặng đua.
     - `TrackSpawnPointsExists`: Vạch lưới xuất phát 8 xe (Starting Grid) chuẩn vị trí.
     - `MarioKartHUDFGrandPrix`: HUD Mario Kart hiển thị trơn tru không phụ thuộc uGUI Canvas.
+12. **Progression & Save System (5 Tests - PASS):**
+    - `InitialSaveStateValid`: Save file khởi tạo chuẩn với 800 Coins, Cấp độ 1 và xe #0, #1 mở sẵn.
+    - `CoinTransactionIntegrity`: Giao dịch nạp/trừ Coins an toàn, tự động lưu file `worlzz_save.json`.
+    - `CarUpgradeDataPersistence`: Cấu trúc dữ liệu 4 chỉ số (Engine, Turbo, Handling, Armor) bảo lưu chính xác.
+    - `CarPhysicsUpgradeBuffs`: Nâng cấp động cơ tăng tốc độ tối đa từ 24.5 m/s lên 28.2 m/s (+15%).
+    - `CarArmorUpgradeBuffs`: Nâng cấp giáp cấp 5 tăng máu tối đa lên 150 HP và giảm 20% sát thương.
+13. **Online Multiplayer Architecture (2 Tests - PASS):**
+    - `ProviderArchitectureInitialized`: `OnlineRelayManager` khởi tạo thành công với kiến trúc đa Provider.
+    - `JoinCodeFormatRecognition`: Nhận diện thông minh cả mã STUN UPnP 9 ký tự và mã Unity Relay 6 ký tự.
+14. **Game Modes & Track Catalog (4 Tests - PASS):**
+    - `TrackCatalogAndCups`: Đầy đủ 10 đường đua phân bổ đều 3 Giải Cúp (Nấm, Hoa, Sao) và Đấu Trường Sinh Tử.
+    - `ChampionshipScoringRules`: Hệ thống tính điểm mùa giải chuẩn F1/Mario Kart (15, 12, 10, 8, 6, 4, 2, 1).
+    - `TimeTrialMillisecondStopwatch`: Đồng hồ bấm giờ chuẩn xác mili-giây và ghi nhận kỷ lục Best Lap.
+    - `BattleArenaDeathmatchRules`: Quy tắc 3 Mạng sinh tử, giới hạn 180s và hộp quà hồi sinh 3 giây.
 
 ---
 

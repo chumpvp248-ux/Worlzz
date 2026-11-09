@@ -97,6 +97,36 @@ namespace Worlzz.UI
             cachedResults.AddRange(results);
             isResultsShown = true;
 
+            // 0. Trao thưởng Tiền (Coins) & Kinh nghiệm (XP) cho người chơi
+            if (Worlzz.Progression.ProgressionManager.Instance != null)
+            {
+                bool isOffline = (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening);
+                ulong myClientId = (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening) ? NetworkManager.Singleton.LocalClientId : 0;
+                int localRank = (PlayerHUDController.Instance != null && PlayerHUDController.Instance.LocalRaceTracker != null)
+                    ? PlayerHUDController.Instance.LocalRaceTracker.CurrentRank : 1;
+
+                RaceManager.FinalResultEntry myEntry = default;
+                bool found = false;
+                foreach (var r in results)
+                {
+                    if (isOffline ? (r.FinalRank == localRank) : (r.ClientId == myClientId))
+                    {
+                        myEntry = r;
+                        found = true;
+                        break;
+                    }
+                }
+
+                int finalRank = found ? myEntry.FinalRank : localRank;
+                int kills = found ? myEntry.Kills : 0;
+                float time = found ? myEntry.FinishTime : 0f;
+                bool clean = found ? myEntry.IsFinished : true;
+                string trackName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+
+                var rewards = Worlzz.Progression.ProgressionManager.Instance.AwardPostRace(finalRank, kills, clean, time, trackName);
+                Debug.Log($"[PostRaceUI] 🎁 PHẦN THƯỞNG CUỘC ĐUA: +{rewards.totalCoins} Coins • +{rewards.xpGained} XP!");
+            }
+
             // 1. Mở Panel kết quả
             if (resultsPanel != null)
             {

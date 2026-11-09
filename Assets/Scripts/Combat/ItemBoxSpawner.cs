@@ -18,6 +18,7 @@ namespace Worlzz.Combat
         [Header("Respawn Settings")]
         [Tooltip("Thời gian chờ hộp quà xuất hiện lại (giây).")]
         [SerializeField] private float respawnDuration = 5.0f;
+        public float RespawnDuration { get => respawnDuration; set => respawnDuration = value; }
 
         [Header("Animation Settings")]
         [Tooltip("Tốc độ tự xoay góc hộp quà tạo hiệu ứng sinh động.")]

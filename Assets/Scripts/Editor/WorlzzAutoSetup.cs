@@ -714,6 +714,11 @@ namespace Worlzz.Editor
             netManagerObj.AddComponent<AudioManager>();
             netManagerObj.AddComponent<GameSettingsManager>();
             netManagerObj.AddComponent<SettingsMenuUI>();
+            netManagerObj.AddComponent<Worlzz.Progression.ProgressionManager>();
+            netManagerObj.AddComponent<Worlzz.Network.Online.OnlineRelayManager>();
+            netManagerObj.AddComponent<Worlzz.GameModes.ChampionshipManager>();
+            netManagerObj.AddComponent<Worlzz.GameModes.TimeTrialManager>();
+            netManagerObj.AddComponent<Worlzz.GameModes.BattleArenaManager>();
 
             // 5. Showroom Xe Trưng bày trực quan với Bệ xoay Neon
             GameObject showroom = new GameObject("Showroom_Display");
@@ -755,6 +760,8 @@ namespace Worlzz.Editor
             scaler.referenceResolution = new Vector2(1920, 1080);
             canvasObj.AddComponent<GraphicRaycaster>();
             MainMenuUI menuUI = canvasObj.AddComponent<MainMenuUI>();
+            GarageUI garageUI = canvasObj.AddComponent<GarageUI>();
+            GameModeSelectUI modeSelectUI = canvasObj.AddComponent<GameModeSelectUI>();
 
             // Header Tiêu đề Game
             CreateUIText(canvasObj.transform, "GameTitle", "WORLZZ RACING 2D", new Vector2(-460, 390), new Vector2(750, 110), 64, new Color(1f, 0.85f, 0.2f), TextAnchor.MiddleLeft);
@@ -764,16 +771,18 @@ namespace Worlzz.Editor
             GameObject buttonsPanel = new GameObject("ButtonsPanel", typeof(RectTransform));
             buttonsPanel.transform.SetParent(canvasObj.transform, false);
             RectTransform bpRt = buttonsPanel.GetComponent<RectTransform>();
-            bpRt.anchoredPosition = new Vector2(-550, -40);
-            bpRt.sizeDelta = new Vector2(460, 530);
+            bpRt.anchoredPosition = new Vector2(-550, -20);
+            bpRt.sizeDelta = new Vector2(460, 620);
 
-            GameObject btnHost = CreateUIButton(buttonsPanel.transform, "HostBtn", "1. 🔑 TẠO PHÒNG (MÃ JOIN CODE)", new Vector2(0, 195), new Vector2(450, 52), new Color(0.18f, 0.78f, 0.42f));
-            GameObject btnJoin = CreateUIButton(buttonsPanel.transform, "JoinBtn", "2. 🌐 NHẬP MÃ PHÒNG (JOIN CODE)", new Vector2(0, 135), new Vector2(450, 52), new Color(0.18f, 0.65f, 0.98f));
-            GameObject btnQuick = CreateUIButton(buttonsPanel.transform, "QuickRaceBtn", "3. 🏎️ CHƠI ĐƠN VỚI BOT (QUICK RACE)", new Vector2(0, 75), new Vector2(450, 52), new Color(0.98f, 0.72f, 0.12f));
-            GameObject btnTrack = CreateUIButton(buttonsPanel.transform, "TrackBtn", "4. 🏁 ĐỔI BẢN ĐỒ (TRACK 1 / 2 / 3)", new Vector2(0, 15), new Vector2(450, 50), new Color(0.6f, 0.32f, 0.85f));
-            GameObject btnBot = CreateUIButton(buttonsPanel.transform, "BotToggleBtn", "5. 🤖 AI BOTS: BẬT (ĐIỀN ĐỦ 8 XE)", new Vector2(0, -45), new Vector2(450, 50), new Color(0.15f, 0.82f, 0.85f));
-            GameObject btnSettings = CreateUIButton(buttonsPanel.transform, "SettingsBtn", "6. ⚙️ CÀI ĐẶT (SETTINGS)", new Vector2(0, -105), new Vector2(450, 46), new Color(0.32f, 0.38f, 0.48f));
-            GameObject btnQuit = CreateUIButton(buttonsPanel.transform, "QuitBtn", "7. ❌ THOÁT GAME", new Vector2(0, -165), new Vector2(450, 46), new Color(0.85f, 0.25f, 0.25f));
+            GameObject btnHost = CreateUIButton(buttonsPanel.transform, "HostBtn", "1. 🔑 TẠO PHÒNG (MÃ JOIN CODE)", new Vector2(0, 245), new Vector2(450, 48), new Color(0.18f, 0.78f, 0.42f));
+            GameObject btnJoin = CreateUIButton(buttonsPanel.transform, "JoinBtn", "2. 🌐 NHẬP MÃ PHÒNG (JOIN CODE)", new Vector2(0, 192), new Vector2(450, 48), new Color(0.18f, 0.65f, 0.98f));
+            GameObject btnQuick = CreateUIButton(buttonsPanel.transform, "QuickRaceBtn", "3. 🏎️ CHƠI ĐƠN VỚI BOT (QUICK RACE)", new Vector2(0, 139), new Vector2(450, 48), new Color(0.98f, 0.72f, 0.12f));
+            GameObject btnMode = CreateUIButton(buttonsPanel.transform, "ModeSelectBtn", "4. 🏆 CHỌN CHẾ ĐỘ & GIẢI CÚP (MODES)", new Vector2(0, 86), new Vector2(450, 48), new Color(1f, 0.55f, 0.1f));
+            GameObject btnGarage = CreateUIButton(buttonsPanel.transform, "GarageBtn", "5. 🔧 XƯỞNG & NÂNG CẤP XE (GARAGE)", new Vector2(0, 33), new Vector2(450, 48), new Color(0.95f, 0.85f, 0.2f));
+            GameObject btnTrack = CreateUIButton(buttonsPanel.transform, "TrackBtn", "6. 🏁 ĐỔI BẢN ĐỒ (TRACK 1 / 2 / 3)", new Vector2(0, -20), new Vector2(450, 48), new Color(0.6f, 0.32f, 0.85f));
+            GameObject btnBot = CreateUIButton(buttonsPanel.transform, "BotToggleBtn", "7. 🤖 AI BOTS: BẬT (ĐIỀN ĐỦ 8 XE)", new Vector2(0, -73), new Vector2(450, 48), new Color(0.15f, 0.82f, 0.85f));
+            GameObject btnSettings = CreateUIButton(buttonsPanel.transform, "SettingsBtn", "8. ⚙️ CÀI ĐẶT (SETTINGS)", new Vector2(0, -126), new Vector2(450, 46), new Color(0.32f, 0.38f, 0.48f));
+            GameObject btnQuit = CreateUIButton(buttonsPanel.transform, "QuitBtn", "9. ❌ THOÁT GAME", new Vector2(0, -179), new Vector2(450, 46), new Color(0.85f, 0.25f, 0.25f));
 
             // Showroom Car Selection Panel (Bên phải dưới xe)
             GameObject showroomPanel = new GameObject("ShowroomCarPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));

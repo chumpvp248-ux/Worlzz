@@ -59,6 +59,8 @@ namespace Worlzz.UI
         [SerializeField] private Button joinButton;
         [SerializeField] private Button trackButton;
         [SerializeField] private Button botToggleButton;
+        [SerializeField] private Button garageButton;
+        [SerializeField] private Button modeSelectButton;
         [SerializeField] private Button settingsButton;
         [SerializeField] private Button quitButton;
 
@@ -257,6 +259,8 @@ namespace Worlzz.UI
                 else if (joinButton == null && bName.Contains("join") && !bName.Contains("close") && !bName.Contains("enter") && !bName.Contains("code")) joinButton = btn;
                 else if (trackButton == null && bName == "trackbtn") trackButton = btn;
                 else if (botToggleButton == null && bName == "bottogglebtn") botToggleButton = btn;
+                else if (garageButton == null && bName.Contains("garage")) garageButton = btn;
+                else if (modeSelectButton == null && (bName.Contains("mode") || bName.Contains("cup") || bName.Contains("championship"))) modeSelectButton = btn;
                 else if (settingsButton == null && bName.Contains("setting")) settingsButton = btn;
                 else if (quitButton == null && bName.Contains("quit")) quitButton = btn;
             }
@@ -673,6 +677,8 @@ namespace Worlzz.UI
             if (joinButton != null) { joinButton.onClick.RemoveAllListeners(); joinButton.onClick.AddListener(OnJoinGameClicked); }
             if (trackButton != null) { trackButton.onClick.RemoveAllListeners(); trackButton.onClick.AddListener(OnToggleTrackClicked); }
             if (botToggleButton != null) { botToggleButton.onClick.RemoveAllListeners(); botToggleButton.onClick.AddListener(OnToggleBotsClicked); }
+            if (garageButton != null) { garageButton.onClick.RemoveAllListeners(); garageButton.onClick.AddListener(OnGarageClicked); }
+            if (modeSelectButton != null) { modeSelectButton.onClick.RemoveAllListeners(); modeSelectButton.onClick.AddListener(OnModeSelectClicked); }
             if (settingsButton != null) { settingsButton.onClick.RemoveAllListeners(); settingsButton.onClick.AddListener(OnSettingsClicked); }
             if (quitButton != null) { quitButton.onClick.RemoveAllListeners(); quitButton.onClick.AddListener(OnQuitClicked); }
 
@@ -1277,6 +1283,7 @@ namespace Worlzz.UI
                     WifiNetworkDiscovery.Instance?.StartBroadcasting($"Phòng Co-op {localIp}", 7777, trackName, isCoop, 1, 8);
 
                     _ = RoomCodeManager.Instance.SetupHostCodesAsync(7777);
+                    _ = Worlzz.Network.Online.OnlineRelayManager.Instance?.HostOnlineGameAsync(8);
                     LobbyManager.Instance?.SetHostCarVariant(selectedCarVariant);
 
                     SetStatus("<color=green>Đã tạo phòng thành công!</color> Đang lấy mã phòng Internet...");
@@ -1341,6 +1348,12 @@ namespace Worlzz.UI
                 if (joinCodeErrorText != null) joinCodeErrorText.text = string.Empty;
                 SetStatus($"<color=green>Mã phòng hợp lệ!</color> Đang kết nối tới ({ip}:{port})...");
                 ConnectToRoom(ip, port);
+            }
+            else if (!string.IsNullOrEmpty(code) && code.Trim().Length == 6 && Worlzz.Network.Online.OnlineRelayManager.Instance != null)
+            {
+                if (joinCodeErrorText != null) joinCodeErrorText.text = string.Empty;
+                SetStatus("<color=cyan>Mã Unity Relay hợp lệ!</color> Đang kết nối qua Internet Relay...");
+                _ = Worlzz.Network.Online.OnlineRelayManager.Instance.JoinOnlineGameAsync(code);
             }
             else
             {
@@ -1427,6 +1440,22 @@ namespace Worlzz.UI
                 LobbyManager.Instance.SelectTrack(selectedTrack);
             }
             UpdateAllLobbyUIElements();
+        }
+
+        public void OnGarageClicked()
+        {
+            if (GarageUI.Instance != null)
+            {
+                GarageUI.Instance.OpenGarage();
+            }
+        }
+
+        public void OnModeSelectClicked()
+        {
+            if (GameModeSelectUI.Instance != null)
+            {
+                GameModeSelectUI.Instance.OpenModal();
+            }
         }
 
         public void OnSettingsClicked()

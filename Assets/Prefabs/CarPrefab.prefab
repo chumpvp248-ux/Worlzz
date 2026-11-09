@@ -194,7 +194,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 1186335619
+  GlobalObjectIdHash: 0
   InScenePlacedSourceGlobalObjectIdHash: 0
   DeferredDespawnTick: 0
   Ownership: 1
@@ -255,17 +255,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cf5bb480a207dcb4198e7e6d5e9d89ac, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Car.TopDownCarController
-  accelerationFactor: 38
-  maxSpeed: 22
-  reverseFactor: 18
-  maxReverseSpeed: 8
-  brakeFactor: 50
-  normalDriftFactor: 0.9
-  handbrakeDriftFactor: 0.97
+  accelerationFactor: 43
+  maxSpeed: 24.5
+  reverseFactor: 20
+  maxReverseSpeed: 9
+  brakeFactor: 65
+  normalDriftFactor: 0.88
+  handbrakeDriftFactor: 0.96
   idleDrag: 2
-  turnFactor: 190
+  turnFactor: 205
   minSpeedToTurn: 0.2
-  steeringResponsiveness: 15
+  steeringResponsiveness: 16
   invertSteeringOnReverse: 1
   frontWheels: []
   maxWheelSteerAngle: 30
@@ -298,10 +298,10 @@ MonoBehaviour:
   waypointReachDistance: 4.5
   lookaheadRatio: 0.25
   maxSteerAngle: 45
-  straightAngleThreshold: 15
-  sharpTurnAngleThreshold: 40
-  maxCorneringSpeed: 9.5
-  corneringThrottle: 0.35
+  straightAngleThreshold: 18
+  sharpTurnAngleThreshold: 42
+  maxCorneringSpeed: 11.5
+  corneringThrottle: 0.45
   skillFactor: 1
   centerRayDistance: 7.5
   sideRayDistance: 5.5
@@ -353,14 +353,14 @@ MonoBehaviour:
   maxHealth: 100
   currentHealth:
     m_InternalValue: 100
-  minImpactVelocity: 5
-  damagePerVelocityUnit: 3.5
+  minImpactVelocity: 6
+  damagePerVelocityUnit: 3
   frontRammerDamageRatio: 0.25
   flankVictimDamageRatio: 1.6
-  obstacleDamageRatio: 0.8
-  respawnDelay: 3
+  obstacleDamageRatio: 0.75
+  respawnDelay: 2.2
   explosionPrefab: {fileID: 0}
-  invulnerabilityDuration: 2
+  invulnerabilityDuration: 2.5
   invulnerabilityBlinkRate: 10
   showDebugGUI: 0
 --- !u!114 &7557641550446058103
@@ -378,11 +378,11 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   rocketPrefab: {fileID: 192316422209826432, guid: 21d2b58b2686e374098611c499e53d1d, type: 3}
   oilSlickPrefab: {fileID: 7092686064586005868, guid: 413b9c3ae4050d344ad229f2b6de0d61, type: 3}
-  nitroImpulse: 22
+  nitroImpulse: 24
   nitroSpeedMultiplier: 1.45
   nitroDuration: 2.8
   starDuration: 5.5
-  starSpeedMultiplier: 1.35
+  starSpeedMultiplier: 1.38
   nitroVfxPrefab: {fileID: 0}
   currentItem:
     m_InternalValue: 0
@@ -536,4 +536,5 @@ MonoBehaviour:
   markerRenderer: {fileID: 0}
   localPlayerColor: {r: 0.1, g: 1, b: 0.2, a: 1}
   opponentColor: {r: 1, g: 0.2, b: 0.2, a: 1}
-  localPlayerScaleMultiplier: 1.35
+  localPlayerMarkerScale: 2.4
+  opponentMarkerScale: 1.6

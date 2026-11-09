@@ -144,7 +144,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 2924097684
+  GlobalObjectIdHash: 0
   InScenePlacedSourceGlobalObjectIdHash: 0
   DeferredDespawnTick: 0
   Ownership: 1
@@ -206,12 +206,14 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Worlzz.Combat.HomingRocket
   ShowTopMostFoldoutHeaderGroup: 1
-  speed: 26
-  turnRate: 140
-  lifeTime: 5
-  detectionRange: 25
+  speed: 28.5
+  turnRate: 165
+  lifeTime: 6
+  detectionRange: 35
   maxTargetAngle: 60
-  directDamage: 45
+  directDamage: 40
   explosionRadius: 2.5
   splashDamage: 20
   explosionVfxPrefab: {fileID: 0}
+  targetOwnerClientId:
+    m_InternalValue: 18446744073709551615

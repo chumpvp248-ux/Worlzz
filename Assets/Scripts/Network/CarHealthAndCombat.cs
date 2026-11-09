@@ -123,6 +123,32 @@ namespace Worlzz.Network
             offlineHealth = maxHealth;
         }
 
+        private void Start()
+        {
+            if (Worlzz.Progression.ProgressionManager.Instance != null && (IsOwner || !IsSpawned))
+            {
+                int carId = Worlzz.Progression.ProgressionManager.Instance.SelectedCarId;
+                var upgrades = Worlzz.Progression.ProgressionManager.Instance.GetCarUpgrades(carId);
+                ApplyArmorUpgrades(upgrades.armorLevel);
+            }
+        }
+
+        private float damageResistanceMultiplier = 1.0f;
+
+        /// <summary>
+        /// Nâng cấp Giáp và Máu từ Xưởng Garage:
+        /// - Armor Level 0 - 5: Tăng tối đa +50 HP (100 -> 150 HP)
+        /// - Giảm sát thương nhận vào tối đa 20%
+        /// </summary>
+        public void ApplyArmorUpgrades(int armorLevel)
+        {
+            maxHealth = 100 + armorLevel * 10;
+            damageResistanceMultiplier = Mathf.Clamp(1.0f - armorLevel * 0.04f, 0.8f, 1.0f);
+            if (offlineHealth > 0) offlineHealth = maxHealth;
+            if (IsServer && currentHealth != null) currentHealth.Value = maxHealth;
+            OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
+        }
+
         private void OnEnable()
         {
             if (!AllCars.Contains(this)) AllCars.Add(this);
@@ -262,7 +288,10 @@ namespace Worlzz.Network
                 }
             }
 
-            int newHealth = Mathf.Max(0, CurrentHealth - damage);
+            // Áp dụng giảm sát thương từ Giáp bọc thép
+            int effectiveDamage = Mathf.Max(1, Mathf.RoundToInt(damage * damageResistanceMultiplier));
+
+            int newHealth = Mathf.Max(0, CurrentHealth - effectiveDamage);
             if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
             {
                 currentHealth.Value = newHealth;

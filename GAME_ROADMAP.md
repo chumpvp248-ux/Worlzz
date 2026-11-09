@@ -114,3 +114,65 @@ Kế hoạch triển khai và tiến độ thực tế theo các giai đoạn ho
 - [x] **P6.7: Tự động dọn dẹp uGUI cũ & Đồng bộ trên cả 3 bản đồ đua**
   - Tự động ẩn các UI Element uGUI cũ để giao diện Mario Kart luôn hiển thị sắc nét, đồng nhất trên `Track01_CityCircuit`, `Track02_Industrial` và `Track03_GrandPrix`.
   - Đạt **57 / 57 Test Cases PASS (100%)** và đóng gói thành công bản build Windows `Builds/Windows/Worlzz.exe`.
+
+---
+
+### [P7] HỆ THỐNG CHƠI MẠNG QUA INTERNET (ONLINE RELAY & MATCHMAKING)
+- [x] **P7.1: Kiến trúc Đa Provider kết nối trực tuyến (Online Multi-Provider Architecture)**
+  - Xây dựng giao diện chuẩn hoá `IOnlineMultiplayerProvider` cho phép chuyển đổi linh hoạt giữa Direct Internet STUN UPnP và Unity Relay Service (UGS).
+  - Tích hợp `OnlineRelayManager` (Singleton, `DontDestroyOnLoad`) điều phối tạo phòng và tham gia qua Internet.
+- [x] **P7.2: Nhà cung cấp Direct Internet STUN & UPnP Traversal (`DirectInternetRelayProvider.cs`)**
+  - Tự động quét Public IP qua STUN và yêu cầu Router mở cổng UDP 7777 qua chuẩn UPnP IGD.
+  - Tự động mã hoá IP:Port thành chuỗi mã phòng 9 ký tự Base32 với mã kiểm tra lỗi CRC checksum (`WZ-XXXX-XXXXX`).
+- [x] **P7.3: Nhà cung cấp Unity Relay Service (`UnityRelayProvider.cs`)**
+  - Tích hợp chuẩn Join Code 6 ký tự không cần mở cổng Router (vượt mọi tường lửa CGNAT).
+  - Cấu hình trực tiếp `UnityTransport.SetHostRelayData` và `UnityTransport.SetClientRelayData`.
+- [x] **P7.4: Hỗ trợ kết nối thông minh & 1-Click Clipboard**
+  - Nhận diện tự động mã 9 ký tự (STUN) và mã 6 ký tự (Relay).
+  - Tự động sao chép mã phòng vào Clipboard khi tạo phòng thành công để dễ dàng gửi cho bạn bè.
+
+---
+
+### [P8] HỆ THỐNG LƯU DỮ LIỆU & TIẾN TRÌNH XE (SAVE & PROGRESSION SYSTEM)
+- [x] **P8.1: Lưu trữ dữ liệu an toàn & Mã kiểm tra toàn vẹn (`SaveData.cs`, `ProgressionManager.cs`)**
+  - Lưu trữ file JSON chuẩn tại `Application.persistentDataPath/worlzz_save.json` kèm file sao lưu dự phòng `worlzz_save.bak`.
+  - Bảo mật bằng mã băm SHA256 Integrity Checksum chống chỉnh sửa gian lận.
+  - Quản lý Tiền xu (Coins), Điểm kinh nghiệm (XP), Cấp độ người chơi (Player Level 1 - 50) và thống kê thành tích.
+- [x] **P8.2: Mở khóa xe & Nâng cấp 4 chỉ số chuyên sâu (Tuning & Upgrades)**
+  - Hệ thống mở khóa 9 mẫu xe pixel art dựa trên Cấp độ yêu cầu và Tiền xu.
+  - Nâng cấp 4 hạng mục phụ tùng:
+    - 🏎️ **Engine (Top Speed)**: +5% tốc độ tối đa mỗi cấp (tối đa +25%).
+    - ⚡ **Turbo (Acceleration)**: +6% gia tốc mỗi cấp (tối đa +30%).
+    - 🎯 **Handling (Drift/Steer)**: +5% tốc độ đánh lái và bám cua khi kéo phanh tay.
+    - 🛡️ **Armor (Giáp & Máu)**: +10 HP mỗi cấp (100 -> 150 HP) và giảm tối đa 20% sát thương nhận vào.
+  - Tích hợp ảnh hưởng thực tế vào `TopDownCarController.cs` và `CarHealthAndCombat.cs`.
+- [x] **P8.3: Giao diện Xưởng Nâng Cấp Xe (`GarageUI.cs`)**
+  - Bảng Showroom xe xoay 2D trực quan kèm hình ảnh tài xế và trạng thái Khóa/Mở khóa.
+  - Hiển thị 4 thanh chỉ số 5 vạch phân đoạn thời gian thực kèm nút Nâng cấp hiển thị chi phí Coins rõ ràng.
+- [x] **P8.4: Phân phối phần thưởng sau cuộc đua (`PostRaceUI.cs`)**
+  - Tự động trao thưởng Tiền và XP sau mỗi ván đấu: Thưởng thứ hạng (Rank 1: +500 Coins, +300 XP), Thưởng hạ gục (+50 Coins/Kill), Thưởng đua sạch (+120 Coins Clean Race).
+
+---
+
+### [P9] MỞ RỘNG BẢN ĐỒ & CÁC CHẾ ĐỘ CHƠI MỚI (CONTENT DEPTH & GAME MODES)
+- [x] **P9.1: Danh mục 10 Bản đồ & 3 Giải Cúp lớn (`TrackDatabase.cs`)**
+  - 🍄 **MUSHROOM CUP (Cúp Nấm)**: Mạch Đua Đô Thị (City Circuit), Bờ Biển Hoàng Hôn (Sunset Bay), Cao Tốc Neon Đêm (Neon Expressway).
+  - 🌺 **FLOWER CUP (Cúp Hoa)**: Khu Công Nghiệp (Industrial Plant), Hẻm Núi Sa Mạc (Desert Canyon), Sông Băng Bắc Cực (Arctic Glacier).
+  - ⭐ **STAR CUP (Cúp Sao)**: Đường Đua F1 (Grand Prix Speedway), Xa Lộ Không Gian (Cyberpunk Highway), Vành Đai Núi Lửa (Volcano Ring).
+  - ⚔️ **SPECIAL ARENA**: Đấu Trường Sinh Tử (Battle Colosseum).
+- [x] **P9.2: Chế độ Giải Cúp Championship (`ChampionshipManager.cs`)**
+  - Chuỗi 3 chặng đua liên tiếp trong từng Cúp.
+  - Hệ thống tính điểm chuẩn Mario Kart/F1 (15, 12, 10, 8, 6, 4, 2, 1).
+  - Bảng tổng sắp tích lũy qua từng chặng và lễ trao cúp Vàng/Bạc/Đồng chung cuộc kèm phần thưởng cực lớn.
+- [x] **P9.3: Chế độ Đua tính giờ Time Trial (`TimeTrialManager.cs`)**
+  - Đua solo 1 mình, tắt hoàn toàn AI và vũ khí gây nhiễu.
+  - Đồng hồ bấm giờ chính xác từng mili-giây (`00:00.000`).
+  - So sánh Delta chênh lệch thời gian Sector Splits (-0.35s Xanh lá / +0.15s Đỏ) tại từng Checkpoint và lưu kỷ lục Best Lap.
+- [x] **P9.4: Chế độ Đấu trường Sinh tử Battle Arena (`BattleArenaManager.cs`)**
+  - Đấu trường khép kín không vạch đích, đếm ngược 180 giây (3 phút).
+  - Mỗi xe có 3 Mạng (Lives / Balloons). Hộp quà hồi sinh liên tục sau 3 giây.
+  - Bảng điểm Frags / Kills theo thời gian thực và tôn vinh kẻ sống sót cuối cùng (Last Car Standing).
+- [x] **P9.5: Giao diện Chọn chế độ chơi (`GameModeSelectUI.cs`) & Kiểm thử toàn diện**
+  - Modal chọn chế độ tích hợp trên Main Menu.
+  - Nâng cấp bộ Test tự động lên **82 / 82 Test Cases PASS (100%)**.
+  - Đóng gói và xác minh thành công bản build Windows `Builds/Windows/Worlzz.exe`.
