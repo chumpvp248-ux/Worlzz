@@ -814,7 +814,7 @@ namespace Worlzz.UI
 
             if (localRaceTracker != null && localRaceTracker.IsFinished)
             {
-                info.ArrowIcon = "🏆";
+                info.ArrowIcon = "WIN";
                 info.Title = "HOÀN THÀNH CUỘC ĐUA!";
                 info.ActionHint = "Chúc mừng bạn đã cán đích thành công!";
                 info.ThemeColor = new Color(1f, 0.85f, 0.1f, 1f);
@@ -823,7 +823,7 @@ namespace Worlzz.UI
 
             if (localRaceTracker != null && localRaceTracker.IsWrongWay)
             {
-                info.ArrowIcon = "⛔";
+                info.ArrowIcon = "!!";
                 info.Title = "ĐI NGƯỢC CHIỀU! QUAY ĐẦU!";
                 info.ActionHint = "Lập tức quay đầu xe lại 180 độ!";
                 info.ThemeColor = new Color(1f, 0.2f, 0.2f, 1f);
@@ -832,7 +832,7 @@ namespace Worlzz.UI
 
             if (RaceManager.Instance != null && (RaceManager.Instance.CurrentState == MatchState.Countdown || RaceManager.Instance.CurrentState == MatchState.Waiting))
             {
-                info.ArrowIcon = "🏁";
+                info.ArrowIcon = "GO";
                 info.Title = "CHUẨN BỊ XUẤT PHÁT!";
                 info.ActionHint = "Nhấn giữ ga sẵn sàng bứt tốc!";
                 info.ThemeColor = new Color(1f, 0.9f, 0.2f, 1f);
@@ -904,7 +904,7 @@ namespace Worlzz.UI
                     int lastCp = localRaceTracker.LastCheckpointIndex;
                     if (totalCp > 0 && lastCp >= totalCp - 2)
                     {
-                        info.ArrowIcon = "🏁";
+                        info.ArrowIcon = "▲▲";
                         info.Title = "VẠCH ĐÍCH TRƯỚC MẶT!";
                         info.ActionHint = "Tăng tốc rút đích hoàn thành vòng đua!";
                         info.ThemeColor = new Color(1f, 0.88f, 0.2f, 1f);
@@ -1019,16 +1019,16 @@ namespace Worlzz.UI
 
             if (isFinished)
             {
-                DrawShadowedLabel(lapBoxRect, "🏁 VỀ ĐÍCH! (FINISH)", lapStyle, new Color(0.1f, 1f, 0.4f, 1f), Color.black);
+                DrawShadowedLabel(lapBoxRect, "VỀ ĐÍCH! (FINISH)", lapStyle, new Color(0.1f, 1f, 0.4f, 1f), Color.black);
             }
             else if (isFinalLap)
             {
                 Color flashCol = (Mathf.PingPong(Time.time * 8f, 1f) > 0.5f) ? Color.yellow : new Color(1f, 0.3f, 0.3f, 1f);
-                DrawShadowedLabel(lapBoxRect, $"🔥 FINAL LAP! ({currentLap}/{maxLaps})", lapStyle, flashCol, Color.black);
+                DrawShadowedLabel(lapBoxRect, $"FINAL LAP! ({currentLap}/{maxLaps})", lapStyle, flashCol, Color.black);
             }
             else
             {
-                DrawShadowedLabel(lapBoxRect, $"🏁 VÒNG {currentLap} / {maxLaps}", lapStyle, new Color(1f, 0.95f, 0.8f, 1f), Color.black);
+                DrawShadowedLabel(lapBoxRect, $"VÒNG {currentLap} / {maxLaps}", lapStyle, new Color(1f, 0.95f, 0.8f, 1f), Color.black);
             }
 
             // 3. Thanh Thể Lực / Máu Mario Kart (Heart & Stamina Bar)
@@ -1076,15 +1076,15 @@ namespace Worlzz.UI
 
             if (isInvuln)
             {
-                DrawShadowedLabel(new Rect(rightX, panelY + 85f, rightW, 20f), "🛡️ BẤT TỬ SHIELD", hpLabelStyle, new Color(0.3f, 1f, 1f, 1f), Color.black);
+                DrawShadowedLabel(new Rect(rightX, panelY + 85f, rightW, 20f), "[SHIELD] BẤT TỬ", hpLabelStyle, new Color(0.3f, 1f, 1f, 1f), Color.black);
             }
             else if (hp <= 25)
             {
-                DrawShadowedLabel(new Rect(rightX, panelY + 85f, rightW, 20f), $"⚠️ NGUY CẤP: {hp}/{maxHp} HP", hpLabelStyle, Color.red, Color.black);
+                DrawShadowedLabel(new Rect(rightX, panelY + 85f, rightW, 20f), $"[!] NGUY CẤP: {hp}/{maxHp} HP", hpLabelStyle, Color.red, Color.black);
             }
             else
             {
-                DrawShadowedLabel(new Rect(rightX, panelY + 85f, rightW, 20f), $"❤️ ĐỘ BỀN: {hp} / {maxHp} HP", hpLabelStyle, new Color(0.9f, 0.9f, 0.95f, 0.9f), Color.black);
+                DrawShadowedLabel(new Rect(rightX, panelY + 85f, rightW, 20f), $"ĐỘ BỀN: {hp} / {maxHp} HP", hpLabelStyle, new Color(0.9f, 0.9f, 0.95f, 0.9f), Color.black);
             }
 
             // 4. Kỷ lục thời gian vòng chạy (Best Lap & Current Lap Time)
@@ -1105,10 +1105,10 @@ namespace Worlzz.UI
             };
 
             string recordText = (localRaceTracker != null && localRaceTracker.HasNewBestLap)
-                ? $"<color=yellow>🏆 KỶ LỤC MỚI: {bestLapStr}</color> | VÒNG: {curLapStr}"
+                ? $"<color=yellow>KỶ LỤC MỚI: {bestLapStr}</color> | VÒNG: {curLapStr}"
                 : $"<color=#66DDFF>BEST: {bestLapStr}</color> | <color=white>LAP: {curLapStr}</color>";
 
-            DrawShadowedLabel(lapTimeBoxRect, recordText, timeStyle, Color.white, Color.black);
+            DrawShadowedLabel(lapTimeBoxRect, recordText, timeStyle, Color.white, Color.black, 1);
         }
 
         private string FormatTimeSpan(float seconds)
@@ -1718,13 +1718,13 @@ namespace Worlzz.UI
                 DrawShadowedLabel(new Rect(popX, popY, popW, popH), techName, popStyle, Color.yellow, Color.black, 2);
             }
 
-            // 7. Nhãn Tên Bản Đồ & Chủ Đề Hiện Tại (Góc trên bên trái, dưới khung Lap/HP)
+            // 7. Nhãn Tên Bản Đồ & Chế Độ Góc Nhìn Camera (Đặt tách biệt bên dưới khung Lap/HP tại Y=168..218 để không bao giờ đè chữ)
             if (Worlzz.Environment.TrackEnvironmentManager.Instance != null &&
                 Worlzz.Environment.TrackEnvironmentManager.Instance.CurrentAppliedTrack != null)
             {
                 var trk = Worlzz.Environment.TrackEnvironmentManager.Instance.CurrentAppliedTrack;
-                Rect mapBadgeRect = new Rect(20f, 150f, 290f, 26f);
-                DrawBeveledBox(mapBadgeRect, new Color(0.05f, 0.08f, 0.14f, 0.88f), trk.themeColor, 1);
+                Rect mapBadgeRect = new Rect(20f, 168f, 320f, 24f);
+                DrawBeveledBox(mapBadgeRect, new Color(0.05f, 0.08f, 0.14f, 0.92f), trk.themeColor, 1);
 
                 GUIStyle mapStyle = new GUIStyle(GUI.skin.label)
                 {
@@ -1732,7 +1732,22 @@ namespace Worlzz.UI
                     fontStyle = FontStyle.Bold,
                     alignment = TextAnchor.MiddleCenter
                 };
-                DrawShadowedLabel(mapBadgeRect, $"🗺️ {trk.displayName} • {trk.themeName}", mapStyle, Color.white, Color.black, 1);
+                DrawShadowedLabel(mapBadgeRect, $"BẢN ĐỒ: {trk.displayName.ToUpper()}", mapStyle, Color.white, Color.black, 1);
+            }
+
+            if (Worlzz.Camera.SmoothFollowCamera2D.Instance != null)
+            {
+                var camFollow = Worlzz.Camera.SmoothFollowCamera2D.Instance;
+                Rect camBadgeRect = new Rect(20f, 195f, 320f, 24f);
+                DrawBeveledBox(camBadgeRect, new Color(0.05f, 0.10f, 0.18f, 0.92f), new Color(0.2f, 0.75f, 1f, 0.85f), 1);
+
+                GUIStyle camStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 10,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+                DrawShadowedLabel(camBadgeRect, $"GÓC NHÌN [PHÍM C]: {camFollow.GetRotationModeDisplayName()}", camStyle, new Color(0.45f, 0.92f, 1f, 1f), Color.black, 1);
             }
         }
         #endregion
@@ -1749,7 +1764,7 @@ namespace Worlzz.UI
 
             // 2. Khung hộp thoại trung tâm
             float boxW = 540f;
-            float boxH = showInGameSettings ? 530f : 495f;
+            float boxH = showInGameSettings ? 530f : 510f;
             float boxX = (Screen.width - boxW) / 2f;
             float boxY = (Screen.height - boxH) / 2f;
 
@@ -1757,44 +1772,45 @@ namespace Worlzz.UI
 
             GUILayout.BeginArea(new Rect(boxX + 25, boxY + 20, boxW - 50, boxH - 40));
 
-            GUILayout.Label("<size=24><b>⏸️ TẠM DỪNG / PAUSED</b></size>", new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
+            GUILayout.Label("<size=24><b>TẠM DỪNG / PAUSED</b></size>", new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
             GUILayout.Space(6);
 
             GUI.color = new Color(0.12f, 0.16f, 0.24f, 0.95f);
             GUILayout.BeginVertical("box");
             GUI.color = Color.white;
-            GUILayout.Label("<b>🎮 HƯỚNG DẪN ĐIỀU KHIỂN & KỸ NĂNG ZING SPEED:</b>");
+            GUILayout.Label("<b>HƯỚNG DẪN ĐIỀU KHIỂN & KỸ NĂNG ZING SPEED:</b>");
             GUILayout.Label("• <b>WASD / Mũi Tên</b>: Lái xe • <b>Shift</b>: Kéo Drift ôm cua & Tích Khí N2O");
             GUILayout.Label("• <b>Nhấp [W] + [W] sau khi thoát Drift</b>: Phun Khí Đôi (Double Jet)");
             GUILayout.Label("• <b>Phím [E] / [Ctrl] + [W-W]</b>: Bung Bình N2O Đỏ & Siêu Tổ Hợp CWW Boost!");
+            GUILayout.Label("• <b>Phím [C]</b>: Đổi Góc Nhìn Camera (Xoay Dịu / Bán Xoay ±22° / Cố Định 0°)");
             GUILayout.Label("• <b>Phím Space</b>: Khai hỏa Vũ khí • <b>Phím M</b>: Đổi góc nhìn Minimap");
             GUILayout.Label("• <b>Phím Esc / P</b>: Mở / Đóng Menu tạm dừng này");
             GUILayout.EndVertical();
 
-            GUILayout.Space(12);
+            GUILayout.Space(10);
 
             if (!showInGameSettings)
             {
-                if (GUILayout.Button("<size=16><b>▶️ TIẾP TỤC ĐUA (RESUME)</b></size>", GUILayout.Height(44)))
+                if (GUILayout.Button("<size=16><b>TIẾP TỤC ĐUA (RESUME)</b></size>", GUILayout.Height(44)))
                 {
                     ResumeRace();
                 }
                 GUILayout.Space(6);
 
-                if (GUILayout.Button("<size=16><b>🔄 ĐUA LẠI CHẶNG NÀY (RESTART)</b></size>", GUILayout.Height(44)))
+                if (GUILayout.Button("<size=16><b>ĐUA LẠI CHẶNG NÀY (RESTART)</b></size>", GUILayout.Height(44)))
                 {
                     RestartRace();
                 }
                 GUILayout.Space(6);
 
-                if (GUILayout.Button("<size=16><b>⚙️ CÀI ĐẶT ÂM THANH (SETTINGS)</b></size>", GUILayout.Height(44)))
+                if (GUILayout.Button("<size=16><b>CÀI ĐẶT ÂM THANH (SETTINGS)</b></size>", GUILayout.Height(44)))
                 {
                     showInGameSettings = true;
                 }
                 GUILayout.Space(6);
 
                 GUI.color = new Color(1f, 0.4f, 0.4f, 1f);
-                if (GUILayout.Button("<size=16><b>🏠 VỀ MENU CHÍNH (QUIT)</b></size>", GUILayout.Height(44)))
+                if (GUILayout.Button("<size=16><b>VỀ MENU CHÍNH (QUIT)</b></size>", GUILayout.Height(44)))
                 {
                     QuitToMainMenu();
                 }
@@ -1802,7 +1818,7 @@ namespace Worlzz.UI
             }
             else
             {
-                GUILayout.Label("<size=16><b>⚙️ CÀI ĐẶT ÂM THANH:</b></size>");
+                GUILayout.Label("<size=16><b>CÀI ĐẶT ÂM THANH:</b></size>");
                 GUILayout.Space(4);
 
                 if (Worlzz.Settings.GameSettingsManager.Instance != null)
@@ -1831,7 +1847,7 @@ namespace Worlzz.UI
                 }
 
                 GUILayout.Space(12);
-                if (GUILayout.Button("◀ QUAY LẠI MENU TẠM DỪNG", GUILayout.Height(38)))
+                if (GUILayout.Button("<< QUAY LẠI MENU TẠM DỪNG", GUILayout.Height(38)))
                 {
                     showInGameSettings = false;
                 }
@@ -1842,14 +1858,42 @@ namespace Worlzz.UI
         #endregion
 
         #region 8. High-Contrast Text & Box Drawing Helpers
+        private static string SanitizeHudText(string input)
+        {
+            if (string.IsNullOrEmpty(input)) return string.Empty;
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(input.Length);
+            for (int i = 0; i < input.Length; i++)
+            {
+                char c = input[i];
+                // Loại bỏ các ký tự Emoji Surrogate Pair hoặc Dingbats gây lỗi hiển thị ô vuông '□' trong font mặc định
+                if (char.IsSurrogate(c)) continue;
+                if (c == 0xFE0F || c == 0x200D) continue;
+                if (c >= 0x2600 && c <= 0x27BF) continue;
+                sb.Append(c);
+            }
+            return sb.ToString().Trim();
+        }
+
+        private static string StripRichColorTags(string input)
+        {
+            if (string.IsNullOrEmpty(input) || !input.Contains("<color")) return input;
+            return System.Text.RegularExpressions.Regex.Replace(input, @"</?color[^>]*>", string.Empty);
+        }
+
         private void DrawShadowedLabel(Rect rect, string text, GUIStyle style, Color textColor, Color shadowColor, int offset = 2)
         {
+            string cleanText = SanitizeHudText(text);
             Color oldCol = GUI.color;
-            GUI.color = shadowColor;
-            Rect shadowRect = new Rect(rect.x + offset, rect.y + offset, rect.width, rect.height);
-            GUI.Label(shadowRect, text, style);
+            if (offset > 0 && shadowColor.a > 0.01f)
+            {
+                // Bóc bỏ thẻ <color=...> ở lớp bóng đổ để bóng luôn là màu đen thuần, không bị nhân đôi chữ vàng chồng lên nhau
+                string shadowText = StripRichColorTags(cleanText);
+                GUI.color = shadowColor;
+                Rect shadowRect = new Rect(rect.x + offset, rect.y + offset, rect.width, rect.height);
+                GUI.Label(shadowRect, shadowText, style);
+            }
             GUI.color = textColor;
-            GUI.Label(rect, text, style);
+            GUI.Label(rect, cleanText, style);
             GUI.color = oldCol;
         }
 

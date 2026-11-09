@@ -215,7 +215,7 @@ namespace Worlzz.Minimap
             // RenderTexture bản đồ
             GUI.DrawTexture(new Rect(mapX, mapY, size, size), minimapRenderTexture, ScaleMode.StretchToFill);
 
-            // Header badge: 🗺️ BẢN ĐỒ [M]
+            // Header badge: BẢN ĐỒ [M]
             float badgeW = 105f;
             float badgeH = 20f;
             GUI.color = new Color(0.06f, 0.08f, 0.14f, 0.88f);
@@ -230,9 +230,9 @@ namespace Worlzz.Minimap
                 alignment = TextAnchor.MiddleCenter
             };
             GUI.color = Color.black;
-            GUI.Label(new Rect(mapX + 5, mapY + 5, badgeW, badgeH), "🗺️ BẢN ĐỒ [M]", labelStyle);
+            GUI.Label(new Rect(mapX + 5, mapY + 5, badgeW, badgeH), "BẢN ĐỒ [M]", labelStyle);
             GUI.color = new Color(1f, 0.9f, 0.2f, 1f);
-            GUI.Label(new Rect(mapX + 4, mapY + 4, badgeW, badgeH), "🗺️ BẢN ĐỒ [M]", labelStyle);
+            GUI.Label(new Rect(mapX + 4, mapY + 4, badgeW, badgeH), "BẢN ĐỒ [M]", labelStyle);
 
             GUI.color = oldCol;
         }

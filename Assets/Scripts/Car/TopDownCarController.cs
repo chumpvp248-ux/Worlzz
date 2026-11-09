@@ -109,6 +109,7 @@ namespace Worlzz.Car
         public int CurrentDriftTier => currentDriftTier;
         public float DriftDuration => driftDuration;
         public bool IsStalled => stallTimer > 0f;
+        public bool IsSpinningOut => isSpinningOut;
         public bool IsDrafting => isDrafting;
         public float DraftingProgress => Mathf.Clamp01(draftingTimer / 1.35f);
 
