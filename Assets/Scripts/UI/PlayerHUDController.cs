@@ -1425,7 +1425,26 @@ namespace Worlzz.UI
                 DrawShadowedLabel(new Rect(nrX, nrY + 36f, nrW, 24f), "Thành tích vòng đua xuất sắc nhất của bạn đã được ghi nhận!", nrSubStyle, Color.white, Color.black);
             }
 
-            // 2. Lakitu Wrong Way Warning
+            // 2a. Cảnh báo Lệch Khỏi Đường Đua & Đếm Ngược Nổ Xe Hồi Sinh Về Đoạn Cũ (Off-Track Warning)
+            if (localRaceTracker != null && localRaceTracker.IsOffTrackWarning && !localRaceTracker.IsFinished)
+            {
+                float warnW = 500f;
+                float warnH = 92f;
+                float warnX = (Screen.width - warnW) / 2f;
+                float warnY = Screen.height * 0.25f;
+
+                Color borderFlash = (Mathf.PingPong(Time.time * 12f, 1f) > 0.5f) ? Color.red : Color.yellow;
+                DrawBeveledBox(new Rect(warnX, warnY, warnW, warnH), new Color(0.18f, 0.03f, 0.03f, 0.96f), borderFlash, 3);
+
+                GUIStyle warnStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                DrawShadowedLabel(new Rect(warnX, warnY + 10f, warnW, 34f), $"[!] CẢNH BÁO: RA KHỎI ĐƯỜNG ĐUA! ({localRaceTracker.OffTrackCountdownRemaining:F1}s) [!]", warnStyle, Color.red, Color.black, 2);
+
+                GUIStyle subWarnStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                DrawShadowedLabel(new Rect(warnX, warnY + 48f, warnW, 30f), "QUAY LẠI ĐƯỜNG NGAY TRƯỚC KHI PHÁ XE VỀ ĐOẠN CŨ!", subWarnStyle, Color.yellow, Color.black);
+                return;
+            }
+
+            // 2b. Lakitu Wrong Way Warning
             if (localRaceTracker != null && localRaceTracker.IsWrongWay && !localRaceTracker.IsFinished)
             {
                 float warnW = 460f;
@@ -1437,10 +1456,10 @@ namespace Worlzz.UI
                 DrawBeveledBox(new Rect(warnX, warnY, warnW, warnH), new Color(0.12f, 0.02f, 0.02f, 0.95f), borderFlash, 3);
 
                 GUIStyle warnStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-                DrawShadowedLabel(new Rect(warnX, warnY + 12f, warnW, 36f), "⛔ ĐI NGƯỢC CHIỀU! ⛔", warnStyle, Color.red, Color.black, 2);
+                DrawShadowedLabel(new Rect(warnX, warnY + 12f, warnW, 36f), "[!] ĐI NGƯỢC CHIỀU! [!]", warnStyle, Color.red, Color.black, 2);
 
                 GUIStyle subWarnStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-                DrawShadowedLabel(new Rect(warnX, warnY + 48f, warnW, 30f), "↩️ LẬP TỨC QUAY ĐẦU XE LẠI! ↩️", subWarnStyle, Color.yellow, Color.black);
+                DrawShadowedLabel(new Rect(warnX, warnY + 48f, warnW, 30f), "<< LẬP TỨC QUAY ĐẦU XE LẠI! >>", subWarnStyle, Color.yellow, Color.black);
                 return;
             }
 

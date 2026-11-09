@@ -320,6 +320,96 @@ namespace Worlzz.AI
         }
 
         /// <summary>
+        /// Chiếu toạ độ xe lên đường cong Catmull-Rom mượt của mặt đường nhựa thực tế
+        /// để tính chính xác khoảng cách từ xe tới tim mặt đường (phục vụ phát hiện lệch khỏi đường đua).
+        /// </summary>
+        public bool GetNearestPointOnSmoothRoad(Vector3 queryPos, out Vector3 nearestRoadPoint, out Vector3 forwardDirection, out float distanceFromRoadCenter)
+        {
+            if (waypoints == null || waypoints.Count < 2)
+            {
+                InitializeWaypoints();
+                if (waypoints == null || waypoints.Count < 2)
+                {
+                    nearestRoadPoint = queryPos;
+                    forwardDirection = Vector3.up;
+                    distanceFromRoadCenter = 0f;
+                    return false;
+                }
+            }
+
+            int count = waypoints.Count;
+            bool hasChord = GetNearestPointOnTrack(queryPos, out Vector3 chordPt, out Vector3 chordDir);
+            float chordDist = hasChord ? Vector2.Distance(queryPos, chordPt) : float.MaxValue;
+
+            if (count < 8 || !isLoop)
+            {
+                nearestRoadPoint = chordPt;
+                forwardDirection = chordDir;
+                distanceFromRoadCenter = hasChord ? chordDist : 0f;
+                return hasChord;
+            }
+
+            const int subdivisions = 4;
+            float minDistSqr = chordDist * chordDist;
+            Vector3 bestPt = chordPt;
+            Vector3 bestDir = chordDir;
+
+            for (int i = 0; i < count; i++)
+            {
+                Transform t0 = waypoints[(i - 1 + count) % count];
+                Transform t1 = waypoints[i];
+                Transform t2 = waypoints[(i + 1) % count];
+                Transform t3 = waypoints[(i + 2) % count];
+                if (t0 == null || t1 == null || t2 == null || t3 == null) continue;
+
+                Vector3 p0 = t0.position;
+                Vector3 p1 = t1.position;
+                Vector3 p2 = t2.position;
+                Vector3 p3 = t3.position;
+
+                Vector3 prevSplinePt = p1;
+                for (int s = 1; s <= subdivisions; s++)
+                {
+                    float u = (float)s / subdivisions;
+                    Vector3 curSplinePt = EvaluateCatmullRom(p0, p1, p2, p3, u);
+
+                    Vector3 ab = curSplinePt - prevSplinePt;
+                    float abSqr = ab.sqrMagnitude;
+                    if (abSqr > 0.0001f)
+                    {
+                        float projT = Mathf.Clamp01(Vector3.Dot(queryPos - prevSplinePt, ab) / abSqr);
+                        Vector3 projPt = prevSplinePt + projT * ab;
+                        float dSqr = ((Vector2)queryPos - (Vector2)projPt).sqrMagnitude;
+                        if (dSqr < minDistSqr)
+                        {
+                            minDistSqr = dSqr;
+                            bestPt = projPt;
+                            bestDir = ab.normalized;
+                        }
+                    }
+                    prevSplinePt = curSplinePt;
+                }
+            }
+
+            nearestRoadPoint = new Vector3(bestPt.x, bestPt.y, 0f);
+            forwardDirection = bestDir != Vector3.zero ? bestDir : Vector3.up;
+            distanceFromRoadCenter = Mathf.Sqrt(minDistSqr);
+            return true;
+        }
+
+        private static Vector3 EvaluateCatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
+        {
+            float t2 = t * t;
+            float t3 = t2 * t;
+            return 0.5f * (
+                (2f * p1) +
+                (-p0 + p2) * t +
+                (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
+                (-p0 + 3f * p1 - 3f * p2 + p3) * t3
+            );
+        }
+
+        /// <summary>
         /// Tính toán khoảng cách tích luỹ dọc theo tim đường đua (mét từ vạch xuất phát)
         /// cho một toạ độ bất kỳ, có xét đến trạng thái vạch xuất phát / Checkpoint.
         /// </summary>

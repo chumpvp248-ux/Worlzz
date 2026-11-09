@@ -69,6 +69,9 @@ namespace Worlzz.Network
         private bool isInvulnerable = false;
         private Vector3 lastDeathPosition;
         private Coroutine invulnerabilityCoroutine;
+        private bool hasOverrideRespawnPose = false;
+        private Vector3 overrideRespawnPos;
+        private Quaternion overrideRespawnRot;
 
         // Events để gắn UI / Âm thanh ngoài
         public static event Action<ulong, ulong> OnPlayerKilledPlayer; // (victimClientId, killerClientId)
@@ -419,15 +422,60 @@ namespace Worlzz.Network
             OnDied?.Invoke(killerClientId);
         }
 
+        /// <summary>
+        /// Phá hủy xe tức thì khi chạy lệch khỏi đường đua quá xa và đặt sẵn vị trí hồi sinh tại đoạn đường cũ hợp lệ.
+        /// </summary>
+        public void ForceDestroyAndRespawnAtPose(Vector3 targetRespawnPos, Quaternion targetRespawnRot)
+        {
+            bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
+            if (!isServer || isDead) return;
+
+            hasOverrideRespawnPose = true;
+            overrideRespawnPos = new Vector3(targetRespawnPos.x, targetRespawnPos.y, 0f);
+            overrideRespawnRot = targetRespawnRot;
+
+            StopInvulnerability();
+
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+            {
+                currentHealth.Value = 0;
+            }
+            else
+            {
+                offlineHealth = 0;
+                OnHealthChanged?.Invoke(0, maxHealth);
+            }
+
+            Worlzz.Camera.SmoothFollowCamera2D.TriggerShake(0.65f);
+            Die(ulong.MaxValue);
+        }
+
+        public void CompleteCustomRespawnImmediate()
+        {
+            if (hasOverrideRespawnPose)
+            {
+                transform.position = overrideRespawnPos;
+                transform.rotation = overrideRespawnRot;
+                hasOverrideRespawnPose = false;
+            }
+            ResetHealthOffline();
+        }
+
         private IEnumerator RespawnRoutine()
         {
             yield return new WaitForSeconds(respawnDelay);
 
-            // Tìm vị trí hồi sinh trên tim đường gần vị trí vừa chết
+            // Tìm vị trí hồi sinh: ưu tiên đoạn đường cũ hợp lệ (nếu bị nổ do đi ra khỏi đường đua)
             Vector3 respawnPos;
             Quaternion respawnRot;
 
-            if (TrackWaypoints.GetNearestTrackPose(lastDeathPosition, out var roadPos, out var roadRot))
+            if (hasOverrideRespawnPose)
+            {
+                respawnPos = overrideRespawnPos;
+                respawnRot = overrideRespawnRot;
+                hasOverrideRespawnPose = false;
+            }
+            else if (TrackWaypoints.GetNearestTrackPose(lastDeathPosition, out var roadPos, out var roadRot))
             {
                 respawnPos = new Vector3(roadPos.x, roadPos.y, 0f);
                 respawnRot = roadRot;

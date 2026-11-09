@@ -706,6 +706,58 @@ public static class AutonomousAutoQA
             }
             AddTest("MapUpgrade", "All10TrackThemesConfigured", allThemesValid && Worlzz.GameModes.TrackDatabase.Tracks.Count == 10,
                 "Toàn bộ 10 Bản đồ đều có cấu hình Màu mặt đường, Gờ giảm tốc, Ánh sáng Light2D, Thời tiết hạt & Vật lý địa hình riêng");
+
+            // 6. Kiểm thử Cảnh báo Ra Khỏi Đường Đua -> Phá Xe & Hồi Sinh Về Đoạn Đường Cũ
+            GameObject wpRootObj = new GameObject("QA_OffTrack_Waypoints");
+            try
+            {
+                var tw = wpRootObj.AddComponent<TrackWaypoints>();
+                Vector3[] squarePts = new Vector3[]
+                {
+                    new Vector3(0f, 0f, 0f),
+                    new Vector3(0f, 100f, 0f),
+                    new Vector3(100f, 100f, 0f),
+                    new Vector3(100f, 0f, 0f)
+                };
+                for (int i = 0; i < squarePts.Length; i++)
+                {
+                    GameObject p = new GameObject($"WP_{i}");
+                    p.transform.SetParent(wpRootObj.transform);
+                    p.transform.position = squarePts[i];
+                }
+                tw.InitializeWaypoints();
+
+                var health = carObj.AddComponent<CarHealthAndCombat>();
+                var tracker = carObj.AddComponent<RaceProgressTracker>();
+
+                // Đặt xe trên đoạn đường thẳng hợp lệ (0, 40)
+                carObj.transform.position = new Vector3(0f, 40f, 0f);
+                tracker.EvaluateOffTrackBounds(0.1f);
+                Vector3 savedPos = tracker.LastValidRoadPos;
+
+                // Đưa xe văng ra khỏi đường 16m -> Bật cảnh báo Off-Track
+                carObj.transform.position = new Vector3(-16f, 40f, 0f);
+                tracker.EvaluateOffTrackBounds(0.5f);
+                bool warningTriggered = tracker.IsOffTrackWarning;
+
+                // Sau khi hết thời gian cảnh báo (2.5s) -> Xe bị phá hủy (IsDead = true) và khi hồi sinh sẽ về lại đoạn đường cũ (0, 40)
+                tracker.EvaluateOffTrackBounds(2.5f);
+                bool destroyedOnOffTrack = health.IsDead;
+                health.CompleteCustomRespawnImmediate();
+                bool respawnedAtOldSegment = Vector2.Distance(carObj.transform.position, savedPos) < 2.5f && !health.IsDead;
+
+                AddTest("MapUpgrade", "OffTrackWarningAndDestroyRespawn",
+                    warningTriggered && destroyedOnOffTrack && respawnedAtOldSegment,
+                    $"Lệch khỏi đường đua: Cảnh báo={warningTriggered} -> Nổ xe={destroyedOnOffTrack} -> Hồi sinh về đoạn cũ {carObj.transform.position}");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(wpRootObj);
+                foreach (var exp in UnityEngine.Object.FindObjectsByType<Worlzz.VFX.VehicleExplosionVFX>())
+                {
+                    if (exp != null) UnityEngine.Object.DestroyImmediate(exp.gameObject);
+                }
+            }
         }
         finally
         {

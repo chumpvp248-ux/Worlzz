@@ -29,6 +29,15 @@ namespace Worlzz.Minimap
         [Tooltip("Tốc độ bám theo xe (Lerp rate).")]
         [SerializeField] private float followSmoothSpeed = 8f;
 
+        [Tooltip("Cho phép bản đồ thu nhỏ (Minimap) xoay đồng bộ theo góc nhìn Camera / hướng xe.")]
+        [SerializeField] private bool rotateWithView = true;
+
+        public bool RotateWithView
+        {
+            get => rotateWithView;
+            set => rotateWithView = value;
+        }
+
         [Header("Render Texture & UI Display")]
         [SerializeField] private RawImage minimapRawImage;
         [SerializeField] private RenderTexture minimapRenderTexture;
@@ -100,7 +109,11 @@ namespace Worlzz.Minimap
 
         private void LateUpdate()
         {
-            if (!followLocalPlayer) return;
+            if (!followLocalPlayer)
+            {
+                transform.rotation = Quaternion.identity;
+                return;
+            }
 
             // 1. Tìm xe của người chơi cục bộ nếu chưa có (chu kỳ 0.25s để tránh cấp phát bộ nhớ rác GC)
             if (localCarTransform == null)
@@ -110,14 +123,40 @@ namespace Worlzz.Minimap
                     nextFindCarTime = Time.time + 0.25f;
                     FindLocalCar();
                 }
-                return;
             }
 
             // 2. Di chuyển camera phụ theo vị trí xe
-            Vector3 targetPos = localCarTransform.position;
-            targetPos.z = -15f; // Đảm bảo Camera phụ luôn nằm trên toàn bộ sprite và Tilemap
+            if (localCarTransform != null)
+            {
+                Vector3 targetPos = localCarTransform.position;
+                targetPos.z = -15f; // Đảm bảo Camera phụ luôn nằm trên toàn bộ sprite và Tilemap
+                transform.position = Vector3.Lerp(transform.position, targetPos, Time.deltaTime * followSmoothSpeed);
+            }
 
-            transform.position = Vector3.Lerp(transform.position, targetPos, Time.deltaTime * followSmoothSpeed);
+            // 3. Xoay bản đồ Minimap đồng bộ theo góc nhìn của Camera chính (hoặc hướng mũi xe)
+            SyncRotationWithView();
+        }
+
+        public void SyncRotationWithView()
+        {
+            if (!followLocalPlayer || !rotateWithView)
+            {
+                transform.rotation = Quaternion.identity;
+                return;
+            }
+
+            if (Worlzz.Camera.SmoothFollowCamera2D.Instance != null)
+            {
+                transform.rotation = Worlzz.Camera.SmoothFollowCamera2D.Instance.transform.rotation;
+            }
+            else if (UnityEngine.Camera.main != null && UnityEngine.Camera.main != minimapCam)
+            {
+                transform.rotation = UnityEngine.Camera.main.transform.rotation;
+            }
+            else if (localCarTransform != null)
+            {
+                transform.rotation = Quaternion.Euler(0f, 0f, localCarTransform.eulerAngles.z);
+            }
         }
 
         public void FindLocalCar()

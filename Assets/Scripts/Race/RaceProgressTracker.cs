@@ -62,6 +62,25 @@ namespace Worlzz.Race
         private float wrongWayTimer = 0f;
         private TrackWaypoints cachedWaypoints;
         private TopDownCarController carController;
+        private Worlzz.Network.CarHealthAndCombat carHealth;
+
+        // Off-Track Warning & Auto-Destroy/Respawn state (Cảnh báo ra khỏi đường đua & Nổ xe hồi sinh về đoạn cũ)
+        [Header("Off-Track Detection & Respawn")]
+        [Tooltip("Khoảng cách từ tim đường (mét) được coi là đang nằm an toàn trên mặt đường nhựa.")]
+        [SerializeField] private float safeRoadHalfWidth = 9.5f;
+        [Tooltip("Khoảng cách vượt ra khỏi tim đường (mét) bắt đầu bật cảnh báo lệch khỏi đường đua.")]
+        [SerializeField] private float offTrackWarningDistance = 12.5f;
+        [Tooltip("Khoảng cách vượt quá xa khỏi đường đua (mét) sẽ kích hoạt nổ xe tức thì.")]
+        [SerializeField] private float offTrackMaxInstantDistance = 24.0f;
+        [Tooltip("Thời gian đếm ngược cảnh báo (giây) trước khi phá hủy xe và đưa về đoạn đường cũ.")]
+        [SerializeField] private float offTrackGraceDuration = 2.4f;
+
+        private float offTrackTimer = 0f;
+        private bool isOffTrackWarning = false;
+        private float currentDistanceFromRoad = 0f;
+        private Vector3 lastValidRoadPos;
+        private Quaternion lastValidRoadRot = Quaternion.identity;
+        private bool hasValidRoadPose = false;
 
         // Lưu trữ kỷ lục Best Lap theo thời gian thực
         private float currentLapStartTime;
@@ -87,6 +106,11 @@ namespace Worlzz.Race
         public float LastLapTime => lastLapTime;
         public float BestLapTime => bestLapTime;
         public bool HasNewBestLap => hasNewBestLap;
+        public bool IsOffTrackWarning => isOffTrackWarning;
+        public float OffTrackCountdownRemaining => Mathf.Max(0f, offTrackGraceDuration - offTrackTimer);
+        public float CurrentDistanceFromRoad => currentDistanceFromRoad;
+        public Vector3 LastValidRoadPos => lastValidRoadPos;
+        public Quaternion LastValidRoadRot => lastValidRoadRot;
 
         /// <summary>
         /// Điểm số tiến độ tổng hợp dùng để sắp xếp thứ hạng theo thời gian thực:
@@ -99,6 +123,9 @@ namespace Worlzz.Race
         private void Awake()
         {
             carController = GetComponent<TopDownCarController>();
+            carHealth = GetComponent<Worlzz.Network.CarHealthAndCombat>();
+            lastValidRoadPos = transform.position;
+            lastValidRoadRot = transform.rotation;
         }
 
         private void Start()
@@ -174,6 +201,112 @@ namespace Worlzz.Race
             if (!isServer) return;
 
             UpdateProgressScore();
+            if (RaceManager.Instance == null || RaceManager.Instance.CanDrive)
+            {
+                EvaluateOffTrackBounds(Time.deltaTime);
+            }
+        }
+
+        /// <summary>
+        /// Kiểm tra khoảng cách xe so với mặt đường đua thực tế:
+        /// - Khi xe nằm trên đường (<= safeRoadHalfWidth): lưu lại toạ độ & hướng của đoạn đường hợp lệ vừa đi qua.
+        /// - Khi xe lao ra khỏi đường quá xa (> offTrackWarningDistance): bật cảnh báo đếm ngược trên HUD.
+        /// - Khi hết thời gian cảnh báo hoặc đi quá xa (> offTrackMaxInstantDistance): phá hủy xe (nổ xe) và hồi sinh lại ở đoạn đường cũ.
+        /// </summary>
+        public void EvaluateOffTrackBounds(float dt)
+        {
+            if (IsFinished)
+            {
+                isOffTrackWarning = false;
+                offTrackTimer = 0f;
+                return;
+            }
+
+            if (carHealth == null) carHealth = GetComponent<Worlzz.Network.CarHealthAndCombat>();
+            if (carHealth != null && carHealth.IsDead)
+            {
+                isOffTrackWarning = false;
+                offTrackTimer = 0f;
+                return;
+            }
+
+            if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
+            {
+                isOffTrackWarning = false;
+                offTrackTimer = 0f;
+                return;
+            }
+
+            if (cachedWaypoints == null)
+            {
+                cachedWaypoints = TrackWaypoints.Instance ?? FindAnyObjectByType<TrackWaypoints>();
+            }
+            if (cachedWaypoints == null || cachedWaypoints.WaypointCount < 2) return;
+
+            if (!cachedWaypoints.GetNearestPointOnSmoothRoad(transform.position, out Vector3 roadPt, out Vector3 roadFwd, out float distFromRoad))
+            {
+                return;
+            }
+
+            currentDistanceFromRoad = distFromRoad;
+            float roadAngle = Mathf.Atan2(roadFwd.y, roadFwd.x) * Mathf.Rad2Deg - 90f;
+            Quaternion roadRot = Quaternion.Euler(0f, 0f, roadAngle);
+
+            if (!hasValidRoadPose)
+            {
+                lastValidRoadPos = roadPt;
+                lastValidRoadRot = roadRot;
+                hasValidRoadPose = true;
+            }
+
+            // 1. Xe đang nằm an toàn trên mặt đường đua
+            if (distFromRoad <= safeRoadHalfWidth)
+            {
+                if (!IsWrongWay)
+                {
+                    lastValidRoadPos = roadPt;
+                    lastValidRoadRot = roadRot;
+                    hasValidRoadPose = true;
+                }
+                offTrackTimer = Mathf.Max(0f, offTrackTimer - dt * 3.0f);
+                if (offTrackTimer <= 0.05f)
+                {
+                    isOffTrackWarning = false;
+                }
+                return;
+            }
+
+            // 2. Xe đang ở rìa lề cỏ nhẹ (giữa safeRoadHalfWidth và offTrackWarningDistance)
+            if (distFromRoad <= offTrackWarningDistance)
+            {
+                offTrackTimer = Mathf.Max(0f, offTrackTimer - dt * 1.5f);
+                if (offTrackTimer <= 0.05f)
+                {
+                    isOffTrackWarning = false;
+                }
+                return;
+            }
+
+            // 3. Xe đã văng ra khỏi đường đua quá xa (> offTrackWarningDistance) -> Bật cảnh báo!
+            isOffTrackWarning = true;
+            offTrackTimer += dt;
+
+            if (distFromRoad >= offTrackMaxInstantDistance || offTrackTimer >= offTrackGraceDuration)
+            {
+                isOffTrackWarning = false;
+                offTrackTimer = 0f;
+
+                if (carHealth != null)
+                {
+                    carHealth.ForceDestroyAndRespawnAtPose(lastValidRoadPos, lastValidRoadRot);
+                }
+                else
+                {
+                    transform.position = lastValidRoadPos;
+                    transform.rotation = lastValidRoadRot;
+                    if (carController != null) carController.ResetPhysics();
+                }
+            }
         }
 
         /// <summary>
