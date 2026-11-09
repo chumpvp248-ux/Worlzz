@@ -38,11 +38,8 @@ namespace Worlzz.VFX
 
         private void Awake()
         {
-            targetCam = GetComponent<UnityEngine.Camera>();
-            if (targetCam == null) targetCam = UnityEngine.Camera.main;
-
-            SetupSpeedLinesParticles();
-            SetupWindAudio();
+            // Đã tắt hiệu ứng tia gió chạy trên màn hình theo yêu cầu của người chơi để giữ tầm nhìn thoáng đãng
+            enabled = false;
         }
 
         /// <summary>

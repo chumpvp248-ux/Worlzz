@@ -195,89 +195,13 @@ namespace Worlzz.Environment
 
         private void ConfigureWeatherParticles(TrackWeatherType weather, Color themeCol)
         {
-            if (weather == TrackWeatherType.Clear)
+            // Tắt hoàn toàn hiệu ứng hạt thời tiết / gió bay ngang màn hình để tránh gây rối mắt khi đua
+            if (weatherParticleSystem != null)
             {
-                if (weatherParticleSystem != null)
-                {
-                    weatherParticleSystem.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-                }
-                return;
+                weatherParticleSystem.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                Destroy(weatherParticleSystem.gameObject);
+                weatherParticleSystem = null;
             }
-
-            if (weatherParticleSystem == null)
-            {
-                GameObject wpObj = new GameObject("TrackWeatherParticles");
-                wpObj.transform.SetParent(transform, false);
-                weatherParticleSystem = wpObj.AddComponent<ParticleSystem>();
-
-                var renderer = wpObj.GetComponent<ParticleSystemRenderer>();
-                Shader pShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default") ?? Shader.Find("Sprites/Default");
-                if (pShader != null)
-                {
-                    renderer.material = new Material(pShader);
-                }
-                renderer.sortingOrder = 25;
-            }
-
-            weatherParticleSystem.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-
-            var main = weatherParticleSystem.main;
-            main.loop = true;
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 160;
-            main.startLifetime = 3.2f;
-
-            var emission = weatherParticleSystem.emission;
-            emission.rateOverTime = 35f;
-
-            var shape = weatherParticleSystem.shape;
-            shape.shapeType = ParticleSystemShapeType.Box;
-            shape.scale = new Vector3(36f, 22f, 1f);
-
-            var vel = weatherParticleSystem.velocityOverLifetime;
-            vel.enabled = true;
-            vel.space = ParticleSystemSimulationSpace.World;
-
-            switch (weather)
-            {
-                case TrackWeatherType.SnowBlizzard:
-                    main.startColor = new Color(0.92f, 0.98f, 1f, 0.75f);
-                    main.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.32f);
-                    vel.x = new ParticleSystem.MinMaxCurve(-3.5f, -1.5f);
-                    vel.y = new ParticleSystem.MinMaxCurve(-4.5f, -2.0f);
-                    break;
-
-                case TrackWeatherType.Sandstorm:
-                    main.startColor = new Color(0.95f, 0.78f, 0.42f, 0.55f);
-                    main.startSize = new ParticleSystem.MinMaxCurve(0.15f, 0.35f);
-                    vel.x = new ParticleSystem.MinMaxCurve(5.0f, 9.0f);
-                    vel.y = new ParticleSystem.MinMaxCurve(-1.5f, 1.0f);
-                    break;
-
-                case TrackWeatherType.VolcanoEmbers:
-                    main.startColor = new Color(1f, 0.42f, 0.1f, 0.85f);
-                    main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.28f);
-                    vel.x = new ParticleSystem.MinMaxCurve(-1.5f, 2.5f);
-                    vel.y = new ParticleSystem.MinMaxCurve(1.8f, 4.5f);
-                    break;
-
-                case TrackWeatherType.NeonRain:
-                case TrackWeatherType.CyberMatrix:
-                    main.startColor = new Color(themeCol.r, themeCol.g, themeCol.b, 0.65f);
-                    main.startSize = new ParticleSystem.MinMaxCurve(0.10f, 0.22f);
-                    vel.x = new ParticleSystem.MinMaxCurve(-0.5f, 0.5f);
-                    vel.y = new ParticleSystem.MinMaxCurve(-6.0f, -3.5f);
-                    break;
-
-                default: // TropicalSun / IndustrialSmog
-                    main.startColor = new Color(1f, 0.92f, 0.65f, 0.45f);
-                    main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.24f);
-                    vel.x = new ParticleSystem.MinMaxCurve(-1.2f, 1.2f);
-                    vel.y = new ParticleSystem.MinMaxCurve(-1.2f, 0.8f);
-                    break;
-            }
-
-            weatherParticleSystem.Play();
         }
 
         /// <summary>

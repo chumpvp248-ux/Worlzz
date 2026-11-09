@@ -124,17 +124,13 @@ namespace Worlzz.Camera
                 cam.cullingMask &= ~(1 << minimapLayer);
             }
 
-            SetupSpeedLinesComponent();
-            SetupCinematicVignetteOverlay();
-        }
-
-        private void SetupSpeedLinesComponent()
-        {
-            speedLines = GetComponent<SpeedLinesVFX>();
-            if (speedLines == null)
+            // Gỡ bỏ hoàn toàn hiệu ứng tia gió (SpeedLinesVFX) chạy trên màn hình để tránh gây rối mắt
+            var existingSpeedLines = GetComponent<SpeedLinesVFX>();
+            if (existingSpeedLines != null)
             {
-                speedLines = gameObject.AddComponent<SpeedLinesVFX>();
+                Destroy(existingSpeedLines);
             }
+            SetupCinematicVignetteOverlay();
         }
 
         private void SetupCinematicVignetteOverlay()
