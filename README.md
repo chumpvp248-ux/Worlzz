@@ -5,6 +5,17 @@
 
 ---
 
+## 📥 TẢI GAME VỀ CHƠI NGAY (WINDOWS STANDALONE)
+
+Tải trực tiếp bản game đóng gói hoàn chỉnh mới nhất (không cần cài đặt Unity, tải về giải nén chơi luôn):
+- 🎮 **Link tải trực tiếp**: **[👉 Bấm vào đây để tải Worlzz_Windows_v1.0.zip (40.5 MB)](https://github.com/chumpvp248-ux/Worlzz/raw/main/Worlzz_Windows_v1.0.zip)**
+- **Hướng dẫn cài đặt & chơi**:
+  1. Tải file `Worlzz_Windows_v1.0.zip` về máy tính.
+  2. Nhấp chuột phải vào file chọn **Extract All... (Giải nén)**.
+  3. Mở thư mục vừa giải nén và bấm đúp chuột vào file **`Worlzz.exe`** để trải nghiệm game ngay!
+
+---
+
 ## 🌟 TÍNH NĂNG NỔI BẬT
 
 ### 1. 🏁 Hệ thống 10 Đường Đua Đa Dạng
