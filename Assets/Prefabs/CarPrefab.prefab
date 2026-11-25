@@ -433,6 +433,8 @@ MonoBehaviour:
   rightFrontTrail: {fileID: 0}
   leftDriftSmoke: {fileID: 0}
   rightDriftSmoke: {fileID: 0}
+  leftDriftSparks: {fileID: 0}
+  rightDriftSparks: {fileID: 0}
   halfTrackWidth: 0.31
   frontAxleOffset: 0.22
   rearAxleOffset: -0.25

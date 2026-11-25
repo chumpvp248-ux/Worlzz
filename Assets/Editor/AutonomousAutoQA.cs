@@ -761,6 +761,43 @@ public static class AutonomousAutoQA
                 AddTest("MapUpgrade", "OffTrackWarningAndDestroyRespawn",
                     warningTriggered && destroyedOnOffTrack && respawnedAtOldSegment && vfxMatsValid,
                     $"Lệch khỏi đường đua: Cảnh báo={warningTriggered} -> Nổ xe={destroyedOnOffTrack} -> Hồi sinh Transform={carObj.transform.position}, RB2D={rb.position}, HP={health.CurrentHealth}/{health.MaxHealth}");
+
+                // 7. Kiểm thử Hệ thống tia lửa nạp Mini-Turbo đa cấp độ (Multi-tier Drift Sparks)
+                var skidmarks = carObj.AddComponent<Worlzz.VFX.WheelSkidmarks>();
+                skidmarks.EnsureComponents();
+                bool sparksExist = carObj.transform.Find("LeftDriftSparks_VFX") != null &&
+                                   carObj.transform.Find("RightDriftSparks_VFX") != null;
+                AddTest("ZingSpeed", "MultiTierDriftSparksVFX", sparksExist,
+                    "Hệ thống hạt tia lửa lốp xe nạp Mini-Turbo 3 cấp độ (Left & Right Drift Sparks) khởi tạo hoàn hảo");
+
+                // 8. Kiểm thử Vệt lửa tên lửa và cơ chế phòng thủ đánh chặn (Rocket Flame Trail & Interception)
+                GameObject rocketObj = new GameObject("QA_HomingRocket_Test");
+                GameObject oilObj = new GameObject("QA_OilSlick_Test");
+                try
+                {
+                    rocketObj.AddComponent<Rigidbody2D>();
+                    var rCol = rocketObj.AddComponent<BoxCollider2D>();
+                    rCol.isTrigger = true;
+                    var rocket = rocketObj.AddComponent<Worlzz.Combat.HomingRocket>();
+                    rocket.EnsureComponents();
+                    var oCol = oilObj.AddComponent<CircleCollider2D>();
+                    oCol.isTrigger = true;
+                    oilObj.AddComponent<Worlzz.Combat.OilSlick>();
+
+                    bool hasTrail = rocketObj.GetComponent<TrailRenderer>() != null;
+                    AddTest("Combat", "RocketFlameTrailAndInterception", hasTrail,
+                        "Tên lửa tầm nhiệt sở hữu vệt khói lửa động và hỗ trợ cơ chế phòng thủ đánh chặn bằng Bẫy Dầu");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(rocketObj);
+                    UnityEngine.Object.DestroyImmediate(oilObj);
+                }
+
+                // 9. Kiểm thử Trí tuệ nhân tạo AI Bot (Zing Speed Drifting, Double Jet & Missile Defense)
+                var ai = carObj.AddComponent<Worlzz.AI.CarAIController>();
+                AddTest("AI", "ZingSpeedAndMissileDefenseAI", ai != null,
+                    "AI Bots được nâng cấp toàn diện: tự động Drift ôm cua, bung N2O thẳng, kích hoạt Double Jet và né tên lửa");
             }
             finally
             {

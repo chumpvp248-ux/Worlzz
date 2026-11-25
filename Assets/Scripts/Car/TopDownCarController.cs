@@ -362,6 +362,11 @@ namespace Worlzz.Car
                     ApplyNitro(impulse, speedMult, dur);
                     Worlzz.Audio.AudioManager.Instance?.PlayMiniTurboRelease(transform.position, currentDriftTier);
                     OnMiniTurboBoostTriggered?.Invoke(this, currentDriftTier);
+
+                    if (TryGetComponent<Unity.Netcode.NetworkObject>(out var netObj) ? netObj.IsOwner : true)
+                    {
+                        Worlzz.Camera.SmoothFollowCamera2D.TriggerBoostPunch(0.6f + currentDriftTier * 0.2f);
+                    }
                 }
 
                 driftDuration = 0f;
@@ -531,6 +536,11 @@ namespace Worlzz.Car
             }
 
             Worlzz.Audio.AudioManager.Instance?.PlayNitro(transform.position);
+
+            if (TryGetComponent<Unity.Netcode.NetworkObject>(out var netObj) ? netObj.IsOwner : true)
+            {
+                Worlzz.Camera.SmoothFollowCamera2D.TriggerBoostPunch(isCwwActive ? 1.25f : 0.95f);
+            }
             return true;
         }
 

@@ -269,8 +269,20 @@ namespace Worlzz.AI
             // Điều tiết chân ga thông minh (giảm ga khi cua gắt, hết ga trên đoạn thẳng)
             float finalThrottle = CalculateSmartThrottle(Mathf.Abs(targetAngle), speedPenaltyFactor);
 
-            // Kích hoạt phanh tay drift nếu cua quá gắt ở tốc độ cao
-            bool handbrake = (Mathf.Abs(targetAngle) > 60f && carController.CurrentSpeed > maxCorneringSpeed * 1.3f);
+            // Kích hoạt phanh tay drift nếu cua gắt ở tốc độ cao (chuẩn Zing Speed ôm cua mượt mà)
+            bool handbrake = (Mathf.Abs(targetAngle) > 36f && carController.CurrentSpeed > maxCorneringSpeed * 0.95f);
+
+            // Khi vừa thoát cua drift: Kích hoạt Double Jet (W-W) hoặc bồi N2O bung tốc độ
+            if (carController.IsDoubleJetWindowOpen && Mathf.Abs(targetAngle) < 28f)
+            {
+                carController.TriggerJetBoostTap();
+            }
+
+            // Kích hoạt N2O đỏ dự trữ trên đoạn thẳng thông thoáng
+            if (carController.StoredN2OTanks > 0 && !carController.IsN2OTankActive && Mathf.Abs(targetAngle) < straightAngleThreshold && carController.CurrentSpeed > 10f)
+            {
+                carController.ActivateStoredN2O();
+            }
 
             carController.SetInput(new Vector2(finalSteer, finalThrottle), handbrake);
         }
@@ -466,6 +478,21 @@ namespace Worlzz.AI
 
             ItemType currentItem = weaponController.CurrentItem;
 
+            // 1. Phản xạ phòng thủ khẩn cấp khi có tên lửa tầm nhiệt địch bám sát phía sau
+            if (IsIncomingMissileThreat())
+            {
+                if (currentItem == ItemType.OilSlick)
+                {
+                    weaponController.TriggerUseItem(); // Thả dầu chặn nổ tên lửa ngay sau đuôi
+                    return;
+                }
+                else if (currentItem == ItemType.Nitro || currentItem == ItemType.Star)
+                {
+                    weaponController.TriggerUseItem(); // Bung nitro bứt tốc hoặc sao bất tử để thoát nạn
+                    return;
+                }
+            }
+
             switch (currentItem)
             {
                 case ItemType.Rocket:
@@ -562,6 +589,33 @@ namespace Worlzz.AI
                     {
                         return true; // Xe địch đang bám sát đuôi -> Thả bẫy dầu ngay!
                     }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Phát hiện xem có tên lửa tầm nhiệt địch đang khóa mục tiêu và lao về phía xe mình không.
+        /// </summary>
+        private bool IsIncomingMissileThreat()
+        {
+            var activeRockets = HomingRocket.ActiveRockets;
+            if (activeRockets == null || activeRockets.Count == 0) return false;
+
+            ulong myId = (netObject != null && netObject.IsSpawned && netObject.NetworkManager != null && netObject.NetworkManager.IsListening)
+                ? netObject.OwnerClientId : ulong.MaxValue;
+
+            for (int i = 0; i < activeRockets.Count; i++)
+            {
+                var r = activeRockets[i];
+                if (r == null) continue;
+
+                bool targetsMe = (r.TargetOwnerClientId == myId) || (r.CurrentTarget == transform);
+                if (targetsMe)
+                {
+                    float d = Vector2.Distance(r.transform.position, transform.position);
+                    if (d < 22f) return true;
                 }
             }
 

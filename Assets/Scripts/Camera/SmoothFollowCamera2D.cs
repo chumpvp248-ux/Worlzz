@@ -450,6 +450,20 @@ namespace Worlzz.Camera
             }
         }
 
+        public void TriggerPunch(float punchAmount = 0.85f)
+        {
+            currentPunchOffset = Mathf.Max(currentPunchOffset, punchAmount);
+            AddTrauma(0.2f);
+        }
+
+        public static void TriggerBoostPunch(float punchAmount = 0.85f)
+        {
+            if (Instance != null)
+            {
+                Instance.TriggerPunch(punchAmount);
+            }
+        }
+
         private void ApplyTraumaAndRotation()
         {
 #if ENABLE_INPUT_SYSTEM

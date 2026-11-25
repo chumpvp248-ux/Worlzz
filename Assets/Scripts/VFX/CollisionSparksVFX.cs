@@ -99,6 +99,13 @@ namespace Worlzz.VFX
 
             ContactPoint2D contact = collision.GetContact(0);
             TriggerSparkBurst(contact.point, contact.normal, impactSpeed);
+
+            // Rung chấn màn hình theo lực va chạm vật lý
+            float shake = Mathf.Clamp01((impactSpeed - minImpactSpeed) / 14f) * 0.45f;
+            if (shake > 0.05f)
+            {
+                Worlzz.Camera.SmoothFollowCamera2D.TriggerShake(shake);
+            }
         }
 
         private void OnCollisionStay2D(Collision2D collision)

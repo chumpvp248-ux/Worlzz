@@ -33,6 +33,13 @@ namespace Worlzz.VFX
         [Tooltip("Hiệu ứng hạt khói trắng bốc lên từ bánh sau bên phải khi trượt gắt.")]
         [SerializeField] private ParticleSystem rightDriftSmoke;
 
+        [Header("Tire Drift Sparks Particles (Zing Speed & Mario Kart Multi-tier)")]
+        [Tooltip("Hiệu ứng tia lửa bốc cháy từ bánh sau bên trái (Xanh, Cam, Tím).")]
+        [SerializeField] private ParticleSystem leftDriftSparks;
+
+        [Tooltip("Hiệu ứng tia lửa bốc cháy từ bánh sau bên phải (Xanh, Cam, Tím).")]
+        [SerializeField] private ParticleSystem rightDriftSparks;
+
         [Header("Wheel Offsets (Local Coordinates)")]
         [Tooltip("Khoảng cách từ tâm xe ra bánh xe bên hông (0.31 x 2.4 = 0.74m).")]
         [SerializeField] private float halfTrackWidth = 0.31f;
@@ -71,14 +78,24 @@ namespace Worlzz.VFX
 
         private ParticleSystem.EmissionModule leftSmokeEmission;
         private ParticleSystem.EmissionModule rightSmokeEmission;
+        private ParticleSystem.EmissionModule leftSparksEmission;
+        private ParticleSystem.EmissionModule rightSparksEmission;
+        private ParticleSystem.MainModule leftSparksMain;
+        private ParticleSystem.MainModule rightSparksMain;
 
-        private void Awake()
+        public void EnsureComponents()
         {
-            carController = GetComponent<TopDownCarController>();
-            rb = GetComponent<Rigidbody2D>();
+            if (carController == null) carController = GetComponent<TopDownCarController>();
+            if (rb == null) rb = GetComponent<Rigidbody2D>();
 
             SetupTrailRenderers();
             SetupProceduralSmokeParticles();
+            SetupProceduralSparkParticles();
+        }
+
+        private void Awake()
+        {
+            EnsureComponents();
         }
 
         /// <summary>
@@ -315,6 +332,84 @@ namespace Worlzz.VFX
         }
 
         /// <summary>
+        /// Khởi tạo và thiết lập hệ thống hạt tia lửa điện đa cấp độ (Multi-tier Drift Sparks) chuẩn Zing Speed & Mario Kart.
+        /// </summary>
+        private void SetupProceduralSparkParticles()
+        {
+            if (leftDriftSparks == null)
+            {
+                GameObject lsObj = new GameObject("LeftDriftSparks_VFX");
+                lsObj.transform.SetParent(transform);
+                lsObj.transform.localPosition = new Vector3(-halfTrackWidth, rearAxleOffset, 0f);
+                leftDriftSparks = lsObj.AddComponent<ParticleSystem>();
+            }
+            else
+            {
+                leftDriftSparks.transform.localPosition = new Vector3(-halfTrackWidth, rearAxleOffset, 0f);
+            }
+            ConfigureSparkParticleSystem(leftDriftSparks);
+
+            if (rightDriftSparks == null)
+            {
+                GameObject rsObj = new GameObject("RightDriftSparks_VFX");
+                rsObj.transform.SetParent(transform);
+                rsObj.transform.localPosition = new Vector3(halfTrackWidth, rearAxleOffset, 0f);
+                rightDriftSparks = rsObj.AddComponent<ParticleSystem>();
+            }
+            else
+            {
+                rightDriftSparks.transform.localPosition = new Vector3(halfTrackWidth, rearAxleOffset, 0f);
+            }
+            ConfigureSparkParticleSystem(rightDriftSparks);
+
+            leftSparksEmission = leftDriftSparks.emission;
+            rightSparksEmission = rightDriftSparks.emission;
+            leftSparksMain = leftDriftSparks.main;
+            rightSparksMain = rightDriftSparks.main;
+
+            leftSparksEmission.rateOverTime = 0f;
+            rightSparksEmission.rateOverTime = 0f;
+        }
+
+        private void ConfigureSparkParticleSystem(ParticleSystem ps)
+        {
+            var main = ps.main;
+            main.playOnAwake = true;
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.35f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(3.5f, 7.5f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.18f);
+            main.startColor = new Color(1f, 0.85f, 0.2f, 1f);
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 28f;
+            shape.radius = 0.1f;
+
+            var colorOverLifetime = ps.colorOverLifetime;
+            colorOverLifetime.enabled = true;
+            Gradient sparkGrad = new Gradient();
+            sparkGrad.SetKeys(
+                new GradientColorKey[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.5f, 0.1f), 1f) },
+                new GradientAlphaKey[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) }
+            );
+            colorOverLifetime.color = sparkGrad;
+
+            var renderer = ps.GetComponent<ParticleSystemRenderer>();
+            renderer.renderMode = ParticleSystemRenderMode.Stretch;
+            renderer.velocityScale = 0.12f;
+            renderer.lengthScale = 1.6f;
+            renderer.sortingOrder = 6; // Nằm trên thân xe
+
+            Material safeSparkMat = CreateSafe2DMaterial(this, true);
+            if (safeSparkMat != null)
+            {
+                renderer.sharedMaterial = safeSparkMat;
+            }
+        }
+
+        /// <summary>
         /// Căn chỉnh vị trí 4 bánh xe và hạt khói theo kích thước thực tế của xe.
         /// </summary>
         public void AlignWheelPositions(float widthHalf, float frontY, float rearY)
@@ -330,6 +425,9 @@ namespace Worlzz.VFX
 
             if (leftDriftSmoke != null) leftDriftSmoke.transform.localPosition = new Vector3(-halfTrackWidth, rearAxleOffset, 0f);
             if (rightDriftSmoke != null) rightDriftSmoke.transform.localPosition = new Vector3(halfTrackWidth, rearAxleOffset, 0f);
+
+            if (leftDriftSparks != null) leftDriftSparks.transform.localPosition = new Vector3(-halfTrackWidth, rearAxleOffset, 0f);
+            if (rightDriftSparks != null) rightDriftSparks.transform.localPosition = new Vector3(halfTrackWidth, rearAxleOffset, 0f);
         }
 
         private void ConfigureSmokeParticleSystem(ParticleSystem ps)
@@ -433,6 +531,9 @@ namespace Worlzz.VFX
 
             // Khói bốc lên mạnh khi drift gắt
             UpdateSmokeParticles(isSkidding, skidRatio, lateralSpeed);
+
+            // Tia lửa lốp xe nạp Mini-Turbo đa cấp độ (Zing Speed & Mario Kart)
+            UpdateDriftSparksParticles(isSkidding, carController.CurrentDriftTier, lateralSpeed);
         }
 
         private void SetEmitting(bool emit)
@@ -471,11 +572,48 @@ namespace Worlzz.VFX
             }
         }
 
+        private void UpdateDriftSparksParticles(bool emitting, int driftTier, float lateralSpeed)
+        {
+            if (leftDriftSparks == null || rightDriftSparks == null) return;
+
+            if (emitting && (driftTier > 0 || lateralSpeed > driftThreshold * 1.1f))
+            {
+                Color sparkColor = driftTier switch
+                {
+                    1 => new Color(0f, 0.9f, 1f, 1f),      // Cyan / Blue Spark (Tiểu phóng)
+                    2 => new Color(1f, 0.55f, 0.05f, 1f),  // Fiery Orange Flame (Đại phóng)
+                    3 => new Color(0.92f, 0.25f, 1f, 1f),  // Ultra Violet Purple Overdrive (Siêu phóng W-Jet)
+                    _ => new Color(1f, 0.85f, 0.25f, 1f)   // Golden Tire Friction Spark (Tia ma sát cao su)
+                };
+
+                leftSparksMain.startColor = sparkColor;
+                rightSparksMain.startColor = sparkColor;
+
+                float rate = driftTier switch
+                {
+                    1 => 32f,
+                    2 => 54f,
+                    3 => 80f,
+                    _ => 16f
+                };
+
+                leftSparksEmission.rateOverTime = rate;
+                rightSparksEmission.rateOverTime = rate;
+            }
+            else
+            {
+                leftSparksEmission.rateOverTime = 0f;
+                rightSparksEmission.rateOverTime = 0f;
+            }
+        }
+
         private void OnDisable()
         {
             SetEmitting(false);
             if (leftSmokeEmission.enabled) leftSmokeEmission.rateOverTime = 0f;
             if (rightSmokeEmission.enabled) rightSmokeEmission.rateOverTime = 0f;
+            if (leftSparksEmission.enabled) leftSparksEmission.rateOverTime = 0f;
+            if (rightSparksEmission.enabled) rightSparksEmission.rateOverTime = 0f;
         }
     }
 }

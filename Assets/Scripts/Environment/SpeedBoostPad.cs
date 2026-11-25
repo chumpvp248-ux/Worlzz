@@ -93,6 +93,10 @@ namespace Worlzz.Environment
             triggerFlashTimer = 0.35f;
 
             car.TriggerBoostPad(boostImpulse, speedMultiplier, boostDuration, n2oBonus);
+            if (car.TryGetComponent<Unity.Netcode.NetworkObject>(out var netObj) ? netObj.IsOwner : true)
+            {
+                Worlzz.Camera.SmoothFollowCamera2D.TriggerBoostPunch(0.9f);
+            }
             return true;
         }
 

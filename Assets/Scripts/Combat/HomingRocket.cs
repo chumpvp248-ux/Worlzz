@@ -48,6 +48,7 @@ namespace Worlzz.Combat
         private Transform currentTarget;
         private float aliveTimer;
         private bool hasExploded;
+        private TrailRenderer rocketTrail;
 
         public Transform CurrentTarget => currentTarget;
         public ulong TargetOwnerClientId => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? targetOwnerClientId.Value : offlineTargetId;
@@ -55,6 +56,47 @@ namespace Worlzz.Combat
         public void Initialize(ulong launcherId)
         {
             launcherClientId = launcherId;
+        }
+
+        public void EnsureComponents()
+        {
+            SetupRocketTrail();
+        }
+
+        private void Awake()
+        {
+            EnsureComponents();
+        }
+
+        private void SetupRocketTrail()
+        {
+            rocketTrail = GetComponent<TrailRenderer>();
+            if (rocketTrail == null)
+            {
+                rocketTrail = gameObject.AddComponent<TrailRenderer>();
+                rocketTrail.time = 0.35f;
+                rocketTrail.startWidth = 0.32f;
+                rocketTrail.endWidth = 0.06f;
+                rocketTrail.sortingOrder = 8;
+                rocketTrail.sharedMaterial = Worlzz.VFX.WheelSkidmarks.CreateSafe2DMaterial(this, true);
+
+                Gradient grad = new Gradient();
+                grad.SetKeys(
+                    new GradientColorKey[]
+                    {
+                        new GradientColorKey(new Color(1f, 0.95f, 0.25f), 0f),
+                        new GradientColorKey(new Color(1f, 0.35f, 0.05f), 0.5f),
+                        new GradientColorKey(new Color(0.45f, 0.45f, 0.48f), 1f)
+                    },
+                    new GradientAlphaKey[]
+                    {
+                        new GradientAlphaKey(0.95f, 0f),
+                        new GradientAlphaKey(0.7f, 0.5f),
+                        new GradientAlphaKey(0f, 1f)
+                    }
+                );
+                rocketTrail.colorGradient = grad;
+            }
         }
 
         private void OnEnable()
@@ -179,6 +221,18 @@ namespace Worlzz.Combat
                 return;
             }
 
+            // Cơ chế phòng thủ chiến lược (Mario Kart Defense):
+            // Nếu đạn tên lửa chạm vào Bẫy Dầu (OilSlick) hoặc Thùng gỗ (Crate), đạn sẽ nổ chặn đứng không trúng xe!
+            if (other.GetComponentInParent<OilSlick>() != null || other.GetComponentInParent<Worlzz.Environment.DestructibleCrate>() != null)
+            {
+                if (other.TryGetComponent<OilSlick>(out var oil))
+                {
+                    Destroy(oil.gameObject);
+                }
+                Explode(null);
+                return;
+            }
+
             Explode(other);
         }
 
@@ -186,6 +240,9 @@ namespace Worlzz.Combat
         {
             if (hasExploded) return;
             hasExploded = true;
+
+            // Rung chấn màn hình khi tên lửa phát nổ
+            Worlzz.Camera.SmoothFollowCamera2D.Instance?.AddTrauma(0.55f);
 
             // Gây sát thương trực tiếp lên mục tiêu bị trúng và làm xoay mất lái (Mario Kart Spin-out)
             if (directHitCollider != null)
@@ -248,6 +305,7 @@ namespace Worlzz.Combat
             }
 
             Worlzz.Audio.AudioManager.Instance?.PlayExplosion(pos);
+            Worlzz.Camera.SmoothFollowCamera2D.Instance?.AddTrauma(0.55f);
         }
     }
 }
