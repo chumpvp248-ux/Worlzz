@@ -83,6 +83,15 @@ namespace Worlzz.Network
         public event Action OnRespawned;
 
         private int offlineHealth = 100;
+        private ulong offlineRacerId = ulong.MaxValue;
+
+        [Tooltip("ID Tay đua đồng bộ mạng (0..99 cho Người chơi, 101+ cho AI Bots).")]
+        public NetworkVariable<ulong> networkRacerId = new NetworkVariable<ulong>(
+            ulong.MaxValue,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server
+        );
+
         // Danh sách toàn bộ xe đang hoạt động trong trận đấu (tối ưu hoá hiệu năng cho AI / Radar)
         public static readonly List<CarHealthAndCombat> AllCars = new List<CarHealthAndCombat>();
 
@@ -92,6 +101,39 @@ namespace Worlzz.Network
         public bool IsInvulnerable => isInvulnerable;
         public float RespawnTimerRemaining => Mathf.Max(0f, respawnTimer);
         public bool IsOffTrackRespawnPending => isDead && hasOverrideRespawnPose;
+        public bool IsAIBot => TryGetComponent<CarAIController>(out var ai) && ai.enabled;
+
+        public ulong EffectiveRacerId
+        {
+            get
+            {
+                bool isNet = IsSpawned && NetworkManager != null && NetworkManager.IsListening;
+                ulong assigned = isNet ? networkRacerId.Value : offlineRacerId;
+                if (assigned != ulong.MaxValue) return assigned;
+
+                if (IsAIBot)
+                {
+                    string objName = gameObject.name;
+                    int idx = objName.LastIndexOf('_');
+                    if (idx >= 0 && int.TryParse(objName.Substring(idx + 1), out int botNum))
+                    {
+                        return 100UL + (ulong)botNum;
+                    }
+                    return 101UL;
+                }
+
+                return isNet ? OwnerClientId : 0UL;
+            }
+        }
+
+        public void SetAssignedRacerId(ulong id)
+        {
+            offlineRacerId = id;
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening && IsServer)
+            {
+                networkRacerId.Value = id;
+            }
+        }
 
         private void ClearAllTrailsSafe()
         {
@@ -218,7 +260,7 @@ namespace Worlzz.Network
 
         private void Start()
         {
-            if (Worlzz.Progression.ProgressionManager.Instance != null && (IsOwner || !IsSpawned))
+            if (Worlzz.Progression.ProgressionManager.Instance != null && !IsAIBot && (IsOwner || !IsSpawned))
             {
                 int carId = Worlzz.Progression.ProgressionManager.Instance.SelectedCarId;
                 var upgrades = Worlzz.Progression.ProgressionManager.Instance.GetCarUpgrades(carId);
@@ -303,13 +345,13 @@ namespace Worlzz.Network
             // Kiểm tra xem đối tượng va chạm có phải là một xe khác hay không
             if (collision.gameObject.TryGetComponent<CarHealthAndCombat>(out var otherCar))
             {
-                attackerId = otherCar.OwnerClientId;
+                attackerId = otherCar.EffectiveRacerId;
 
                 // Trong chế độ Co-op Wi-Fi: Bỏ qua sát thương va chạm giữa 2 xe người chơi đồng đội
                 if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode)
                 {
-                    bool isMyCarHuman = !TryGetComponent<Worlzz.AI.CarAIController>(out var myAi) || !myAi.enabled;
-                    bool isOtherCarHuman = !otherCar.TryGetComponent<Worlzz.AI.CarAIController>(out var otherAi) || !otherAi.enabled;
+                    bool isMyCarHuman = !IsAIBot;
+                    bool isOtherCarHuman = !otherCar.IsAIBot;
 
                     if (isMyCarHuman && isOtherCarHuman)
                     {
@@ -368,13 +410,15 @@ namespace Worlzz.Network
             bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
             if (!isServer || isDead || isInvulnerable) return;
 
-            // Trong chế độ Co-op Wi-Fi: Miễn nhiễm sát thương gây ra từ đồng đội người chơi thật
-            if (attackerClientId != ulong.MaxValue && attackerClientId != OwnerClientId)
+            ulong myRacerId = EffectiveRacerId;
+
+            // Trong chế độ Co-op Wi-Fi: Miễn nhiễm sát thương gây ra từ đồng đội người chơi thật (< 100)
+            if (attackerClientId != ulong.MaxValue && attackerClientId != myRacerId)
             {
                 if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode)
                 {
-                    bool isVictimHuman = !TryGetComponent<Worlzz.AI.CarAIController>(out var vicAi) || !vicAi.enabled;
-                    if (isVictimHuman && attackerClientId < 100)
+                    bool isVictimHuman = !IsAIBot;
+                    if (isVictimHuman && attackerClientId < 100UL)
                     {
                         return;
                     }
@@ -395,8 +439,7 @@ namespace Worlzz.Network
                 OnHealthChanged?.Invoke(offlineHealth, maxHealth);
             }
 
-            ulong logId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
-            Debug.Log($"[Combat] Xe [{logId}] bị mất {damage} HP. Còn: {newHealth}/{maxHealth} HP (Kẻ tấn công: {attackerClientId})");
+            Debug.Log($"[Combat] Xe [{myRacerId}] bị mất {effectiveDamage} HP. Còn: {newHealth}/{maxHealth} HP (Kẻ tấn công: {attackerClientId})");
 
             if (newHealth <= 0)
             {
@@ -456,14 +499,23 @@ namespace Worlzz.Network
             SetCollidersActive(false);
             SetRenderersActive(false);
 
-            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+            ulong victimRacerId = EffectiveRacerId;
+            bool isNet = IsSpawned && NetworkManager != null && NetworkManager.IsListening;
+            bool isServerAuth = isNet ? IsServer : true;
+
+            if (isServerAuth && Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
+            {
+                Worlzz.GameModes.BattleArenaManager.Instance.OnCarDestroyed(victimRacerId, killerClientId);
+            }
+
+            if (isNet)
             {
                 // Thông báo Client phát hiệu ứng nổ và ẩn xe
                 ExplodeClientRpc(transform.position, killerClientId);
 
-                if (killerClientId != ulong.MaxValue && killerClientId != OwnerClientId)
+                if (killerClientId != ulong.MaxValue && killerClientId != victimRacerId)
                 {
-                    OnPlayerKilledPlayer?.Invoke(OwnerClientId, killerClientId);
+                    OnPlayerKilledPlayer?.Invoke(victimRacerId, killerClientId);
                 }
             }
             else
@@ -481,9 +533,14 @@ namespace Worlzz.Network
 
                 Worlzz.Audio.AudioManager.Instance?.PlayExplosion(transform.position);
                 OnDied?.Invoke(killerClientId);
+
+                if (killerClientId != ulong.MaxValue && killerClientId != victimRacerId)
+                {
+                    OnPlayerKilledPlayer?.Invoke(victimRacerId, killerClientId);
+                }
             }
 
-            // Bắt đầu đếm ngược hồi sinh
+            // Bắt đầu đếm ngược hồi sinh (trừ khi đã bị loại khỏi Đấu trường Battle Arena)
             if (Application.isPlaying && isActiveAndEnabled)
             {
                 StartCoroutine(RespawnRoutine());
@@ -561,6 +618,16 @@ namespace Worlzz.Network
             float waitDuration = hasOverrideRespawnPose ? 1.25f : respawnDelay;
             yield return new WaitForSeconds(waitDuration);
 
+            // Trong Đấu Trường Sinh Tử (Battle Arena): Nếu xe đã hết 3 mạng hoặc trận đã kết thúc -> không hồi sinh
+            if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
+            {
+                if (Worlzz.GameModes.BattleArenaManager.Instance.IsCombatantEliminated(EffectiveRacerId) ||
+                    Worlzz.GameModes.BattleArenaManager.Instance.IsMatchFinished)
+                {
+                    yield break;
+                }
+            }
+
             // Tìm vị trí hồi sinh: ưu tiên đoạn đường cũ hợp lệ (nếu bị nổ do đi ra khỏi đường đua)
             Vector3 respawnPos;
             Quaternion respawnRot;
@@ -578,7 +645,7 @@ namespace Worlzz.Network
             }
             else if (GameNetworkManager.Instance != null)
             {
-                ulong myId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
+                ulong myId = EffectiveRacerId;
                 int slotIndex = (int)(myId % 8);
                 GameNetworkManager.Instance.GetSpawnPose(slotIndex, out respawnPos, out respawnRot);
             }

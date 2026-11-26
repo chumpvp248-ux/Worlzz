@@ -356,14 +356,25 @@ namespace Worlzz.UI
 
         #region Controls Information Display
         /// <summary>
-        /// Hiển thị thông tin điều khiển bàn phím (Keyboard).
+        /// Hiển thị thông tin điều khiển bàn phím (Keyboard) & trạng thái Tay cầm Gamepad thời gian thực.
         /// </summary>
         private void UpdateGamepadStatus()
         {
             if (gamepadStatusText == null) return;
 
-            gamepadStatusText.text = "<color=#00D8FF><b>[THIẾT BỊ ĐIỀU KHIỂN]:</b></color> Bàn phím máy tính (Keyboard)\n<size=12>W, A, S, D / Phím Mũi Tên: Lái xe • Space / Shift: Drift phanh tay • E / F / Enter: Bắn vũ khí • Esc: Cài đặt</size>";
-            if (gamepadStatusIcon != null) gamepadStatusIcon.color = keyboardActiveColor;
+#if ENABLE_INPUT_SYSTEM
+            bool hasGamepad = Gamepad.current != null;
+            string gpName = hasGamepad ? Gamepad.current.displayName : string.Empty;
+#else
+            bool hasGamepad = false;
+            string gpName = string.Empty;
+#endif
+            string deviceLine = hasGamepad
+                ? $"<color=#33FF77><b>[TAY CẦM GAMEPAD ĐÃ KẾT NỐI]:</b></color> {gpName} + Bàn phím"
+                : "<color=#00D8FF><b>[THIẾT BỊ ĐIỀU KHIỂN]:</b></color> Bàn phím máy tính (Keyboard)";
+
+            gamepadStatusText.text = $"{deviceLine}\n<size=11>WASD / Mũi tên: Lái • Shift: Drift tích N2O • W-W: Double Jet • E / Ctrl: Bung N2O • Space / Enter: Vũ khí • C: Camera • M: Minimap</size>";
+            if (gamepadStatusIcon != null) gamepadStatusIcon.color = hasGamepad ? gamepadConnectedColor : keyboardActiveColor;
         }
         #endregion
 

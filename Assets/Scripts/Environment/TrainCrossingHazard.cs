@@ -105,6 +105,10 @@ namespace Worlzz.Environment
             {
                 TriggerTrainAudioClientRpc();
             }
+            else
+            {
+                Worlzz.Audio.AudioManager.Instance?.PlayTrainHorn(transform.position);
+            }
 
             isTrainPassing = true;
             trainObject.position = trainStartPoint.position;
@@ -149,7 +153,7 @@ namespace Worlzz.Environment
         [ClientRpc]
         private void TriggerTrainAudioClientRpc()
         {
-            // Có thể play train horn audio source tại đây
+            Worlzz.Audio.AudioManager.Instance?.PlayTrainHorn(transform.position);
         }
 
         private void OnTriggerEnter2D(Collider2D other)

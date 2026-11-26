@@ -75,14 +75,22 @@ namespace Worlzz.Network
                 return;
             }
 
-            // Khóa điều khiển xe trong thời gian đếm ngược 3 giây (3-2-1) hoặc khi trận đấu kết thúc
-            if (Worlzz.Race.RaceManager.Instance != null && !Worlzz.Race.RaceManager.Instance.CanDrive)
+            // Khóa điều khiển xe khi trận đấu kết thúc hoặc chờ; trong Countdown cho phép giữ chân ga (Rocket Start)
+            bool isCountdown = Worlzz.Race.RaceManager.Instance != null && Worlzz.Race.RaceManager.Instance.CurrentState == Worlzz.Race.MatchState.Countdown;
+            bool cannotDrive = Worlzz.Race.RaceManager.Instance != null && !Worlzz.Race.RaceManager.Instance.CanDrive;
+            if (cannotDrive && !isCountdown)
             {
                 return;
             }
 
             Vector2 input = ReadLocalInput();
             bool handbrake = ReadLocalHandbrake();
+
+            if (isCountdown)
+            {
+                input = new Vector2(0f, Mathf.Max(0f, input.y));
+                handbrake = false;
+            }
 
             // Kiểm tra xem input có thay đổi hoặc đã đến kỳ heartbeat gửi định kỳ
             bool inputChanged = Vector2.Distance(input, lastSentInput) > 0.01f || (handbrake != lastSentHandbrake);
@@ -104,6 +112,82 @@ namespace Worlzz.Network
                 if (!IsServer)
                 {
                     SubmitInputServerRpc(input, handbrake);
+                }
+            }
+        }
+
+        public void TriggerJetBoostOverNetwork()
+        {
+            if (IsServer)
+            {
+                if (carController != null && carController.TriggerJetBoostTap())
+                {
+                    NotifyJetBoostClientRpc(carController.ActiveZingTechniqueName);
+                }
+            }
+            else if (IsOwner)
+            {
+                TriggerJetBoostServerRpc();
+            }
+        }
+
+        public void ActivateN2OOverNetwork()
+        {
+            if (IsServer)
+            {
+                if (carController != null && carController.ActivateStoredN2O())
+                {
+                    NotifyN2OActivatedClientRpc(carController.ActiveZingTechniqueName);
+                }
+            }
+            else if (IsOwner)
+            {
+                ActivateN2OServerRpc();
+            }
+        }
+
+        [ServerRpc]
+        private void TriggerJetBoostServerRpc()
+        {
+            if (!IsServer || carController == null) return;
+            if (carController.TriggerJetBoostTap())
+            {
+                NotifyJetBoostClientRpc(carController.ActiveZingTechniqueName);
+            }
+        }
+
+        [ClientRpc]
+        private void NotifyJetBoostClientRpc(string techniqueName)
+        {
+            if (IsServer) return;
+            if (carController != null)
+            {
+                if (!carController.TriggerJetBoostTap() && !string.IsNullOrEmpty(techniqueName))
+                {
+                    carController.ShowZingTechniquePopup(techniqueName, 1.8f);
+                }
+            }
+        }
+
+        [ServerRpc]
+        private void ActivateN2OServerRpc()
+        {
+            if (!IsServer || carController == null) return;
+            if (carController.ActivateStoredN2O())
+            {
+                NotifyN2OActivatedClientRpc(carController.ActiveZingTechniqueName);
+            }
+        }
+
+        [ClientRpc]
+        private void NotifyN2OActivatedClientRpc(string techniqueName)
+        {
+            if (IsServer) return;
+            if (carController != null)
+            {
+                if (!carController.ActivateStoredN2O() && !string.IsNullOrEmpty(techniqueName))
+                {
+                    carController.ShowZingTechniquePopup(techniqueName, 1.8f);
                 }
             }
         }
@@ -133,6 +217,19 @@ namespace Worlzz.Network
                 if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) input.x -= 1f;
                 if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) input.x += 1f;
             }
+
+            if (Gamepad.current != null)
+            {
+                Vector2 stick = Gamepad.current.leftStick.ReadValue();
+                if (Mathf.Abs(stick.x) > 0.12f) input.x = Mathf.Clamp(input.x + stick.x, -1f, 1f);
+                if (Mathf.Abs(stick.y) > 0.12f) input.y = Mathf.Clamp(input.y + stick.y, -1f, 1f);
+
+                float rt = Gamepad.current.rightTrigger.ReadValue();
+                float lt = Gamepad.current.leftTrigger.ReadValue();
+                if (rt > 0.1f) input.y = Mathf.Clamp(input.y + rt, -1f, 1f);
+                if (lt > 0.1f) input.y = Mathf.Clamp(input.y - lt, -1f, 1f);
+                if (Gamepad.current.buttonSouth.isPressed) input.y = 1f;
+            }
 #endif
             if (input == Vector2.zero)
             {
@@ -156,16 +253,20 @@ namespace Worlzz.Network
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
             {
-                // Dành riêng phím Shift và Ctrl cho Phanh tay / Drift; phím Space dành cho Vũ khí / Item
-                if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed
-                    || Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.rightCtrlKey.isPressed)
+                // Dành riêng phím Shift cho Phanh tay / Drift; phím Ctrl & E cho N2O; phím Space cho Vũ khí
+                if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed)
+                    return true;
+            }
+
+            if (Gamepad.current != null)
+            {
+                if (Gamepad.current.buttonWest.isPressed || Gamepad.current.leftShoulder.isPressed)
                     return true;
             }
 #endif
             try
             {
-                if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
-                    || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
+                if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
                     return true;
             }
             catch { }

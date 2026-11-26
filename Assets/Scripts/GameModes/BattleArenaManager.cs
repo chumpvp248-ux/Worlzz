@@ -89,10 +89,10 @@ namespace Worlzz.GameModes
             TrackDatabase.ActiveTrackId = "arena_01_colosseum";
 
             combatants.Clear();
-            combatants.Add(new ArenaCombatant(0, "Bạn (Người chơi)", true));
+            combatants.Add(new ArenaCombatant(0UL, "Bạn (Người chơi)", true));
             for (int i = 1; i < 8; i++)
             {
-                combatants.Add(new ArenaCombatant((ulong)i, $"AI Bot #{i}", false));
+                combatants.Add(new ArenaCombatant(100UL + (ulong)i, $"AI Bot #{i}", false));
             }
 
             // Tăng tốc độ hồi sinh ItemBox lên 3 giây
@@ -103,6 +103,17 @@ namespace Worlzz.GameModes
             }
 
             Debug.Log("[BattleArenaManager] ⚔️ BẮT ĐẦU ĐẤU TRƯỜNG SINH TỬ! Thời gian: 180s • Mỗi xe 3 Mạng!");
+        }
+
+        public ArenaCombatant GetCombatant(ulong clientId)
+        {
+            return combatants.Find(c => c.clientId == clientId);
+        }
+
+        public bool IsCombatantEliminated(ulong clientId)
+        {
+            var c = GetCombatant(clientId);
+            return c != null && c.isEliminated;
         }
 
         public void OnCarDestroyed(ulong victimId, ulong attackerId)
@@ -156,17 +167,16 @@ namespace Worlzz.GameModes
         {
             IsMatchFinished = true;
 
-            // Nếu hết giờ mà còn nhiều người sống sót, người nhiều Kills nhất thắng
-            ArenaCombatant winner = survivor;
-            if (winner == null)
+            // Sắp xếp kết quả chung cuộc: Sống sót > Số mạng còn lại > Số Kills
+            combatants.Sort((a, b) =>
             {
-                combatants.Sort((a, b) =>
-                {
-                    if (a.isEliminated != b.isEliminated) return a.isEliminated ? 1 : -1;
-                    return b.kills.CompareTo(a.kills);
-                });
-                winner = combatants.Count > 0 ? combatants[0] : null;
-            }
+                if (a.isEliminated != b.isEliminated) return a.isEliminated ? 1 : -1;
+                int livesCmp = b.livesLeft.CompareTo(a.livesLeft);
+                if (livesCmp != 0) return livesCmp;
+                return b.kills.CompareTo(a.kills);
+            });
+
+            ArenaCombatant winner = survivor ?? (combatants.Count > 0 ? combatants[0] : null);
 
             Debug.Log($"[BattleArenaManager] 🏆 ĐẤU TRƯỜNG KẾT THÚC! Nhà vô địch sinh tử: {winner?.racerName ?? "Không xác định"}!");
 
@@ -181,6 +191,30 @@ namespace Worlzz.GameModes
             }
 
             OnArenaVictory?.Invoke(winner);
+
+            var finalEntries = new List<Worlzz.Race.RaceManager.FinalResultEntry>(combatants.Count);
+            float elapsed = MATCH_DURATION - TimeRemaining;
+            for (int i = 0; i < combatants.Count; i++)
+            {
+                var c = combatants[i];
+                finalEntries.Add(new Worlzz.Race.RaceManager.FinalResultEntry
+                {
+                    ClientId = c.clientId,
+                    FinalRank = i + 1,
+                    Kills = c.kills,
+                    FinishTime = elapsed,
+                    IsFinished = !c.isEliminated
+                });
+            }
+
+            if (Worlzz.Race.RaceManager.Instance != null)
+            {
+                Worlzz.Race.RaceManager.Instance.ShowExternalMatchResults(finalEntries);
+            }
+            else if (Worlzz.UI.PostRaceUI.Instance != null)
+            {
+                Worlzz.UI.PostRaceUI.Instance.ShowResultsOffline(finalEntries);
+            }
         }
 
         public void StopArena()

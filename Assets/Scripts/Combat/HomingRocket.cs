@@ -44,6 +44,7 @@ namespace Worlzz.Combat
         );
 
         private ulong launcherClientId = ulong.MaxValue;
+        private GameObject launcherGameObject;
         private ulong offlineTargetId = ulong.MaxValue;
         private Transform currentTarget;
         private float aliveTimer;
@@ -53,9 +54,10 @@ namespace Worlzz.Combat
         public Transform CurrentTarget => currentTarget;
         public ulong TargetOwnerClientId => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? targetOwnerClientId.Value : offlineTargetId;
 
-        public void Initialize(ulong launcherId)
+        public void Initialize(ulong launcherId, GameObject launcherObj = null)
         {
             launcherClientId = launcherId;
+            launcherGameObject = launcherObj;
         }
 
         public void EnsureComponents()
@@ -140,13 +142,14 @@ namespace Worlzz.Combat
                 currentTarget = FindBestTarget();
                 if (currentTarget != null && currentTarget.TryGetComponent<CarHealthAndCombat>(out var targetHealth))
                 {
+                    ulong targetRacerId = targetHealth.EffectiveRacerId;
                     if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
                     {
-                        targetOwnerClientId.Value = targetHealth.OwnerClientId;
+                        targetOwnerClientId.Value = targetRacerId;
                     }
                     else
                     {
-                        offlineTargetId = targetHealth.OwnerClientId;
+                        offlineTargetId = targetRacerId;
                     }
                 }
             }
@@ -163,19 +166,21 @@ namespace Worlzz.Combat
             var allCars = CarHealthAndCombat.AllCars;
             Transform best = null;
             float closestDist = float.MaxValue;
+            bool launcherIsHuman = launcherClientId < 100UL;
 
             for (int i = 0; i < allCars.Count; i++)
             {
                 CarHealthAndCombat car = allCars[i];
                 if (car == null || car.IsDead || car.IsInvulnerable) continue;
 
-                // Bỏ qua người bắn
-                if (car.OwnerClientId == launcherClientId) continue;
+                // Bỏ qua xe của người bắn
+                if (launcherGameObject != null && car.gameObject == launcherGameObject) continue;
+                if (car.EffectiveRacerId == launcherClientId) continue;
 
                 // Trong chế độ Co-op: Tên lửa của người chơi chỉ khoá mục tiêu AI Bots, không bắn đồng đội người
-                if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode)
+                if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode && launcherIsHuman)
                 {
-                    if (!car.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) || !ai.enabled)
+                    if (!car.IsAIBot)
                     {
                         continue;
                     }
@@ -216,9 +221,11 @@ namespace Worlzz.Combat
             if (!isServer || hasExploded) return;
 
             // Bỏ qua người bắn trong 0.4s đầu để đạn bay ra khỏi mũi xe an toàn
-            if (aliveTimer < 0.4f && other.TryGetComponent<NetworkObject>(out var netObj) && netObj.OwnerClientId == launcherClientId)
+            if (aliveTimer < 0.4f)
             {
-                return;
+                if (launcherGameObject != null && other.transform.IsChildOf(launcherGameObject.transform)) return;
+                var hitHealth = other.GetComponentInParent<CarHealthAndCombat>();
+                if (hitHealth != null && hitHealth.EffectiveRacerId == launcherClientId) return;
             }
 
             // Cơ chế phòng thủ chiến lược (Mario Kart Defense):

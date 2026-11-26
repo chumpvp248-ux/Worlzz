@@ -87,6 +87,27 @@ namespace Worlzz.UI
         private float lastMissileBeepTime = -10f;
         private float newRecordBannerTimer = 0f;
 
+        // Cache GUIStyle để triệt tiêu rác bộ nhớ (GC Allocation) mỗi frame trong OnGUI
+        private readonly Dictionary<int, GUIStyle> cachedLabelStyles = new Dictionary<int, GUIStyle>();
+
+        private GUIStyle GetLabelStyle(int fontSize, TextAnchor alignment = TextAnchor.MiddleCenter, FontStyle fontStyle = FontStyle.Bold, bool wordWrap = false)
+        {
+            int key = fontSize * 1000 + ((int)alignment * 10) + ((int)fontStyle * 2) + (wordWrap ? 1 : 0);
+            if (cachedLabelStyles.TryGetValue(key, out GUIStyle cached))
+            {
+                return cached;
+            }
+            GUIStyle style = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = fontSize,
+                fontStyle = fontStyle,
+                alignment = alignment,
+                wordWrap = wordWrap
+            };
+            cachedLabelStyles[key] = style;
+            return style;
+        }
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -254,6 +275,11 @@ namespace Worlzz.UI
             IsPaused = false;
             Time.timeScale = 1.0f;
 
+            if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
+            {
+                Worlzz.GameModes.BattleArenaManager.Instance.StartArenaMatch();
+            }
+
             string currentScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
             Debug.Log($"[HUD] Đua lại chặng [{currentScene}]...");
 
@@ -280,6 +306,10 @@ namespace Worlzz.UI
         {
             IsPaused = false;
             Time.timeScale = 1.0f;
+
+            Worlzz.GameModes.BattleArenaManager.Instance?.StopArena();
+            Worlzz.GameModes.TimeTrialManager.Instance?.EndTimeTrial();
+            Worlzz.GameModes.ChampionshipManager.Instance?.AbandonChampionship();
 
             Debug.Log("[HUD] Rời chặng đua và quay về Main Menu...");
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
@@ -602,10 +632,14 @@ namespace Worlzz.UI
         {
             if (killFeedContainer == null) return;
 
-            ulong myId = (NetworkManager.Singleton != null) ? NetworkManager.Singleton.LocalClientId : ulong.MaxValue;
+            ulong myId = localRaceTracker != null
+                ? localRaceTracker.EffectiveRacerId
+                : ((NetworkManager.Singleton != null) ? NetworkManager.Singleton.LocalClientId : ulong.MaxValue);
 
-            string killerName = (killerId == myId) ? "<color=yellow><b>Bạn</b></color>" : $"<color=#00D8FF>Player {killerId}</color>";
-            string victimName = (victimId == myId) ? "<color=red><b>Bạn</b></color>" : $"Player {victimId}";
+            string killerName = (killerId == myId) ? "<color=yellow><b>Bạn</b></color>" :
+                (killerId >= 100UL ? $"<color=#00D8FF>AI Bot #{killerId - 100UL}</color>" : $"<color=#00D8FF>Player {killerId}</color>");
+            string victimName = (victimId == myId) ? "<color=red><b>Bạn</b></color>" :
+                (victimId >= 100UL ? $"AI Bot #{victimId - 100UL}" : $"Player {victimId}");
 
             string killMessage = $"{killerName} đã hạ gục {victimName}";
 
@@ -742,14 +776,14 @@ namespace Worlzz.UI
                     _ => "🎁 ĐANG QUAY..."
                 };
 
-                GUIStyle rollHeaderStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle rollHeaderStyle = GetLabelStyle(13, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(contentRect.x, contentRect.y, contentRect.width, 22f), "🎲 VÒNG QUAY VẬT PHẨM", rollHeaderStyle, Color.yellow, Color.black);
 
-                GUIStyle itemStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle itemStyle = GetLabelStyle(16, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 26f, contentRect.width, 30f), previewTitle, itemStyle, Color.white, Color.black);
 
                 Color promptCol = (Mathf.PingPong(Time.time * 12f, 1f) > 0.5f) ? Color.yellow : Color.cyan;
-                GUIStyle promptStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle promptStyle = GetLabelStyle(12, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 60f, contentRect.width, 22f), "👉 BẤM [SPACE] DỪNG NGAY! 👈", promptStyle, promptCol, Color.black);
             }
             else if (current != ItemType.None)
@@ -772,22 +806,22 @@ namespace Worlzz.UI
                     _ => "Sử dụng vật phẩm"
                 };
 
-                GUIStyle titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 15, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle titleStyle = GetLabelStyle(15, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 2f, contentRect.width, 26f), iconTitle, titleStyle, borderColor, Color.black);
 
                 Color useCol = (Mathf.PingPong(Time.time * 6f, 1f) > 0.5f) ? Color.white : new Color(1f, 0.9f, 0.2f, 1f);
-                GUIStyle useStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle useStyle = GetLabelStyle(13, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 30f, contentRect.width, 24f), "👉 BẤM [SPACE] SỬ DỤNG 👈", useStyle, useCol, Color.black);
 
-                GUIStyle descStyle = new GUIStyle(GUI.skin.label) { fontSize = 10, fontStyle = FontStyle.Italic, alignment = TextAnchor.MiddleCenter };
+                GUIStyle descStyle = GetLabelStyle(10, TextAnchor.MiddleCenter, FontStyle.Italic);
                 DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 56f, contentRect.width, 22f), desc, descStyle, new Color(0.85f, 0.9f, 0.95f, 0.9f), Color.black);
             }
             else
             {
-                GUIStyle emptyHeader = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle emptyHeader = GetLabelStyle(13, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 12f, contentRect.width, 24f), "📦 Ô VẬT PHẨM: TRỐNG", emptyHeader, new Color(0.6f, 0.7f, 0.85f, 0.85f), Color.black);
 
-                GUIStyle emptyDesc = new GUIStyle(GUI.skin.label) { fontSize = 11, fontStyle = FontStyle.Italic, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+                GUIStyle emptyDesc = GetLabelStyle(11, TextAnchor.MiddleCenter, FontStyle.Italic, true);
                 DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 40f, contentRect.width, 36f), "Cán qua Hộp Quà [?] trên đường đua\nđể nhận vật phẩm Mario Kart!", emptyDesc, new Color(0.7f, 0.75f, 0.85f, 0.75f), Color.black);
             }
         }
@@ -927,13 +961,13 @@ namespace Worlzz.UI
 
             DrawBeveledBox(new Rect(boxX, boxY, boxW, boxH), new Color(0.04f, 0.07f, 0.12f, 0.92f), info.ThemeColor, 2);
 
-            GUIStyle arrowStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            GUIStyle arrowStyle = GetLabelStyle(24, TextAnchor.MiddleCenter);
             DrawShadowedLabel(new Rect(boxX + 6f, boxY + 2f, 48f, 42f), info.ArrowIcon, arrowStyle, info.ThemeColor, Color.black);
 
-            GUIStyle navTitleStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
+            GUIStyle navTitleStyle = GetLabelStyle(12, TextAnchor.MiddleLeft);
             DrawShadowedLabel(new Rect(boxX + 58f, boxY + 4f, boxW - 64f, 20f), info.Title, navTitleStyle, Color.white, Color.black);
 
-            GUIStyle hintStyle = new GUIStyle(GUI.skin.label) { fontSize = 10, fontStyle = FontStyle.Italic, alignment = TextAnchor.MiddleLeft };
+            GUIStyle hintStyle = GetLabelStyle(10, TextAnchor.MiddleLeft, FontStyle.Italic);
             DrawShadowedLabel(new Rect(boxX + 58f, boxY + 24f, boxW - 64f, 18f), info.ActionHint, hintStyle, new Color(0.85f, 0.9f, 0.95f, 0.9f), Color.black);
         }
         #endregion
@@ -983,25 +1017,26 @@ namespace Worlzz.UI
                 GUI.DrawTextureWithTexCoords(new Rect(avBoxX + 11f, avBoxY + 8f, 64f, 64f), tex, uv);
             }
 
-            GUIStyle avNameStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 11,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle avNameStyle = GetLabelStyle(11, TextAnchor.MiddleCenter);
             DrawShadowedLabel(new Rect(avBoxX + 2, avBoxY + 76f, avBoxW - 4, 22), avatarName.ToUpper(), avNameStyle, Color.white, Color.black);
 
-            // 2. Bộ đếm vòng đua Mario Kart (Lap Counter)
+            // 2. Bộ đếm vòng đua / Đấu Trường / Time Trial
             float rightX = avBoxX + avBoxW + 8f;
             float rightW = panelW - avBoxW - 24f;
+
+            var arenaMgr = Worlzz.GameModes.BattleArenaManager.Instance;
+            var ttMgr = Worlzz.GameModes.TimeTrialManager.Instance;
+            bool isArena = arenaMgr != null && arenaMgr.IsArenaActive;
+            bool isTimeTrial = ttMgr != null && ttMgr.IsTimeTrialActive;
 
             int currentLap = localRaceTracker != null ? localRaceTracker.CurrentLap : 1;
             int maxLaps = localRaceTracker != null ? localRaceTracker.MaxLaps : 3;
             bool isFinished = localRaceTracker != null && localRaceTracker.IsFinished;
-            bool isFinalLap = !isFinished && (currentLap >= maxLaps);
+            bool isFinalLap = !isArena && !isFinished && (currentLap >= maxLaps);
 
             Rect lapBoxRect = new Rect(rightX, panelY + 10f, rightW, 44f);
-            Color lapBorderColor = isFinished ? new Color(0f, 1f, 0.4f, 1f) : (isFinalLap ? Color.red : new Color(0.2f, 0.5f, 0.85f, 0.85f));
+            Color lapBorderColor = isArena ? new Color(1f, 0.35f, 0.25f, 1f) :
+                (isFinished ? new Color(0f, 1f, 0.4f, 1f) : (isFinalLap ? Color.red : new Color(0.2f, 0.5f, 0.85f, 0.85f)));
 
             if (isFinalLap && Mathf.PingPong(Time.time * 8f, 1f) > 0.5f)
             {
@@ -1010,14 +1045,18 @@ namespace Worlzz.UI
 
             DrawBeveledBox(lapBoxRect, new Color(0.07f, 0.09f, 0.16f, 0.95f), lapBorderColor, 2);
 
-            GUIStyle lapStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = isFinalLap ? 18 : 20,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle lapStyle = GetLabelStyle(isFinalLap ? 18 : 19, TextAnchor.MiddleCenter);
 
-            if (isFinished)
+            if (isArena)
+            {
+                ulong myRacerId = localRaceTracker != null ? localRaceTracker.EffectiveRacerId : 0UL;
+                var meArena = arenaMgr.GetCombatant(myRacerId);
+                int lives = meArena != null ? meArena.livesLeft : 3;
+                int kills = meArena != null ? meArena.kills : 0;
+                int secLeft = Mathf.CeilToInt(arenaMgr.TimeRemaining);
+                DrawShadowedLabel(lapBoxRect, $"MẠNG: {lives}/3 | KILLS: {kills} ({secLeft / 60:00}:{secLeft % 60:00})", GetLabelStyle(13, TextAnchor.MiddleCenter), Color.yellow, Color.black);
+            }
+            else if (isFinished)
             {
                 DrawShadowedLabel(lapBoxRect, "VỀ ĐÍCH! (FINISH)", lapStyle, new Color(0.1f, 1f, 0.4f, 1f), Color.black);
             }
@@ -1067,12 +1106,7 @@ namespace Worlzz.UI
             GUI.DrawTexture(new Rect(barRect.x, barRect.y, barRect.width * hpRatio, barRect.height), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            GUIStyle hpLabelStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 11,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle hpLabelStyle = GetLabelStyle(11, TextAnchor.MiddleCenter);
 
             if (isInvuln)
             {
@@ -1097,16 +1131,25 @@ namespace Worlzz.UI
             Rect lapTimeBoxRect = new Rect(panelX + 6f, panelY + 112f, panelW - 12f, 30f);
             DrawBeveledBox(lapTimeBoxRect, new Color(0.04f, 0.06f, 0.12f, 0.95f), new Color(0.2f, 0.4f, 0.65f, 0.85f), 1);
 
-            GUIStyle timeStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 11,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle timeStyle = GetLabelStyle(11, TextAnchor.MiddleCenter);
 
-            string recordText = (localRaceTracker != null && localRaceTracker.HasNewBestLap)
-                ? $"<color=yellow>KỶ LỤC MỚI: {bestLapStr}</color> | VÒNG: {curLapStr}"
-                : $"<color=#66DDFF>BEST: {bestLapStr}</color> | <color=white>LAP: {curLapStr}</color>";
+            string recordText;
+            if (isTimeTrial)
+            {
+                string ttCur = Worlzz.GameModes.TimeTrialManager.FormatTime(ttMgr.CurrentLapTime);
+                string ttBest = Worlzz.GameModes.TimeTrialManager.FormatTime(ttMgr.BestLapTime);
+                float delta = ttMgr.LastSplitDelta;
+                string splitStr = Mathf.Abs(delta) > 0.001f
+                    ? (delta < 0f ? $" <color=#33FF66>({delta:F2}s)</color>" : $" <color=#FF5555>(+{delta:F2}s)</color>")
+                    : string.Empty;
+                recordText = $"<color=#66DDFF>BEST: {ttBest}</color> | {ttCur}{splitStr}";
+            }
+            else
+            {
+                recordText = (localRaceTracker != null && localRaceTracker.HasNewBestLap)
+                    ? $"<color=yellow>KỶ LỤC MỚI: {bestLapStr}</color> | VÒNG: {curLapStr}"
+                    : $"<color=#66DDFF>BEST: {bestLapStr}</color> | <color=white>LAP: {curLapStr}</color>";
+            }
 
             DrawShadowedLabel(lapTimeBoxRect, recordText, timeStyle, Color.white, Color.black, 1);
         }
@@ -1178,28 +1221,13 @@ namespace Worlzz.UI
 
             DrawBeveledBox(new Rect(x, y, w, h), new Color(0.05f, 0.07f, 0.12f, 0.92f), borderColor, 3);
 
-            GUIStyle headerStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = Mathf.RoundToInt(11 * scale),
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle headerStyle = GetLabelStyle(Mathf.RoundToInt(11 * scale), TextAnchor.MiddleCenter);
             DrawShadowedLabel(new Rect(x, y + 6 * scale, w, 18 * scale), "VỊ TRÍ HIỆN TẠI", headerStyle, new Color(0.75f, 0.85f, 0.95f, 0.9f), Color.black);
 
-            GUIStyle rankStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = Mathf.RoundToInt(48 * scale),
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle rankStyle = GetLabelStyle(Mathf.RoundToInt(48 * scale), TextAnchor.MiddleCenter);
             DrawShadowedLabel(new Rect(x, y + 22 * scale, w, 62 * scale), $"{crownIcon}{rank}{suffix}", rankStyle, rankColor, Color.black, 3);
 
-            GUIStyle footStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = Mathf.RoundToInt(12 * scale),
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle footStyle = GetLabelStyle(Mathf.RoundToInt(12 * scale), TextAnchor.MiddleCenter);
             DrawShadowedLabel(new Rect(x, y + 88 * scale, w, 22 * scale), $"TỔNG SỐ {totalRacers} TAY ĐUA", footStyle, borderColor, Color.black);
         }
         #endregion
@@ -1236,20 +1264,10 @@ namespace Worlzz.UI
             DrawBeveledBox(new Rect(boxX, boxY, boxW, boxH), new Color(0.05f, 0.07f, 0.13f, 0.93f), borderColor, 2);
 
             // Chữ số tốc độ cực lớn 42pt
-            GUIStyle speedStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 42,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle speedStyle = GetLabelStyle(42, TextAnchor.MiddleCenter);
             DrawShadowedLabel(new Rect(boxX, boxY + 6f, boxW, 52f), $"{Mathf.RoundToInt(speedKmh)}", speedStyle, Color.white, Color.black, 3);
 
-            GUIStyle unitStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 12,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle unitStyle = GetLabelStyle(12, TextAnchor.MiddleCenter);
             DrawShadowedLabel(new Rect(boxX, boxY + 54f, boxW, 18f), "KM / H", unitStyle, new Color(0f, 0.9f, 1f, 1f), Color.black);
 
             // Thanh Turbo LED 10 phân khúc
@@ -1280,12 +1298,7 @@ namespace Worlzz.UI
                 statusCol = new Color(1f, 0.4f, 0.2f, 1f);
             }
 
-            GUIStyle subStatusStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 10,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle subStatusStyle = GetLabelStyle(10, TextAnchor.MiddleCenter);
             DrawShadowedLabel(new Rect(boxX, boxY + 94f, boxW, 18f), statusText, subStatusStyle, statusCol, Color.black);
 
             // Banner trạng thái nổi phía trên đồng hồ nếu đang Nitro / Drift / Bất tử (nằm ngay trên đồng hồ, cách xa minimap)
@@ -1306,12 +1319,7 @@ namespace Worlzz.UI
                 string pillText = (localCarWeapon != null && localCarWeapon.IsStarmanActive) ? "⭐ BẤT TỬ CÀN QUÉT ⭐" :
                     (localCarController.IsNitroActive ? "⚡ NITRO BOOST 145% ⚡" : "💨 DRIFTING +TURBO 💨");
 
-                GUIStyle pillStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 12,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter
-                };
+                GUIStyle pillStyle = GetLabelStyle(12, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(pillX, pillY, pillW, pillH), pillText, pillStyle, Color.black, Color.clear, 0);
             }
         }
@@ -1395,13 +1403,13 @@ namespace Worlzz.UI
                     semColor = new Color(0.1f, 1f, 0.4f, 1f);
                 }
 
-                GUIStyle lightStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle lightStyle = GetLabelStyle(22, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(semX, semY + 8f, semW, 28f), semLights, lightStyle, Color.white, Color.black);
 
-                GUIStyle mainStyle = new GUIStyle(GUI.skin.label) { fontSize = (count > 0 && count <= 3 ? 52 : (count >= 4 ? 36 : 46)), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle mainStyle = GetLabelStyle(count > 0 && count <= 3 ? 52 : (count >= 4 ? 36 : 46), TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(semX, semY + 34f, semW, 58f), semMain, mainStyle, semColor, Color.black, 3);
 
-                GUIStyle subStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle subStyle = GetLabelStyle(13, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(semX, semY + 94f, semW, 26f), semSub, subStyle, Color.white, Color.black);
 
                 return;
@@ -1418,10 +1426,10 @@ namespace Worlzz.UI
                 Color nrBorder = (Mathf.PingPong(Time.time * 8f, 1f) > 0.5f) ? Color.yellow : Color.white;
                 DrawBeveledBox(new Rect(nrX, nrY, nrW, nrH), new Color(0.15f, 0.1f, 0.02f, 0.96f), nrBorder, 2);
 
-                GUIStyle nrStyle = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle nrStyle = GetLabelStyle(20, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(nrX, nrY + 6f, nrW, 30f), "🏆 KỶ LỤC VÒNG ĐUA MỚI! 🏆", nrStyle, Color.yellow, Color.black, 2);
 
-                GUIStyle nrSubStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle nrSubStyle = GetLabelStyle(12, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(nrX, nrY + 36f, nrW, 24f), "Thành tích vòng đua xuất sắc nhất của bạn đã được ghi nhận!", nrSubStyle, Color.white, Color.black);
             }
 
@@ -1436,10 +1444,10 @@ namespace Worlzz.UI
                 Color borderFlash = (Mathf.PingPong(Time.time * 12f, 1f) > 0.5f) ? Color.red : Color.yellow;
                 DrawBeveledBox(new Rect(deadX, deadY, deadW, deadH), new Color(0.20f, 0.03f, 0.03f, 0.96f), borderFlash, 3);
 
-                GUIStyle deadStyle = new GUIStyle(GUI.skin.label) { fontSize = 21, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle deadStyle = GetLabelStyle(21, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(deadX, deadY + 10f, deadW, 34f), $"[!] XE ĐÃ PHÁ HỦY! ĐANG ĐƯA VỀ ĐOẠN CŨ ({localCarHealth.RespawnTimerRemaining:F1}s) [!]", deadStyle, Color.red, Color.black, 2);
 
-                GUIStyle subDeadStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle subDeadStyle = GetLabelStyle(14, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(deadX, deadY + 48f, deadW, 30f), "TỰ ĐỘNG PHỤC HỒI 100% HP TẠI ĐOẠN ĐƯỜNG HỢP LỆ TRƯỚC ĐÓ!", subDeadStyle, Color.yellow, Color.black);
                 return;
             }
@@ -1455,10 +1463,10 @@ namespace Worlzz.UI
                 Color borderFlash = (Mathf.PingPong(Time.time * 12f, 1f) > 0.5f) ? Color.red : Color.yellow;
                 DrawBeveledBox(new Rect(warnX, warnY, warnW, warnH), new Color(0.18f, 0.03f, 0.03f, 0.96f), borderFlash, 3);
 
-                GUIStyle warnStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle warnStyle = GetLabelStyle(22, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(warnX, warnY + 10f, warnW, 34f), $"[!] CẢNH BÁO: RA KHỎI ĐƯỜNG ĐUA! ({localRaceTracker.OffTrackCountdownRemaining:F1}s) [!]", warnStyle, Color.red, Color.black, 2);
 
-                GUIStyle subWarnStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle subWarnStyle = GetLabelStyle(14, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(warnX, warnY + 48f, warnW, 30f), "QUAY LẠI ĐƯỜNG NGAY TRƯỚC KHI PHÁ XE VỀ ĐOẠN CŨ!", subWarnStyle, Color.yellow, Color.black);
                 return;
             }
@@ -1474,10 +1482,10 @@ namespace Worlzz.UI
                 Color borderFlash = (Mathf.PingPong(Time.time * 8f, 1f) > 0.5f) ? Color.yellow : Color.red;
                 DrawBeveledBox(new Rect(warnX, warnY, warnW, warnH), new Color(0.12f, 0.02f, 0.02f, 0.95f), borderFlash, 3);
 
-                GUIStyle warnStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle warnStyle = GetLabelStyle(24, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(warnX, warnY + 12f, warnW, 36f), "[!] ĐI NGƯỢC CHIỀU! [!]", warnStyle, Color.red, Color.black, 2);
 
-                GUIStyle subWarnStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle subWarnStyle = GetLabelStyle(16, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(warnX, warnY + 48f, warnW, 30f), "<< LẬP TỨC QUAY ĐẦU XE LẠI! >>", subWarnStyle, Color.yellow, Color.black);
                 return;
             }
@@ -1493,10 +1501,10 @@ namespace Worlzz.UI
                 Color bannerBorder = (Mathf.PingPong(Time.time * 10f, 1f) > 0.5f) ? Color.yellow : Color.red;
                 DrawBeveledBox(new Rect(fX, fY, fW, fH), new Color(0.15f, 0.08f, 0.02f, 0.96f), bannerBorder, 3);
 
-                GUIStyle flStyle = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle flStyle = GetLabelStyle(26, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(fX, fY + 10f, fW, 36f), "🔥 FINAL LAP! VÒNG CUỐI! 🔥", flStyle, Color.yellow, Color.black, 2);
 
-                GUIStyle flSubStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle flSubStyle = GetLabelStyle(14, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(fX, fY + 46f, fW, 26f), "DỐC TOÀN LỰC ĐỂ RÚT ĐÍCH VỀ NHẤT!", flSubStyle, Color.white, Color.black);
                 return;
             }
@@ -1512,10 +1520,10 @@ namespace Worlzz.UI
                 int sec = Mathf.CeilToInt(RaceManager.Instance.FinalCountdownTimer);
                 DrawBeveledBox(new Rect(countX, countY, countW, countH), new Color(0.12f, 0.06f, 0.02f, 0.95f), new Color(1f, 0.45f, 0.15f, 1f), 2);
 
-                GUIStyle fcStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle fcStyle = GetLabelStyle(22, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(countX, countY + 8f, countW, 32f), $"⏱️ CÒN {sec} GIÂY ĐỂ VỀ ĐÍCH! ⏱️", fcStyle, new Color(1f, 0.5f, 0.2f, 1f), Color.black);
 
-                GUIStyle fcSubStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                GUIStyle fcSubStyle = GetLabelStyle(12, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(countX, countY + 40f, countW, 22f), "Xe đầu tiên đã cán đích thành công", fcSubStyle, Color.white, Color.black);
             }
         }
@@ -1527,8 +1535,10 @@ namespace Worlzz.UI
             if (localCarController == null) return;
 
             // 1. Cảnh báo tên lửa tầm nhiệt bám đuôi (Incoming Missile Warning)
-            ulong myId = (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
-                ? Unity.Netcode.NetworkManager.Singleton.LocalClientId : 0;
+            ulong myId = localRaceTracker != null
+                ? localRaceTracker.EffectiveRacerId
+                : ((Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
+                    ? Unity.Netcode.NetworkManager.Singleton.LocalClientId : 0UL);
             Transform myTransform = localCarController.transform;
 
             Worlzz.Combat.HomingRocket threateningRocket = null;
@@ -1570,12 +1580,7 @@ namespace Worlzz.UI
                     ? new Color(0.85f, 0.12f, 0.12f, 0.95f) : new Color(0.25f, 0.04f, 0.04f, 0.92f);
                 DrawBeveledBox(new Rect(alertX, alertY, alertW, alertH), alertBg, Color.yellow, 2);
 
-                GUIStyle mStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 15,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter
-                };
+                GUIStyle mStyle = GetLabelStyle(15, TextAnchor.MiddleCenter);
                 string mText = $"⚠️ BÁO ĐỘNG TÊN LỬA ĐANG ĐUỔI SAU LƯNG! ({closestMissileDist:F0}M) ⚠️\n<size=11>Thả Bẫy Dầu chặn đạn hoặc dùng Nitro / Sao để né!</size>";
                 DrawShadowedLabel(new Rect(alertX, alertY + 2f, alertW, alertH - 4f), mText, mStyle, Color.white, Color.black);
             }
@@ -1605,12 +1610,7 @@ namespace Worlzz.UI
 
                 DrawBeveledBox(new Rect(badgeX, badgeY, badgeW, badgeH), tierBg, Color.white, 2);
 
-                GUIStyle dStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 12,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter
-                };
+                GUIStyle dStyle = GetLabelStyle(12, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(badgeX, badgeY, badgeW, badgeH), tierName, dStyle, Color.white, Color.black);
             }
 
@@ -1630,12 +1630,7 @@ namespace Worlzz.UI
                 GUI.DrawTexture(fillRect, Texture2D.whiteTexture);
                 GUI.color = Color.white;
 
-                GUIStyle dfStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 11,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter
-                };
+                GUIStyle dfStyle = GetLabelStyle(11, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(dX, dY, dW, dH), $"💨 NÚP GIÓ (DRAFTING)... {prog * 100f:F0}%", dfStyle, Color.white, Color.black);
             }
 
@@ -1684,12 +1679,7 @@ namespace Worlzz.UI
             GUI.DrawTexture(new Rect(barBg.x + 2f, barBg.y + 2f, (barBg.width - 4f) * (n2oPct / 100f), barBg.height - 4f), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            GUIStyle barLabelStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 10,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
+            GUIStyle barLabelStyle = GetLabelStyle(10, TextAnchor.MiddleCenter);
             DrawShadowedLabel(barBg, $"⚡ TÍCH KHÍ N2O: {n2oPct:F0}%", barLabelStyle, Color.white, Color.black, 1);
 
             // 2 Ô Bình N2O Đỏ Dự Trữ
@@ -1726,12 +1716,7 @@ namespace Worlzz.UI
 
                 DrawBeveledBox(new Rect(jetX, jetY, jetW, jetH), jetBg, Color.yellow, 2);
 
-                GUIStyle jetStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 13,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter
-                };
+                GUIStyle jetStyle = GetLabelStyle(13, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(jetX, jetY, jetW, jetH), jetMsg, jetStyle, Color.white, Color.black, 2);
             }
 
@@ -1747,12 +1732,7 @@ namespace Worlzz.UI
                 Color popBorder = localCarController.IsCWWBoostActive ? Color.magenta : Color.cyan;
                 DrawBeveledBox(new Rect(popX, popY, popW, popH), new Color(0.06f, 0.10f, 0.22f, 0.95f), popBorder, 2);
 
-                GUIStyle popStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 14,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter
-                };
+                GUIStyle popStyle = GetLabelStyle(14, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(popX, popY, popW, popH), techName, popStyle, Color.yellow, Color.black, 2);
             }
 
@@ -1764,13 +1744,7 @@ namespace Worlzz.UI
                 Rect mapBadgeRect = new Rect(20f, 168f, 320f, 32f);
                 DrawBeveledBox(mapBadgeRect, new Color(0.05f, 0.08f, 0.14f, 0.92f), trk.themeColor, 1);
 
-                GUIStyle mapStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 10,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter,
-                    wordWrap = true
-                };
+                GUIStyle mapStyle = GetLabelStyle(10, TextAnchor.MiddleCenter, FontStyle.Bold, true);
                 DrawShadowedLabel(mapBadgeRect, $"BẢN ĐỒ: {trk.displayName.ToUpper()}", mapStyle, Color.white, Color.black, 1);
             }
 
@@ -1780,12 +1754,7 @@ namespace Worlzz.UI
                 Rect camBadgeRect = new Rect(20f, 203f, 320f, 24f);
                 DrawBeveledBox(camBadgeRect, new Color(0.05f, 0.10f, 0.18f, 0.92f), new Color(0.2f, 0.75f, 1f, 0.85f), 1);
 
-                GUIStyle camStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 10,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter
-                };
+                GUIStyle camStyle = GetLabelStyle(10, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(camBadgeRect, $"GÓC NHÌN [PHÍM C]: {camFollow.GetRotationModeDisplayName()}", camStyle, new Color(0.45f, 0.92f, 1f, 1f), Color.black, 1);
             }
         }
@@ -1818,11 +1787,10 @@ namespace Worlzz.UI
             GUILayout.BeginVertical("box");
             GUI.color = Color.white;
             GUILayout.Label("<b>HƯỚNG DẪN ĐIỀU KHIỂN & KỸ NĂNG ZING SPEED:</b>");
-            GUILayout.Label("• <b>WASD / Mũi Tên</b>: Lái xe • <b>Shift</b>: Kéo Drift ôm cua & Tích Khí N2O");
-            GUILayout.Label("• <b>Nhấp [W] + [W] sau khi thoát Drift</b>: Phun Khí Đôi (Double Jet)");
+            GUILayout.Label("• <b>WASD / Mũi Tên / Tay cầm</b>: Lái xe • <b>Shift</b>: Kéo Drift ôm cua & Tích Khí N2O");
+            GUILayout.Label("• <b>Nhấp [W] + [W] (hoặc F) sau thoát Drift</b>: Phun Khí Đôi (Double Jet)");
             GUILayout.Label("• <b>Phím [E] / [Ctrl] + [W-W]</b>: Bung Bình N2O Đỏ & Siêu Tổ Hợp CWW Boost!");
-            GUILayout.Label("• <b>Phím [C]</b>: Đổi Góc Nhìn Camera (Xoay Dịu / Bán Xoay ±22° / Cố Định 0°)");
-            GUILayout.Label("• <b>Phím Space</b>: Khai hỏa Vũ khí • <b>Phím M</b>: Đổi góc nhìn Minimap");
+            GUILayout.Label("• <b>Phím Space / Enter</b>: Quay/Dừng Roulette & Bắn Vũ khí • <b>Phím C / M</b>: Camera / Minimap");
             GUILayout.Label("• <b>Phím Esc / P</b>: Mở / Đóng Menu tạm dừng này");
             GUILayout.EndVertical();
 

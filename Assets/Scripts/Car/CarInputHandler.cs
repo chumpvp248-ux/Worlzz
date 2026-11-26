@@ -6,9 +6,8 @@ using UnityEngine.InputSystem;
 namespace Worlzz.Car
 {
     /// <summary>
-    /// Component thu thập input từ người chơi cục bộ và chuyển cho TopDownCarController.
-    /// Hỗ trợ cả New Input System và Legacy Input Manager để test nhanh độc lập.
-    /// Khi tích hợp Netcode, script này sẽ chỉ gửi input cho Local Player (IsOwner).
+    /// Component thu thập input từ người chơi cục bộ (Bàn phím + Tay cầm Gamepad) và chuyển cho TopDownCarController.
+    /// Khi chạy trong Multiplayer NGO, tự động phối hợp với NetworkCarController để tránh đè input và đồng bộ kỹ năng Zing Speed lên Server.
     /// </summary>
     [RequireComponent(typeof(TopDownCarController))]
     public class CarInputHandler : MonoBehaviour
@@ -16,18 +15,23 @@ namespace Worlzz.Car
         private TopDownCarController carController;
         private Unity.Netcode.NetworkObject netObject;
         private Worlzz.Network.CarHealthAndCombat carHealth;
+        private Worlzz.Network.NetworkCarController networkCar;
+
+        private bool prevGamepadThrottleHeld = false;
 
         private void Awake()
         {
             carController = GetComponent<TopDownCarController>();
             netObject = GetComponent<Unity.Netcode.NetworkObject>();
             carHealth = GetComponent<Worlzz.Network.CarHealthAndCombat>();
+            networkCar = GetComponent<Worlzz.Network.NetworkCarController>();
         }
 
         private void Update()
         {
+            bool isNetworked = netObject != null && netObject.IsSpawned && Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening;
             // Nếu có Netcode và là xe của người khác thì không nhận input cục bộ
-            if (netObject != null && netObject.IsSpawned && !netObject.IsOwner) return;
+            if (isNetworked && !netObject.IsOwner) return;
 
             // Nếu xe này là AI bot thì không nhận input bàn phím/tay cầm
             if (TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) return;
@@ -35,28 +39,78 @@ namespace Worlzz.Car
             // Nếu xe đang bị tiêu diệt thì khóa input
             if (carHealth != null && carHealth.IsDead)
             {
-                carController.SetInput(Vector2.zero, false);
+                if (!isNetworked) carController.SetInput(Vector2.zero, false);
                 return;
             }
 
             // Khóa điều khiển khi đang mở Menu Tạm Dừng (Pause)
             if (Worlzz.UI.PlayerHUDController.Instance != null && Worlzz.UI.PlayerHUDController.Instance.IsPaused)
             {
-                carController.SetInput(Vector2.zero, false);
+                if (!isNetworked) carController.SetInput(Vector2.zero, false);
                 return;
             }
 
-            // Khóa điều khiển khi đang đếm ngược 3-2-1 hoặc kết thúc trận
-            if (Worlzz.Race.RaceManager.Instance != null && !Worlzz.Race.RaceManager.Instance.CanDrive)
+            bool isCountdown = Worlzz.Race.RaceManager.Instance != null && Worlzz.Race.RaceManager.Instance.CurrentState == Worlzz.Race.MatchState.Countdown;
+            bool cannotDrive = Worlzz.Race.RaceManager.Instance != null && !Worlzz.Race.RaceManager.Instance.CanDrive;
+
+            // Khóa hoàn toàn khi chưa vào Countdown (Waiting / Results), nhưng trong Countdown vẫn cho đọc chân ga để kích hoạt Rocket Start!
+            if (cannotDrive && !isCountdown)
             {
-                carController.SetInput(Vector2.zero, false);
+                if (!isNetworked) carController.SetInput(Vector2.zero, false);
                 return;
             }
 
-            Vector2 input = Vector2.zero;
-            bool handbrake = false;
-            bool jetTapPressed = false;
-            bool n2oActivatePressed = false;
+            ReadCombinedControls(out Vector2 input, out bool handbrake, out bool jetTapPressed, out bool n2oActivatePressed);
+
+            // Trong lúc đếm ngược 3-2-1: Chỉ giữ lại tín hiệu chân ga (Y) cho Rocket Start / Stall, khóa đánh lái và Drift
+            if (isCountdown)
+            {
+                if (!isNetworked)
+                {
+                    carController.SetInput(new Vector2(0f, Mathf.Max(0f, input.y)), false);
+                }
+                return;
+            }
+
+            // Nếu đang trong môi trường Netcode, NetworkCarController đảm nhận gửi SetInput + SubmitInputServerRpc
+            if (!isNetworked)
+            {
+                carController.SetInput(input, handbrake);
+            }
+
+            // Zing Speed: Nhấp W / F / Trigger để kích hoạt Tiểu Phun & Double Jet (W-W)
+            if (jetTapPressed && carController.IsDoubleJetWindowOpen)
+            {
+                if (isNetworked && networkCar != null)
+                {
+                    networkCar.TriggerJetBoostOverNetwork();
+                }
+                else
+                {
+                    carController.TriggerJetBoostTap();
+                }
+            }
+
+            // Zing Speed: Bấm E / Ctrl / N / Gamepad Y/RB để bung Bình Khí N2O Đỏ
+            if (n2oActivatePressed)
+            {
+                if (isNetworked && networkCar != null)
+                {
+                    networkCar.ActivateN2OOverNetwork();
+                }
+                else
+                {
+                    carController.ActivateStoredN2O();
+                }
+            }
+        }
+
+        public void ReadCombinedControls(out Vector2 input, out bool handbrake, out bool jetTapPressed, out bool n2oActivatePressed)
+        {
+            input = Vector2.zero;
+            handbrake = false;
+            jetTapPressed = false;
+            n2oActivatePressed = false;
 
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
@@ -66,7 +120,7 @@ namespace Worlzz.Car
                 if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) input.x -= 1f;
                 if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) input.x += 1f;
 
-                // Phím Shift dành cho Phanh tay / Drift
+                // Phím Shift dành riêng cho Phanh tay / Drift
                 if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed)
                 {
                     handbrake = true;
@@ -78,16 +132,50 @@ namespace Worlzz.Car
                     jetTapPressed = true;
                 }
 
-                // Zing Speed: Bấm Ctrl / E / N để bung Bình Khí N2O Đỏ (kết hợp W-W thành CWW / WCW Boost!)
+                // Zing Speed: Bấm E / Ctrl / N để bung Bình Khí N2O Đỏ (kết hợp W-W thành CWW / WCW Boost!)
                 if (Keyboard.current.leftCtrlKey.wasPressedThisFrame || Keyboard.current.rightCtrlKey.wasPressedThisFrame
                     || Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.nKey.wasPressedThisFrame)
                 {
                     n2oActivatePressed = true;
                 }
             }
+
+            if (Gamepad.current != null)
+            {
+                Vector2 stick = Gamepad.current.leftStick.ReadValue();
+                if (Mathf.Abs(stick.x) > 0.12f) input.x = Mathf.Clamp(input.x + stick.x, -1f, 1f);
+                if (Mathf.Abs(stick.y) > 0.12f) input.y = Mathf.Clamp(input.y + stick.y, -1f, 1f);
+
+                float rt = Gamepad.current.rightTrigger.ReadValue();
+                float lt = Gamepad.current.leftTrigger.ReadValue();
+                if (rt > 0.1f) input.y = Mathf.Clamp(input.y + rt, -1f, 1f);
+                if (lt > 0.1f) input.y = Mathf.Clamp(input.y - lt, -1f, 1f);
+                if (Gamepad.current.buttonSouth.isPressed) input.y = 1f; // A/Cross cũng hỗ trợ ga kiểu Mario Kart
+
+                if (Gamepad.current.buttonWest.isPressed || Gamepad.current.leftShoulder.isPressed)
+                {
+                    handbrake = true;
+                }
+
+                bool throttleHeldNow = rt > 0.45f || Gamepad.current.buttonSouth.isPressed;
+                if (throttleHeldNow && !prevGamepadThrottleHeld)
+                {
+                    jetTapPressed = true;
+                }
+                prevGamepadThrottleHeld = throttleHeldNow;
+
+                if (Gamepad.current.buttonNorth.wasPressedThisFrame || Gamepad.current.rightShoulder.wasPressedThisFrame)
+                {
+                    n2oActivatePressed = true;
+                }
+            }
+            else
+            {
+                prevGamepadThrottleHeld = false;
+            }
 #endif
             // Fallback đọc Legacy Input nếu InputSystem chưa nhận phím (khi Game View chưa bấm lấy focus)
-            if (input == Vector2.zero)
+            if (input == Vector2.zero && !handbrake && !jetTapPressed && !n2oActivatePressed)
             {
                 try
                 {
@@ -112,18 +200,6 @@ namespace Worlzz.Car
                     }
                 }
                 catch { }
-            }
-
-            carController.SetInput(input, handbrake);
-
-            if (jetTapPressed && carController.IsDoubleJetWindowOpen)
-            {
-                carController.TriggerJetBoostTap();
-            }
-
-            if (n2oActivatePressed)
-            {
-                carController.ActivateStoredN2O();
             }
         }
     }

@@ -603,8 +603,10 @@ namespace Worlzz.AI
             var activeRockets = HomingRocket.ActiveRockets;
             if (activeRockets == null || activeRockets.Count == 0) return false;
 
-            ulong myId = (netObject != null && netObject.IsSpawned && netObject.NetworkManager != null && netObject.NetworkManager.IsListening)
-                ? netObject.OwnerClientId : ulong.MaxValue;
+            ulong myId = (carHealth != null)
+                ? carHealth.EffectiveRacerId
+                : ((netObject != null && netObject.IsSpawned && netObject.NetworkManager != null && netObject.NetworkManager.IsListening)
+                    ? netObject.OwnerClientId : ulong.MaxValue);
 
             for (int i = 0; i < activeRockets.Count; i++)
             {

@@ -113,6 +113,17 @@ namespace Worlzz.Race
         public Vector3 LastValidRoadPos => lastValidRoadPos;
         public Quaternion LastValidRoadRot => lastValidRoadRot;
 
+        public ulong EffectiveRacerId
+        {
+            get
+            {
+                if (carHealth == null) carHealth = GetComponent<Worlzz.Network.CarHealthAndCombat>();
+                if (carHealth != null) return carHealth.EffectiveRacerId;
+                bool isNet = IsSpawned && NetworkManager != null && NetworkManager.IsListening;
+                return isNet ? OwnerClientId : 0UL;
+            }
+        }
+
         /// <summary>
         /// Điểm số tiến độ tổng hợp dùng để sắp xếp thứ hạng theo thời gian thực:
         /// - Vòng cao hơn luôn đứng trước.
@@ -210,7 +221,9 @@ namespace Worlzz.Race
 
         private void Update()
         {
-            if (RaceManager.Instance != null && RaceManager.Instance.CanDrive && !IsFinished)
+            bool isArenaMode = Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive;
+
+            if (!isArenaMode && RaceManager.Instance != null && RaceManager.Instance.CanDrive && !IsFinished)
             {
                 currentLapTime = Time.time - currentLapStartTime;
             }
@@ -218,7 +231,10 @@ namespace Worlzz.Race
             bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
             if (!isServer) return;
 
-            UpdateProgressScore();
+            if (!isArenaMode)
+            {
+                UpdateProgressScore();
+            }
             if (RaceManager.Instance == null || RaceManager.Instance.CanDrive)
             {
                 EvaluateOffTrackBounds(Time.deltaTime);
@@ -501,6 +517,11 @@ namespace Worlzz.Race
         /// </summary>
         public void OnPassCheckpoint(TrackCheckpoint checkpoint)
         {
+            if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
+            {
+                return;
+            }
+
             bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
             if (!isServer || IsFinished) return;
 
@@ -544,6 +565,11 @@ namespace Worlzz.Race
                             OnNewPersonalBestLap?.Invoke(bestLapTime);
                             Debug.Log($"[RaceProgressTracker] KỶ LỤC VÒNG ĐUA MỚI: {bestLapTime:F2}s!");
                         }
+
+                        if (Worlzz.GameModes.TimeTrialManager.Instance != null && Worlzz.GameModes.TimeTrialManager.Instance.IsTimeTrialActive)
+                        {
+                            Worlzz.GameModes.TimeTrialManager.Instance.OnLapCompleted(completedDuration);
+                        }
                     }
 
                     int nextLap = CurrentLap + 1;
@@ -574,9 +600,13 @@ namespace Worlzz.Race
 
                         finishTime = Time.time;
                         OnRaceFinished?.Invoke(CurrentRank);
-                        ulong myId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
+                        ulong myId = EffectiveRacerId;
                         Debug.Log($"[Race] Xe [{myId}] đã HOÀN THÀNH CUỘC ĐUA ở vị trí #{CurrentRank}!");
                     }
+                }
+                else if (Worlzz.GameModes.TimeTrialManager.Instance != null && Worlzz.GameModes.TimeTrialManager.Instance.IsTimeTrialActive)
+                {
+                    Worlzz.GameModes.TimeTrialManager.Instance.OnCheckpointHit(cpIndex);
                 }
 
                 lastCheckpointIndex = cpIndex;

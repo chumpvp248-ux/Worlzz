@@ -2382,12 +2382,12 @@ namespace Worlzz.Editor
             controlsPanel.SetActive(false);
 
             CreateUIText(controlsPanel.transform, "ControlsGuide", 
-                "• WASD / MŨI TÊN: Lái xe & Tăng tốc / Lùi xe\n" +
-                "• SPACE: Kích hoạt Vũ khí / Tên lửa / Vũng dầu / Nitro\n" +
-                "• LEFT SHIFT: Phanh tay Rê bánh (Drift)\n" +
-                "• R: Tự động khôi phục / Hồi sinh khi lật xe\n" +
-                "• ESC: Mở menu Cài đặt / Tạm dừng",
-                new Vector2(0, 45), new Vector2(760, 150), 18, new Color(0.85f, 0.95f, 1f), TextAnchor.MiddleLeft);
+                "• WASD / MŨI TÊN / TAY CẦM: Lái xe & Tăng tốc / Lùi xe\n" +
+                "• SHIFT: Kéo Drift ôm cua & Tích Khí N2O 3 Cấp độ\n" +
+                "• NHẤP W-W (hoặc F): Phun Khí Đôi (Double Jet) • E / CTRL: Bung Bình N2O Đỏ\n" +
+                "• SPACE / ENTER: Quay/Dừng Roulette & Bắn Vũ Khí\n" +
+                "• C: Đổi Góc Nhìn Camera • M: Bản Đồ • ESC / P: Tạm Dừng",
+                new Vector2(0, 45), new Vector2(760, 150), 17, new Color(0.85f, 0.95f, 1f), TextAnchor.MiddleLeft);
 
             GameObject gpStatusObj = new GameObject("GamepadStatus", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             gpStatusObj.transform.SetParent(controlsPanel.transform, false);

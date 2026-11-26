@@ -162,12 +162,14 @@ namespace Worlzz.Race
 
         public void RegisterRacer(RaceProgressTracker racer)
         {
+            if (racer == null) return;
             if (!activeRacers.Contains(racer))
             {
                 activeRacers.Add(racer);
-                if (!playerKills.ContainsKey(racer.OwnerClientId))
+                ulong racerId = racer.EffectiveRacerId;
+                if (!playerKills.ContainsKey(racerId))
                 {
-                    playerKills[racer.OwnerClientId] = 0;
+                    playerKills[racerId] = 0;
                 }
             }
         }
@@ -179,7 +181,8 @@ namespace Worlzz.Race
 
         private void HandlePlayerKilled(ulong victimId, ulong killerId)
         {
-            if (!IsServer) return;
+            bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
+            if (!isServer) return;
 
             if (playerKills.ContainsKey(killerId))
             {
@@ -190,7 +193,7 @@ namespace Worlzz.Race
                 playerKills[killerId] = 1;
             }
 
-            Debug.Log($"[Combat Kill] Người chơi [{killerId}] đã tiêu diệt xe của [{victimId}]! (Tổng Kills: {playerKills[killerId]})");
+            Debug.Log($"[Combat Kill] Tay đua [{killerId}] đã tiêu diệt xe của [{victimId}]! (Tổng Kills: {playerKills[killerId]})");
         }
 
         #region Match Flow Control (Countdown & Ending)
@@ -230,6 +233,7 @@ namespace Worlzz.Race
             else offlineMatchState = MatchState.Racing;
 
             raceStartTime = Time.time;
+            Worlzz.GameModes.TimeTrialManager.Instance?.OnCountdownGo();
             Debug.Log("[Race] GO! CUỘC ĐUA CHÍNH THỨC BẮT ĐẦU!");
         }
 
@@ -249,7 +253,8 @@ namespace Worlzz.Race
                 UpdateRankings();
             }
 
-            if (CanDrive)
+            bool isArenaMode = Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive;
+            if (CanDrive && !isArenaMode)
             {
                 CheckFinalLap();
                 CheckFirstFinisher();
@@ -318,7 +323,7 @@ namespace Worlzz.Race
                 int rank = i + 1;
                 activeRacers[i].SetRank(rank);
 
-                clientIds[i] = activeRacers[i].OwnerClientId;
+                clientIds[i] = activeRacers[i].EffectiveRacerId;
                 ranks[i] = rank;
                 laps[i] = activeRacers[i].CurrentLap;
                 finished[i] = activeRacers[i].IsFinished;
@@ -473,7 +478,7 @@ namespace Worlzz.Race
 
             for (int i = 0; i < activeRacers.Count; i++)
             {
-                ulong cId = activeRacers[i].OwnerClientId;
+                ulong cId = activeRacers[i].EffectiveRacerId;
                 clientIds[i] = cId;
                 ranks[i] = i + 1;
                 kills[i] = playerKills.GetValueOrDefault(cId, 0);
@@ -500,6 +505,44 @@ namespace Worlzz.Race
                     });
                 }
 
+                OnMatchResultsReceived?.Invoke(finalResults);
+                if (Worlzz.UI.PostRaceUI.Instance != null)
+                {
+                    Worlzz.UI.PostRaceUI.Instance.ShowResultsOffline(finalResults);
+                }
+            }
+        }
+
+        public void ShowExternalMatchResults(List<FinalResultEntry> externalResults)
+        {
+            if (externalResults == null) return;
+            bool isNet = IsSpawned && NetworkManager != null && NetworkManager.IsListening;
+            if (isNet) currentMatchState.Value = MatchState.Results;
+            else offlineMatchState = MatchState.Results;
+
+            finalResults.Clear();
+            finalResults.AddRange(externalResults);
+
+            if (isNet && IsServer)
+            {
+                int count = finalResults.Count;
+                ulong[] clientIds = new ulong[count];
+                int[] ranks = new int[count];
+                int[] kills = new int[count];
+                float[] times = new float[count];
+                bool[] finished = new bool[count];
+                for (int i = 0; i < count; i++)
+                {
+                    clientIds[i] = finalResults[i].ClientId;
+                    ranks[i] = finalResults[i].FinalRank;
+                    kills[i] = finalResults[i].Kills;
+                    times[i] = finalResults[i].FinishTime;
+                    finished[i] = finalResults[i].IsFinished;
+                }
+                ShowResultsClientRpc(clientIds, ranks, kills, times, finished);
+            }
+            else
+            {
                 OnMatchResultsReceived?.Invoke(finalResults);
                 if (Worlzz.UI.PostRaceUI.Instance != null)
                 {

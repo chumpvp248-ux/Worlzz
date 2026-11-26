@@ -67,6 +67,15 @@ namespace Worlzz.Car
         private float defaultLinearDrag;
         private float currentWheelAngle;
         private float baseMaxSpeed;
+        private float archetypeBaseMaxSpeed;
+        private float archetypeBaseAccel;
+        private float archetypeBaseTurn;
+        private float archetypeBaseNormalDrift;
+        private int cachedEngineLevel;
+        private int cachedTurboLevel;
+        private int cachedHandlingLevel;
+        private bool hasProgressionUpgradesApplied;
+        private readonly System.Collections.Generic.HashSet<object> activeOffRoadZones = new System.Collections.Generic.HashSet<object>();
         private bool isSpinningOut;
         private Coroutine nitroCoroutine;
         private Coroutine spinOutCoroutine;
@@ -241,7 +250,11 @@ namespace Worlzz.Car
                 };
                 col.sharedMaterial = mat;
             }
-            if (baseMaxSpeed <= 0f) baseMaxSpeed = maxSpeed;
+            if (archetypeBaseMaxSpeed <= 0f) archetypeBaseMaxSpeed = maxSpeed;
+            if (archetypeBaseAccel <= 0f) archetypeBaseAccel = accelerationFactor;
+            if (archetypeBaseTurn <= 0f) archetypeBaseTurn = turnFactor;
+            if (archetypeBaseNormalDrift <= 0f) archetypeBaseNormalDrift = normalDriftFactor;
+            if (baseMaxSpeed <= 0f) baseMaxSpeed = archetypeBaseMaxSpeed;
         }
 
         private void Awake()
@@ -255,16 +268,20 @@ namespace Worlzz.Car
 
         private void Start()
         {
-            if (Worlzz.Progression.ProgressionManager.Instance != null)
+            ApplySavedUpgradesIfLocal();
+        }
+
+        public void ApplySavedUpgradesIfLocal()
+        {
+            if (Worlzz.Progression.ProgressionManager.Instance == null) return;
+            if (TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) return;
+
+            var netObj = GetComponent<Unity.Netcode.NetworkObject>();
+            if (netObj == null || !netObj.IsSpawned || netObj.IsOwner)
             {
-                // Chỉ áp dụng nâng cấp cho xe người chơi cục bộ
-                var netObj = GetComponent<Unity.Netcode.NetworkObject>();
-                if (netObj == null || netObj.IsOwner)
-                {
-                    int carId = Worlzz.Progression.ProgressionManager.Instance.SelectedCarId;
-                    var upgrades = Worlzz.Progression.ProgressionManager.Instance.GetCarUpgrades(carId);
-                    ApplyProgressionUpgrades(upgrades.engineLevel, upgrades.turboLevel, upgrades.handlingLevel);
-                }
+                int carId = Worlzz.Progression.ProgressionManager.Instance.SelectedCarId;
+                var upgrades = Worlzz.Progression.ProgressionManager.Instance.GetCarUpgrades(carId);
+                ApplyProgressionUpgrades(upgrades.engineLevel, upgrades.turboLevel, upgrades.handlingLevel);
             }
         }
 
@@ -276,11 +293,17 @@ namespace Worlzz.Car
         /// </summary>
         public void ApplyProgressionUpgrades(int engineLevel, int turboLevel, int handlingLevel)
         {
-            if (baseMaxSpeed <= 0f) baseMaxSpeed = maxSpeed;
-            maxSpeed = baseMaxSpeed * (1f + engineLevel * 0.05f);
-            accelerationFactor = 43f * (1f + turboLevel * 0.06f);
-            turnFactor = 205f * (1f + handlingLevel * 0.05f);
-            normalDriftFactor = Mathf.Clamp(0.88f - handlingLevel * 0.015f, 0.75f, 0.95f);
+            EnsureComponents();
+            cachedEngineLevel = engineLevel;
+            cachedTurboLevel = turboLevel;
+            cachedHandlingLevel = handlingLevel;
+            hasProgressionUpgradesApplied = true;
+
+            baseMaxSpeed = archetypeBaseMaxSpeed * (1f + engineLevel * 0.05f);
+            maxSpeed = IsNitroActive ? Mathf.Max(maxSpeed, baseMaxSpeed) : baseMaxSpeed;
+            accelerationFactor = archetypeBaseAccel * (1f + turboLevel * 0.06f);
+            turnFactor = archetypeBaseTurn * (1f + handlingLevel * 0.05f);
+            normalDriftFactor = Mathf.Clamp(archetypeBaseNormalDrift - handlingLevel * 0.015f, 0.72f, 0.95f);
         }
 
         private void Update()
@@ -755,10 +778,34 @@ namespace Worlzz.Car
             isHandbrake = false;
             isSpinningOut = false;
             maxSpeed = baseMaxSpeed;
-            surfaceSpeedMultiplier = 1.0f;
-            surfaceDriftMultiplier = 1.0f;
-            if (nitroCoroutine != null) StopCoroutine(nitroCoroutine);
-            if (spinOutCoroutine != null) StopCoroutine(spinOutCoroutine);
+            activeOffRoadZones.Clear();
+            surfaceSpeedMultiplier = trackBaseSpeedMultiplier;
+            surfaceDriftMultiplier = trackBaseGripMultiplier;
+            if (nitroCoroutine != null)
+            {
+                StopCoroutine(nitroCoroutine);
+                nitroCoroutine = null;
+            }
+            if (spinOutCoroutine != null)
+            {
+                StopCoroutine(spinOutCoroutine);
+                spinOutCoroutine = null;
+            }
+        }
+
+        public void NotifyOffRoadEnter(object zone, float speedMultiplier, float driftMultiplier)
+        {
+            if (zone != null) activeOffRoadZones.Add(zone);
+            SetSurfaceModifier(speedMultiplier, driftMultiplier);
+        }
+
+        public void NotifyOffRoadExit(object zone)
+        {
+            if (zone != null) activeOffRoadZones.Remove(zone);
+            if (activeOffRoadZones.Count == 0)
+            {
+                SetSurfaceModifier(1.0f, 1.0f);
+            }
         }
 
         /// <summary>
@@ -918,7 +965,19 @@ namespace Worlzz.Car
                     normalDriftFactor = 0.86f;
                     break;
             }
-            maxSpeed = baseMaxSpeed;
+            archetypeBaseMaxSpeed = baseMaxSpeed;
+            archetypeBaseAccel = accelerationFactor;
+            archetypeBaseTurn = turnFactor;
+            archetypeBaseNormalDrift = normalDriftFactor;
+
+            if (hasProgressionUpgradesApplied)
+            {
+                ApplyProgressionUpgrades(cachedEngineLevel, cachedTurboLevel, cachedHandlingLevel);
+            }
+            else
+            {
+                maxSpeed = baseMaxSpeed;
+            }
         }
 
         /// <summary>

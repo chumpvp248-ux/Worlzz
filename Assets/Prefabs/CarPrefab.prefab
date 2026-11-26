@@ -362,6 +362,8 @@ MonoBehaviour:
   explosionPrefab: {fileID: 0}
   invulnerabilityDuration: 2.5
   invulnerabilityBlinkRate: 10
+  networkRacerId:
+    m_InternalValue: 18446744073709551615
   showDebugGUI: 0
 --- !u!114 &7557641550446058103
 MonoBehaviour:

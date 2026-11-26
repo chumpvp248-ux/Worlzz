@@ -97,11 +97,11 @@ namespace Worlzz.GameModes
             cupTracks.AddRange(TrackDatabase.GetTracksByCup(cup));
 
             standings.Clear();
-            // Khởi tạo 8 tay đua trong giải
-            standings.Add(new RacerStanding(0, "Bạn (Người chơi)", true));
+            // Khởi tạo 8 tay đua trong giải (0 cho người chơi, 101..107 cho AI Bots)
+            standings.Add(new RacerStanding(0UL, "Bạn (Người chơi)", true));
             for (int i = 1; i < 8; i++)
             {
-                standings.Add(new RacerStanding((ulong)i, $"AI Bot #{i}", false));
+                standings.Add(new RacerStanding(100UL + (ulong)i, $"AI Bot #{i}", false));
             }
 
             Debug.Log($"[ChampionshipManager] 🏆 BẮT ĐẦU GIẢI ĐẤU {cup}! Chặng 1/3: {CurrentTrack.displayName}");

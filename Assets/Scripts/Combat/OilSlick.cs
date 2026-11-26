@@ -60,7 +60,8 @@ namespace Worlzz.Combat
             if (!isServer) return;
 
             // Bỏ qua người thả bẫy trong 0.6s đầu để xe thả chạy thoát khỏi vũng dầu
-            if (aliveTime < 0.6f && other.TryGetComponent<NetworkObject>(out var netObj) && netObj.OwnerClientId == dropperClientId)
+            var carHealthCheck = other.GetComponentInParent<CarHealthAndCombat>();
+            if (aliveTime < 0.6f && carHealthCheck != null && carHealthCheck.EffectiveRacerId == dropperClientId)
             {
                 return;
             }
@@ -69,16 +70,16 @@ namespace Worlzz.Combat
             TopDownCarController car = other.GetComponentInParent<TopDownCarController>();
             if (car != null)
             {
-                var health = car.GetComponent<CarHealthAndCombat>();
+                var health = carHealthCheck != null ? carHealthCheck : car.GetComponent<CarHealthAndCombat>();
                 if (health != null && (health.IsDead || health.IsInvulnerable))
                 {
                     return;
                 }
 
-                // Trong chế độ Co-op Wi-Fi: Không làm trượt bánh xe của người chơi đồng đội
-                if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode && dropperClientId != ulong.MaxValue)
+                // Trong chế độ Co-op Wi-Fi: Nếu bẫy do người chơi (< 100) thả, không làm trượt bánh đồng đội người chơi
+                if (LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode && dropperClientId < 100UL)
                 {
-                    if (!car.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) || !ai.enabled)
+                    if (health != null && !health.IsAIBot)
                     {
                         return;
                     }

@@ -1334,6 +1334,8 @@ namespace Worlzz.UI
         {
             SetStatus("Đang khởi tạo trận đấu đơn với AI Bots...");
             Worlzz.GameModes.BattleArenaManager.Instance?.StopArena();
+            Worlzz.GameModes.TimeTrialManager.Instance?.EndTimeTrial();
+            Worlzz.GameModes.ChampionshipManager.Instance?.AbandonChampionship();
             ApplyTransportSettings();
 
             isBotsEnabled = true;
@@ -1354,6 +1356,8 @@ namespace Worlzz.UI
             }
 
             Worlzz.GameModes.BattleArenaManager.Instance?.StopArena();
+            Worlzz.GameModes.TimeTrialManager.Instance?.EndTimeTrial();
+            Worlzz.GameModes.ChampionshipManager.Instance?.AbandonChampionship();
             string localIp = WifiNetworkHelper.GetLocalIPAddress();
             SetStatus("Đang khởi tạo phòng đua và tạo Mã phòng Join Code...");
 
@@ -1365,18 +1369,16 @@ namespace Worlzz.UI
             if (Application.isPlaying)
             {
                 WifiNetworkDiscovery.Instance?.StartBroadcasting($"Phòng Co-op {localIp}", activePort, trackName, isCoop, 1, 8);
-                if (roomCodeMgr != null)
+                if (roomCodeMgr != null && hostStarted)
                 {
                     _ = roomCodeMgr.SetupHostCodesAsync(activePort);
-                }
-                if (hostStarted)
-                {
-                    _ = Worlzz.Network.Online.OnlineRelayManager.Instance?.HostOnlineGameAsync(8);
                 }
             }
             LobbyManager.Instance?.SetHostCarVariant(selectedCarVariant);
 
-            SetStatus("<color=green>Đã tạo phòng thành công!</color> Đang lấy mã phòng Internet...");
+            SetStatus(hostStarted
+                ? "<color=green>Đã tạo phòng thành công!</color> Đang lấy mã phòng Internet..."
+                : "<color=red>Không thể khởi tạo Host!</color> Vui lòng thử lại hoặc kiểm tra cổng UDP.");
             ShowLobbyView(true);
         }
 

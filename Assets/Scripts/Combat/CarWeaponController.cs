@@ -141,7 +141,8 @@ namespace Worlzz.Combat
                 // Nếu đang có item thì kích hoạt sử dụng
                 if (CurrentItem != ItemType.None)
                 {
-                    TriggerUseItem();
+                    bool throwForward = carController != null && carController.ThrottleInput > 0.25f;
+                    TriggerUseItem(throwForward);
                 }
             }
         }
@@ -151,19 +152,18 @@ namespace Worlzz.Combat
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
             {
+                // Chỉ dùng phím Space / Enter cho Vũ khí & Roulette để không xung đột với E/F (N2O & Double Jet) hoặc click chuột UI
                 if (Keyboard.current.spaceKey.wasPressedThisFrame || Keyboard.current.enterKey.wasPressedThisFrame
-                    || Keyboard.current.numpadEnterKey.wasPressedThisFrame || Keyboard.current.eKey.wasPressedThisFrame
-                    || Keyboard.current.fKey.wasPressedThisFrame)
+                    || Keyboard.current.numpadEnterKey.wasPressedThisFrame)
                     return true;
             }
 
-            if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+            if (Gamepad.current != null && Gamepad.current.buttonEast.wasPressedThisFrame)
                 return true;
 
             return false;
 #else
-            return Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)
-                || Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.F) || Input.GetMouseButtonDown(0);
+            return Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
 #endif
         }
 
@@ -353,37 +353,42 @@ namespace Worlzz.Combat
         /// <summary>
         /// Kích hoạt sử dụng vật phẩm hiện có.
         /// </summary>
-        public void TriggerUseItem()
+        public void TriggerUseItem(bool? throwForwardOverride = null)
         {
             if (CurrentItem == ItemType.None) return;
             if (carHealth != null && carHealth.IsDead) return;
 
+            bool isBot = TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled;
+            bool throwForward = throwForwardOverride.HasValue
+                ? throwForwardOverride.Value
+                : (!isBot && carController != null && carController.ThrottleInput > 0.25f);
+
             if (!IsSpawned || NetworkManager == null || !NetworkManager.IsListening)
             {
-                ExecuteUseItem();
+                ExecuteUseItem(throwForward);
                 return;
             }
 
             if (IsServer)
             {
-                ExecuteUseItem();
+                ExecuteUseItem(throwForward);
             }
             else if (IsOwner)
             {
-                UseItemServerRpc();
+                UseItemServerRpc(throwForward);
             }
         }
 
         [ServerRpc]
-        private void UseItemServerRpc()
+        private void UseItemServerRpc(bool throwForward)
         {
             if (!IsServer || CurrentItem == ItemType.None) return;
             if (carHealth != null && carHealth.IsDead) return;
 
-            ExecuteUseItem();
+            ExecuteUseItem(throwForward);
         }
 
-        private void ExecuteUseItem()
+        private void ExecuteUseItem(bool throwForward)
         {
             EnsureComponents();
             ItemType itemToUse = CurrentItem;
@@ -395,7 +400,7 @@ namespace Worlzz.Combat
                     break;
 
                 case ItemType.OilSlick:
-                    SpawnOilSlick();
+                    SpawnOilSlick(throwForward);
                     break;
 
                 case ItemType.Nitro:
@@ -431,7 +436,9 @@ namespace Worlzz.Combat
             Vector3 spawnPos = transform.position + (transform.up * 1.8f);
             GameObject rocket = Instantiate(rocketPrefab, spawnPos, transform.rotation);
 
-            ulong launcherId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
+            ulong launcherId = (carHealth != null)
+                ? carHealth.EffectiveRacerId
+                : ((IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0UL);
 
             if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
             {
@@ -449,7 +456,7 @@ namespace Worlzz.Combat
 
             if (rocket.TryGetComponent<HomingRocket>(out var homingRocket))
             {
-                homingRocket.Initialize(launcherId);
+                homingRocket.Initialize(launcherId, gameObject);
             }
         }
 
@@ -461,7 +468,7 @@ namespace Worlzz.Combat
         #endregion
 
         #region Kỹ năng 2: Vũng dầu bẫy (Oil Slick / Banana Peel)
-        private void SpawnOilSlick()
+        private void SpawnOilSlick(bool throwForward)
         {
             if (oilSlickPrefab == null)
             {
@@ -469,23 +476,15 @@ namespace Worlzz.Combat
                 return;
             }
 
-            // Mario Kart Mechanic: Nếu đang nhấn tiến [W/Up] và chạy nhanh -> Ném về phía trước; ngược lại -> Thả sau đuôi
-            bool throwForward = false;
-#if ENABLE_INPUT_SYSTEM
-            if (Keyboard.current != null && (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed))
-                throwForward = true;
-#else
-            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow))
-                throwForward = true;
-#endif
-
             Vector3 spawnPos = throwForward
                 ? transform.position + (transform.up * 3.5f)
                 : transform.position - (transform.up * 1.8f);
 
             GameObject oil = Instantiate(oilSlickPrefab, spawnPos, transform.rotation);
 
-            ulong dropperId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
+            ulong dropperId = (carHealth != null)
+                ? carHealth.EffectiveRacerId
+                : ((IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0UL);
 
             if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
             {
@@ -630,7 +629,9 @@ namespace Worlzz.Combat
 
                 if (rivalCar.TryGetComponent<CarHealthAndCombat>(out var rivalHealth))
                 {
-                    ulong myId = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0;
+                    ulong myId = (carHealth != null)
+                        ? carHealth.EffectiveRacerId
+                        : ((IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0UL);
                     rivalHealth.TakeDamage(35, myId);
                 }
 

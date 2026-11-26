@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -74,6 +75,19 @@ namespace Worlzz.Audio
 
         // AudioSource phát SFX toàn cục không phụ thuộc vị trí
         private AudioSource globalSfxSource;
+        private readonly Dictionary<string, AudioClip> proceduralClipCache = new Dictionary<string, AudioClip>();
+
+        public AudioClip LobbyMusicClip => lobbyMusicClip;
+        public AudioClip RaceMusicClip => raceMusicClip;
+
+        public void EnsureAudioInitialized()
+        {
+            if (globalSfxSource == null && gameObject != null)
+            {
+                InitializeAudioSources();
+            }
+            GenerateProceduralClipsIfNeeded();
+        }
 
         private void Awake()
         {
@@ -117,7 +131,18 @@ namespace Worlzz.Audio
 
         private void OnDestroy()
         {
-            if (Instance == this) Instance = null;
+            if (Instance == this)
+            {
+                Instance = null;
+                foreach (var kvp in proceduralClipCache)
+                {
+                    if (kvp.Value != null)
+                    {
+                        Destroy(kvp.Value);
+                    }
+                }
+                proceduralClipCache.Clear();
+            }
             SceneManager.sceneLoaded -= HandleSceneLoaded;
         }
 
@@ -260,49 +285,68 @@ namespace Worlzz.Audio
         public void PlayItemFanfare() => PlayGlobalSFX(itemFanfareClip, 1.0f);
         public void PlayStarman(Vector3 pos) => PlaySFXAtPosition(starPowerClip, pos, 1.0f);
 
-        // Các hiệu ứng âm thanh kỹ năng đua xe mới (Drift Mini-Turbo, Start Dash, Drafting, Missile Alert, Final Lap)
+        // Các hiệu ứng âm thanh kỹ năng đua xe mới (Drift Mini-Turbo, Start Dash, Drafting, Missile Alert, Final Lap, Train Horn)
+        private AudioClip GetOrCreateCachedClip(string key, Func<AudioClip> factory)
+        {
+            if (proceduralClipCache.TryGetValue(key, out AudioClip cached) && cached != null)
+            {
+                return cached;
+            }
+            AudioClip created = factory();
+            if (created != null) proceduralClipCache[key] = created;
+            return created;
+        }
+
         public void PlayMiniTurboSpark(Vector3 pos, int tier)
         {
             float freq = tier == 1 ? 880f : (tier == 2 ? 1174.66f : 1567.98f);
-            AudioClip clip = CreateToneClip($"TurboSpark_{tier}", freq, 0.08f);
+            string key = $"TurboSpark_{tier}";
+            AudioClip clip = GetOrCreateCachedClip(key, () => CreateToneClip(key, freq, 0.08f));
             PlaySFXAtPosition(clip, pos, 0.75f);
         }
 
         public void PlayMiniTurboRelease(Vector3 pos, int tier)
         {
             float endFreq = tier == 1 ? 1200f : (tier == 2 ? 1600f : 2000f);
-            AudioClip clip = CreateSweepClip($"TurboRelease_{tier}", 400f, endFreq, 0.35f + tier * 0.1f);
+            string key = $"TurboRelease_{tier}";
+            AudioClip clip = GetOrCreateCachedClip(key, () => CreateSweepClip(key, 400f, endFreq, 0.35f + tier * 0.1f));
             PlaySFXAtPosition(clip, pos, 1.0f + tier * 0.15f);
         }
 
         public void PlayRocketStart(Vector3 pos)
         {
-            AudioClip clip = CreateSweepClip("RocketStart", 350f, 1800f, 0.7f);
+            AudioClip clip = GetOrCreateCachedClip("RocketStart", () => CreateSweepClip("RocketStart", 350f, 1800f, 0.7f));
             PlaySFXAtPosition(clip, pos, 1.3f);
         }
 
         public void PlayEngineStall(Vector3 pos)
         {
-            AudioClip clip = CreateSweepClip("EngineStall", 300f, 100f, 0.5f);
+            AudioClip clip = GetOrCreateCachedClip("EngineStall", () => CreateSweepClip("EngineStall", 300f, 100f, 0.5f));
             PlaySFXAtPosition(clip, pos, 0.9f);
         }
 
         public void PlayDraftingWhoosh(Vector3 pos)
         {
-            AudioClip clip = CreateSweepClip("DraftingWhoosh", 500f, 1300f, 0.45f);
+            AudioClip clip = GetOrCreateCachedClip("DraftingWhoosh", () => CreateSweepClip("DraftingWhoosh", 500f, 1300f, 0.45f));
             PlaySFXAtPosition(clip, pos, 0.85f);
         }
 
         public void PlayMissileWarning()
         {
-            AudioClip clip = CreateToneClip("MissileAlert", 1318.5f, 0.1f);
+            AudioClip clip = GetOrCreateCachedClip("MissileAlert", () => CreateToneClip("MissileAlert", 1318.5f, 0.1f));
             PlayGlobalSFX(clip, 0.9f);
         }
 
         public void PlayFinalLapFanfare()
         {
-            AudioClip clip = CreateFanfareClip("FinalLapFanfare", 0.65f);
+            AudioClip clip = GetOrCreateCachedClip("FinalLapFanfare", () => CreateFanfareClip("FinalLapFanfare", 0.65f));
             PlayGlobalSFX(clip, 1.15f);
+        }
+
+        public void PlayTrainHorn(Vector3 pos)
+        {
+            AudioClip clip = GetOrCreateCachedClip("TrainHorn", () => CreateTrainHornClip("TrainHorn", 0.9f));
+            PlaySFXAtPosition(clip, pos, 1.25f);
         }
 
         /// <summary>
@@ -324,19 +368,104 @@ namespace Worlzz.Audio
         #region Procedural Audio Synthesis Fallback
         private void GenerateProceduralClipsIfNeeded()
         {
-            if (countdownBeepClip == null) countdownBeepClip = CreateToneClip("SynthBeep", 880f, 0.15f);
-            if (countdownGoClip == null) countdownGoClip = CreateToneClip("SynthGo", 1760f, 0.45f);
-            if (itemPickupClip == null) itemPickupClip = CreateArpeggioClip("SynthPickup", 0.25f);
-            if (rouletteTickClip == null) rouletteTickClip = CreateToneClip("SynthTick", 1046.5f, 0.05f); // High C6 tick
-            if (itemFanfareClip == null) itemFanfareClip = CreateFanfareClip("SynthFanfare", 0.4f);
-            if (starPowerClip == null) starPowerClip = CreateSweepClip("SynthStar", 600f, 1500f, 0.5f);
-            if (crashSoftClip == null) crashSoftClip = CreateNoiseClip("SynthCrashSoft", 0.2f, 0.6f);
-            if (crashHardClip == null) crashHardClip = CreateNoiseClip("SynthCrashHard", 0.5f, 1.0f);
-            if (explosionClip == null) explosionClip = CreateExplosionClip("SynthExplosion", 0.8f);
-            if (rocketLaunchClip == null) rocketLaunchClip = CreateSweepClip("SynthRocket", 200f, 900f, 0.35f);
-            if (nitroBoostClip == null) nitroBoostClip = CreateSweepClip("SynthNitro", 400f, 1200f, 0.6f);
-            if (oilSlipClip == null) oilSlipClip = CreateSweepClip("SynthSlip", 800f, 300f, 0.3f);
-            if (crateBreakClip == null) crateBreakClip = CreateNoiseClip("SynthCrate", 0.25f, 0.8f);
+            if (lobbyMusicClip == null) lobbyMusicClip = GetOrCreateCachedClip("SynthLobbyBGM", () => CreateSynthwaveLobbyBgmClip());
+            if (raceMusicClip == null) raceMusicClip = GetOrCreateCachedClip("SynthRaceBGM", () => CreateArcadeRaceBgmClip());
+            if (countdownBeepClip == null) countdownBeepClip = GetOrCreateCachedClip("SynthBeep", () => CreateToneClip("SynthBeep", 880f, 0.15f));
+            if (countdownGoClip == null) countdownGoClip = GetOrCreateCachedClip("SynthGo", () => CreateToneClip("SynthGo", 1760f, 0.45f));
+            if (itemPickupClip == null) itemPickupClip = GetOrCreateCachedClip("SynthPickup", () => CreateArpeggioClip("SynthPickup", 0.25f));
+            if (rouletteTickClip == null) rouletteTickClip = GetOrCreateCachedClip("SynthTick", () => CreateToneClip("SynthTick", 1046.5f, 0.05f)); // High C6 tick
+            if (itemFanfareClip == null) itemFanfareClip = GetOrCreateCachedClip("SynthFanfare", () => CreateFanfareClip("SynthFanfare", 0.4f));
+            if (starPowerClip == null) starPowerClip = GetOrCreateCachedClip("SynthStar", () => CreateSweepClip("SynthStar", 600f, 1500f, 0.5f));
+            if (crashSoftClip == null) crashSoftClip = GetOrCreateCachedClip("SynthCrashSoft", () => CreateNoiseClip("SynthCrashSoft", 0.2f, 0.6f));
+            if (crashHardClip == null) crashHardClip = GetOrCreateCachedClip("SynthCrashHard", () => CreateNoiseClip("SynthCrashHard", 0.5f, 1.0f));
+            if (explosionClip == null) explosionClip = GetOrCreateCachedClip("SynthExplosion", () => CreateExplosionClip("SynthExplosion", 0.8f));
+            if (rocketLaunchClip == null) rocketLaunchClip = GetOrCreateCachedClip("SynthRocket", () => CreateSweepClip("SynthRocket", 200f, 900f, 0.35f));
+            if (nitroBoostClip == null) nitroBoostClip = GetOrCreateCachedClip("SynthNitro", () => CreateSweepClip("SynthNitro", 400f, 1200f, 0.6f));
+            if (oilSlipClip == null) oilSlipClip = GetOrCreateCachedClip("SynthSlip", () => CreateSweepClip("SynthSlip", 800f, 300f, 0.3f));
+            if (crateBreakClip == null) crateBreakClip = GetOrCreateCachedClip("SynthCrate", () => CreateNoiseClip("SynthCrate", 0.25f, 0.8f));
+        }
+
+        private AudioClip CreateSynthwaveLobbyBgmClip()
+        {
+            int sampleRate = 22050;
+            float duration = 8.0f; // 4 bars @ 120 BPM seamless loop
+            int samples = Mathf.CeilToInt(sampleRate * duration);
+            float[] data = new float[samples];
+            float[] bassRoots = { 65.41f, 55.00f, 49.00f, 55.00f }; // C2 -> A1 -> G1 -> A1
+            float[] arpNotes = { 261.63f, 329.63f, 392.00f, 523.25f }; // C4 E4 G4 C5
+
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                int bar = (int)(t / 2.0f) % 4;
+                float bassFreq = bassRoots[bar];
+                float pad = (Mathf.Sin(2f * Mathf.PI * bassFreq * t) + 0.4f * Mathf.Sin(4f * Mathf.PI * bassFreq * t)) * 0.16f;
+
+                int step = (int)(t * 4.0f) % 4;
+                float stepPos = (t * 4.0f) % 1.0f;
+                float arpEnv = Mathf.Exp(-3.5f * stepPos);
+                float arpFreq = arpNotes[(step + bar) % arpNotes.Length];
+                float arp = Mathf.Sin(2f * Mathf.PI * arpFreq * t) * arpEnv * 0.10f;
+
+                data[i] = Mathf.Clamp(pad + arp, -0.45f, 0.45f);
+            }
+
+            AudioClip clip = AudioClip.Create("SynthLobbyBGM", samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private AudioClip CreateArcadeRaceBgmClip()
+        {
+            int sampleRate = 22050;
+            float duration = 4.0f; // High-tempo seamless loop (~150 BPM feel)
+            int samples = Mathf.CeilToInt(sampleRate * duration);
+            float[] data = new float[samples];
+            float[] bassNotes = { 73.42f, 73.42f, 87.31f, 98.00f }; // D2, D2, F2, G2
+            float[] leadNotes = { 293.66f, 349.23f, 440.00f, 587.33f, 523.25f, 440.00f, 392.00f, 440.00f };
+
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                int bar = (int)t % 4;
+                float beatPos = (t * 2.5f) % 1.0f;
+                float kickEnv = Mathf.Exp(-14f * beatPos);
+                float kick = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(110f, 42f, beatPos) * beatPos) * kickEnv * 0.22f;
+
+                float eighthPos = (t * 5.0f) % 1.0f;
+                float bassEnv = Mathf.Exp(-4.5f * eighthPos);
+                float bassF = bassNotes[bar];
+                float bass = (Mathf.Sin(2f * Mathf.PI * bassF * t) * 0.7f + Mathf.Sign(Mathf.Sin(2f * Mathf.PI * bassF * t)) * 0.15f) * bassEnv * 0.15f;
+
+                int leadIdx = (int)(t * 4.0f) % leadNotes.Length;
+                float leadPos = (t * 4.0f) % 1.0f;
+                float leadEnv = Mathf.Exp(-3.0f * leadPos);
+                float lead = Mathf.Sin(2f * Mathf.PI * leadNotes[leadIdx] * t) * leadEnv * 0.09f;
+
+                data[i] = Mathf.Clamp(kick + bass + lead, -0.55f, 0.55f);
+            }
+
+            AudioClip clip = AudioClip.Create("SynthRaceBGM", samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private AudioClip CreateTrainHornClip(string name, float duration)
+        {
+            int sampleRate = 22050;
+            int samples = Mathf.CeilToInt(sampleRate * duration);
+            float[] data = new float[samples];
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                float env = Mathf.Sin(Mathf.Clamp01((float)i / samples) * Mathf.PI);
+                // Hợp âm còi tàu 2 tông (311Hz + 392Hz)
+                float s = Mathf.Sin(2f * Mathf.PI * 311.13f * t) * 0.5f + Mathf.Sin(2f * Mathf.PI * 392.00f * t) * 0.5f;
+                data[i] = s * env * 0.45f;
+            }
+            AudioClip clip = AudioClip.Create(name, samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         private AudioClip CreateFanfareClip(string name, float duration)

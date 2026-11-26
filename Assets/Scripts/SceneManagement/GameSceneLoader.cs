@@ -267,6 +267,11 @@ namespace Worlzz.SceneManagement
                         Debug.Log($"[GameSceneLoader] Đã spawn xe cho Client [{clientId}] tại ô #{index + 1} ({spawnPos}).");
                     }
 
+                    if (carInstance.TryGetComponent<Worlzz.Network.CarHealthAndCombat>(out var humanHealth))
+                    {
+                        humanHealth.SetAssignedRacerId(clientId);
+                    }
+
                     if (carInstance.TryGetComponent<Worlzz.Car.CarVisuals>(out var visuals))
                     {
                         int chosenVariant = (Worlzz.Network.LobbyManager.Instance != null)
@@ -285,6 +290,10 @@ namespace Worlzz.SceneManagement
                 Quaternion spawnRot = (spawnPoints != null && spawnPoints.Length > 0 && spawnPoints[0] != null) ? spawnPoints[0].rotation : Quaternion.identity;
                 GameObject carInstance = Instantiate(carPrefab, spawnPos, spawnRot);
                 carInstance.name = "Player_Car";
+                if (carInstance.TryGetComponent<Worlzz.Network.CarHealthAndCombat>(out var soloHealth))
+                {
+                    soloHealth.SetAssignedRacerId(0UL);
+                }
                 if (carInstance.TryGetComponent<Worlzz.Car.CarVisuals>(out var pVisuals))
                 {
                     pVisuals.SetVariant(PlayerPrefs.GetInt("SelectedCarVariant", 0));
@@ -344,6 +353,11 @@ namespace Worlzz.SceneManagement
                     if (netObj != null && isNetListening)
                     {
                         netObj.Spawn(true);
+                    }
+
+                    if (botInstance.TryGetComponent<Worlzz.Network.CarHealthAndCombat>(out var botHealth))
+                    {
+                        botHealth.SetAssignedRacerId(100UL + (ulong)botNumber);
                     }
 
                     if (botInstance.TryGetComponent<Worlzz.Car.CarVisuals>(out var botVisuals))

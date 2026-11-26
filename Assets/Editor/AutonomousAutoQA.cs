@@ -798,6 +798,52 @@ public static class AutonomousAutoQA
                 var ai = carObj.AddComponent<Worlzz.AI.CarAIController>();
                 AddTest("AI", "ZingSpeedAndMissileDefenseAI", ai != null,
                     "AI Bots được nâng cấp toàn diện: tự động Drift ôm cua, bung N2O thẳng, kích hoạt Double Jet và né tên lửa");
+
+                // 10. Kiểm thử Sửa lỗi Nâng cấp Garage giữ nguyên sau ResetPhysics & OffRoadZone
+                ctrl.ApplyCarArchetype(0);
+                float baseSpd = ctrl.MaxSpeed;
+                ctrl.ApplyProgressionUpgrades(4, 2, 3);
+                float upgradedSpd = ctrl.MaxSpeed;
+                ctrl.ResetPhysics();
+                bool upgradePreserved = upgradedSpd > baseSpd * 1.15f && Mathf.Approximately(ctrl.MaxSpeed, upgradedSpd);
+                AddTest("BugFixes", "ProgressionUpgradePreservedAfterReset", upgradePreserved,
+                    $"Chỉ số nâng cấp Động cơ ({upgradedSpd:F1} m/s) giữ nguyên không bị ResetPhysics ghi đè ({ctrl.MaxSpeed:F1} m/s)");
+
+                // 11. Kiểm thử Racer ID phân biệt Player vs AI Bot & Audio BGM Synthwave Fallback
+                health.SetAssignedRacerId(0UL);
+                GameObject botCar = new GameObject("Car_Bot_1");
+                botCar.AddComponent<Rigidbody2D>();
+                var botCtrl = botCar.AddComponent<TopDownCarController>();
+                botCtrl.EnsureComponents();
+                var botAi = botCar.AddComponent<Worlzz.AI.CarAIController>();
+                var botHealth = botCar.AddComponent<Worlzz.Network.CarHealthAndCombat>();
+                botHealth.SetAssignedRacerId(101UL);
+                bool idsDistinct = health.EffectiveRacerId == 0UL && botHealth.EffectiveRacerId == 101UL && botHealth.IsAIBot;
+                UnityEngine.Object.DestroyImmediate(botCar);
+                AddTest("BugFixes", "DistinctPlayerAndBotRacerIds", idsDistinct,
+                    "Phân tách hoàn hảo ID Tay đua (Player=0, AI Bot #1=101) để Tên lửa, KillFeed & Chế độ chơi hoạt động chuẩn");
+
+                // 12. Kiểm thử Procedural BGM Fallback & AudioClip Cache
+                GameObject audioTestObj = new GameObject("QA_AudioBGM_Test");
+                var audioMgr = audioTestObj.AddComponent<Worlzz.Audio.AudioManager>();
+                audioMgr.EnsureAudioInitialized();
+                bool bgmReady = audioMgr.LobbyMusicClip != null && audioMgr.RaceMusicClip != null;
+                UnityEngine.Object.DestroyImmediate(audioTestObj);
+                AddTest("BugFixes", "ProceduralBgmAndClipCaching", bgmReady,
+                    "Khởi tạo thành công Nhạc nền Synthwave BGM dự phòng cho Lobby & Đua xe kèm hệ thống Cache chống rò rỉ Clip");
+
+                // 13. Kiểm thử Chế độ Đấu Trường (Battle Arena) ghi nhận hạ gục & loại khỏi trận
+                GameObject arenaObj = new GameObject("QA_BattleArena_Test");
+                var arenaMgr = arenaObj.AddComponent<Worlzz.GameModes.BattleArenaManager>();
+                arenaMgr.StartArenaMatch();
+                arenaMgr.OnCarDestroyed(101UL, 0UL);
+                arenaMgr.OnCarDestroyed(101UL, 0UL);
+                arenaMgr.OnCarDestroyed(101UL, 0UL);
+                bool arenaEliminated = arenaMgr.IsCombatantEliminated(101UL) && arenaMgr.GetCombatant(0UL).kills == 3;
+                arenaMgr.StopArena();
+                UnityEngine.Object.DestroyImmediate(arenaObj);
+                AddTest("BugFixes", "BattleArenaEliminationTracking", arenaEliminated,
+                    "BattleArenaManager theo dõi chính xác 3 mạng, cộng điểm Kills và loại tay đua khi hết mạng");
             }
             finally
             {

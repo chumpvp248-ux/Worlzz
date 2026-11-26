@@ -141,9 +141,9 @@ namespace Worlzz.Environment
 
                     lr.startColor = targetRoad;
                     lr.endColor = targetRoad;
-                    if (lr.sharedMaterial != null)
+                    if (Application.isPlaying && lr.material != null)
                     {
-                        lr.sharedMaterial.color = targetRoad;
+                        lr.material.color = targetRoad;
                     }
                 }
                 else if (lrName.Contains("Curb"))
@@ -155,18 +155,18 @@ namespace Worlzz.Environment
 
                     lr.startColor = targetCurb;
                     lr.endColor = targetCurb;
-                    if (lr.sharedMaterial != null)
+                    if (Application.isPlaying && lr.material != null)
                     {
-                        lr.sharedMaterial.color = targetCurb;
+                        lr.material.color = targetCurb;
                     }
                 }
                 else if (lrName.Contains("Shoulder"))
                 {
                     lr.startColor = meta.shoulderColor;
                     lr.endColor = meta.shoulderColor;
-                    if (lr.sharedMaterial != null)
+                    if (Application.isPlaying && lr.material != null)
                     {
-                        lr.sharedMaterial.color = meta.shoulderColor;
+                        lr.material.color = meta.shoulderColor;
                     }
                 }
             }

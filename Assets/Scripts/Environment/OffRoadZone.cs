@@ -34,8 +34,8 @@ namespace Worlzz.Environment
             TopDownCarController car = other.GetComponentInParent<TopDownCarController>();
             if (car != null)
             {
-                // Áp dụng thông số địa hình cỏ/cát lún
-                car.SetSurfaceModifier(speedMultiplier, driftMultiplier);
+                // Áp dụng thông số địa hình cỏ/cát lún (hỗ trợ nhiều vùng OffRoadZone giao nhau)
+                car.NotifyOffRoadEnter(this, speedMultiplier, driftMultiplier);
 
                 // Giảm bớt vận tốc nếu đang phi vào cỏ với tốc độ quá cao
                 if (car.CurrentSpeed > car.MaxSpeed * speedMultiplier)
@@ -50,8 +50,8 @@ namespace Worlzz.Environment
             TopDownCarController car = other.GetComponentInParent<TopDownCarController>();
             if (car != null)
             {
-                // Trả lại 100% tốc độ và độ bám tiêu chuẩn của đường nhựa Asphalt
-                car.SetSurfaceModifier(1.0f, 1.0f);
+                // Chỉ phục hồi về đường nhựa nếu đã thoát khỏi tất cả vùng OffRoadZone
+                car.NotifyOffRoadExit(this);
             }
         }
     }

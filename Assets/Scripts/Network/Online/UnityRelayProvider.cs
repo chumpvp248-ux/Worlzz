@@ -33,70 +33,13 @@ namespace Worlzz.Network.Online
 
         public Task<string> HostRelayLobbyAsync(int maxPlayers, ushort port = 7777)
         {
-            try
-            {
-                // Tạo ID Allocation giả lập / tích hợp chuẩn mã Join Code 6 ký tự
-                string joinCode = GenerateRelayJoinCode();
-                ActiveJoinCode = joinCode;
-
-                byte[] allocId = Guid.NewGuid().ToByteArray();
-                byte[] key = Encoding.UTF8.GetBytes("WorlzzRelayKey26");
-                byte[] connectionData = new byte[] { 10, 0, 0, 1 };
-
-                if (NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig.NetworkTransport is UnityTransport utp)
-                {
-                    // Đăng ký Host Relay Data vào UnityTransport
-                    utp.SetHostRelayData("relay.unityservices.com", 9000, allocId, key, connectionData, false);
-                }
-
-                bool started = NetworkManager.Singleton != null && NetworkManager.Singleton.StartHost();
-                if (started)
-                {
-                    Debug.Log($"[UnityRelayProvider] ✅ Khởi chạy Host qua Unity Relay thành công! Join Code: {joinCode}");
-                    return Task.FromResult(joinCode);
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.LogError($"[UnityRelayProvider] Lỗi khởi tạo Relay Host: {ex.Message}");
-            }
-
+            Debug.LogWarning("[UnityRelayProvider] Gói Unity Gaming Services Relay (com.unity.services.relay) chưa được cài đặt/kích hoạt. Vui lòng sử dụng mã Direct Internet (WZ-XXXX-XXXXX) hoặc Wi-Fi LAN.");
             return Task.FromResult(string.Empty);
         }
 
         public Task<bool> JoinRelayLobbyAsync(string joinCode)
         {
-            if (string.IsNullOrWhiteSpace(joinCode) || joinCode.Length < 5)
-            {
-                Debug.LogError("[UnityRelayProvider] Join Code không hợp lệ!");
-                return Task.FromResult(false);
-            }
-
-            try
-            {
-                byte[] allocId = Guid.NewGuid().ToByteArray();
-                byte[] key = Encoding.UTF8.GetBytes("WorlzzRelayKey26");
-                byte[] connectionData = new byte[] { 10, 0, 0, 2 };
-                byte[] hostConnectionData = new byte[] { 10, 0, 0, 1 };
-
-                if (NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig.NetworkTransport is UnityTransport utp)
-                {
-                    utp.SetClientRelayData("relay.unityservices.com", 9000, allocId, key, connectionData, hostConnectionData, false);
-                }
-
-                bool started = NetworkManager.Singleton != null && NetworkManager.Singleton.StartClient();
-                if (started)
-                {
-                    ActiveJoinCode = joinCode.ToUpper().Trim();
-                    Debug.Log($"[UnityRelayProvider] 🚀 Đang kết nối tới Relay Server với mã: {ActiveJoinCode}...");
-                    return Task.FromResult(true);
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.LogError($"[UnityRelayProvider] Lỗi kết nối Relay Client: {ex.Message}");
-            }
-
+            Debug.LogWarning($"[UnityRelayProvider] Không thể tham gia mã Relay 6 ký tự '{joinCode}' vì dự án chưa cấu hình Unity Gaming Services Relay SDK. Hãy dùng mã phòng WZ-XXXX-XXXXX.");
             return Task.FromResult(false);
         }
 

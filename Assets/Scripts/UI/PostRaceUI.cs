@@ -184,9 +184,9 @@ namespace Worlzz.UI
             for (int i = 0; i < cachedResults.Count; i++)
             {
                 var entry = cachedResults[i];
-                bool isMe = isOffline ? (entry.FinalRank == localRank) : (entry.ClientId == myClientId);
+                bool isMe = isOffline ? (entry.ClientId == 0UL || entry.FinalRank == localRank) && entry.ClientId < 100UL : (entry.ClientId == myClientId);
 
-                string playerName = isMe ? "Bạn (Người chơi)" : (isOffline ? $"AI Bot #{entry.FinalRank}" : $"Player {entry.ClientId}");
+                string playerName = FormatRacerName(entry.ClientId, entry.FinalRank, isMe, isOffline);
                 string timeString = entry.IsFinished ? FormatRaceTime(entry.FinishTime) : "<color=red>DNF</color>";
 
                 if (rowPrefab != null)
@@ -198,6 +198,14 @@ namespace Worlzz.UI
                     }
                 }
             }
+        }
+
+        private static string FormatRacerName(ulong clientId, int rank, bool isMe, bool isOffline)
+        {
+            if (isMe) return "Bạn (Người chơi)";
+            if (clientId >= 100UL) return $"AI Bot #{clientId - 100UL}";
+            if (isOffline) return $"AI Bot #{rank}";
+            return $"Player {clientId}";
         }
 
         private string FormatRaceTime(float seconds)
@@ -213,6 +221,11 @@ namespace Worlzz.UI
         /// </summary>
         public void OnRematchClicked()
         {
+            if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
+            {
+                Worlzz.GameModes.BattleArenaManager.Instance.StartArenaMatch();
+            }
+
             bool isNet = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
             if (isNet)
             {
@@ -280,6 +293,10 @@ namespace Worlzz.UI
         /// </summary>
         public void OnBackToLobbyClicked()
         {
+            Worlzz.GameModes.BattleArenaManager.Instance?.StopArena();
+            Worlzz.GameModes.TimeTrialManager.Instance?.EndTimeTrial();
+            Worlzz.GameModes.ChampionshipManager.Instance?.AbandonChampionship();
+
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
             {
                 if (NetworkManager.Singleton.IsHost)
@@ -362,7 +379,7 @@ namespace Worlzz.UI
             for (int i = 0; i < cachedResults.Count; i++)
             {
                 var res = cachedResults[i];
-                bool isMe = isOfflineGUI ? (res.FinalRank == localRankGUI) : (res.ClientId == myId);
+                bool isMe = isOfflineGUI ? (res.ClientId == 0UL || (res.FinalRank == localRankGUI && res.ClientId < 100UL)) : (res.ClientId == myId);
 
                 string rankStr = res.FinalRank switch
                 {
@@ -372,7 +389,7 @@ namespace Worlzz.UI
                     _ => $"{res.FinalRank}TH"
                 };
 
-                string nameStr = isMe ? "<color=yellow><b>Bạn (Người chơi)</b></color>" : (isOfflineGUI ? $"AI Bot #{res.FinalRank}" : $"Player {res.ClientId}");
+                string nameStr = isMe ? "<color=yellow><b>Bạn (Người chơi)</b></color>" : FormatRacerName(res.ClientId, res.FinalRank, false, isOfflineGUI);
                 string timeStr = res.IsFinished ? FormatRaceTime(res.FinishTime) : "<color=red>DNF</color>";
 
                 GUILayout.BeginHorizontal("box");
@@ -383,14 +400,34 @@ namespace Worlzz.UI
                 GUILayout.EndHorizontal();
             }
 
+            var champ = Worlzz.GameModes.ChampionshipManager.Instance;
+            bool hasNextRound = champ != null && champ.IsChampionshipActive && champ.CurrentRound < champ.TotalRounds;
+            if (hasNextRound)
+            {
+                GUILayout.Space(6);
+                var standings = champ.Standings;
+                var me = System.Linq.Enumerable.FirstOrDefault(standings, s => s.isPlayer);
+                int myPts = me != null ? me.totalPoints : 0;
+                GUILayout.Label($"<color=yellow><b>🏆 GIẢI ĐẤU {champ.CurrentCup}: Đã xong chặng {champ.CurrentRound}/{champ.TotalRounds} • Tổng điểm của bạn: {myPts}đ</b></color>");
+            }
+
             GUILayout.FlexibleSpace();
 
-            // 3 Nút điều hướng
+            // Nút điều hướng (Bao gồm Offline Singleplayer & Host mạng)
             GUILayout.BeginHorizontal();
 
-            bool isHost = NetworkManager.Singleton != null && NetworkManager.Singleton.IsHost;
+            bool isHost = (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening) || NetworkManager.Singleton.IsHost;
 
-            if (isHost)
+            if (hasNextRound && isHost)
+            {
+                GUI.backgroundColor = new Color(1f, 0.72f, 0.12f);
+                if (GUILayout.Button($"<b>CHẶNG TIẾP THEO ({champ.CurrentRound + 1}/{champ.TotalRounds}) >></b>", GUILayout.Height(42)))
+                {
+                    HideResults();
+                    champ.ProceedToNextRound();
+                }
+            }
+            else if (isHost)
             {
                 GUI.backgroundColor = new Color(0.3f, 0.9f, 0.4f);
                 if (GUILayout.Button("<b>ĐUA LẠI (REMATCH)</b>", GUILayout.Height(42)))
