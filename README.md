@@ -7,8 +7,13 @@
 
 ## TẢI GAME VỀ CHƠI NGAY (WINDOWS STANDALONE)
 
-- **Bản phát hành mới nhất (khi build lại từ Unity Editor):** Mở menu `Worlzz -> Build Standalone Windows 64-bit` để xuất bản cập nhật mới nhất tại `Builds/Windows/Worlzz.exe`.
-- *(Lưu ý: tệp `Worlzz_Windows_v1.0.zip` trong repository là gói đóng gói từ phiên bản trước; hãy build lại từ Unity Editor 6000.6.7f1 để nhận trọn vẹn các nâng cấp mới nhất).*
+Tải trực tiếp bản game đóng gói hoàn chỉnh mới nhất (không cần cài đặt Unity, tải về giải nén chơi luôn):
+- **Link tải trực tiếp:** **[Bấm vào đây để tải Worlzz_Windows_v1.0.zip (41.2 MB)](https://github.com/chumpvp248-ux/Worlzz/raw/main/Worlzz_Windows_v1.0.zip)**
+- **Hướng dẫn cài đặt & chơi:**
+  1. Tải tệp `Worlzz_Windows_v1.0.zip` về máy tính.
+  2. Nhấp chuột phải vào tệp → chọn **Extract All... (Giải nén)**.
+  3. Mở thư mục vừa giải nén và nhấp đúp **`Worlzz.exe`** để vào game ngay!
+  4. Nếu muốn tự đóng gói lại từ mã nguồn trong Unity Editor: chọn **`Worlzz -> Build Standalone Windows 64-bit`** (xuất ra `Builds/Windows/Worlzz.exe`).
 
 ---
 
