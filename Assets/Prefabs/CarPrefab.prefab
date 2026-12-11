@@ -194,7 +194,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 0
+  GlobalObjectIdHash: 3420171290
   InScenePlacedSourceGlobalObjectIdHash: 0
   DeferredDespawnTick: 0
   Ownership: 1
@@ -362,9 +362,10 @@ MonoBehaviour:
   explosionPrefab: {fileID: 0}
   invulnerabilityDuration: 2.5
   invulnerabilityBlinkRate: 10
+  networkShieldActive:
+    m_InternalValue: 0
   networkRacerId:
     m_InternalValue: 18446744073709551615
-  showDebugGUI: 0
 --- !u!114 &7557641550446058103
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -416,7 +417,6 @@ MonoBehaviour:
   offTrackWarningDistance: 9
   offTrackMaxInstantDistance: 17.5
   offTrackGraceDuration: 1.6
-  showDebugGUI: 0
 --- !u!114 &1831451545444826178
 MonoBehaviour:
   m_ObjectHideFlags: 0

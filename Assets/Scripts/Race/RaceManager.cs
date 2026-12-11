@@ -105,6 +105,21 @@ namespace Worlzz.Race
             ? finalCountdownTimer.Value
             : offlineFinalCountdownTimer;
 
+        public void SetMatchStateForTest(MatchState state, float countdownSeconds = 3f)
+        {
+            if (Instance == null) Instance = this;
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening && IsServer)
+            {
+                currentMatchState.Value = state;
+                countdownTimer.Value = countdownSeconds;
+            }
+            else
+            {
+                offlineMatchState = state;
+                offlineCountdownTimer = countdownSeconds;
+            }
+        }
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -587,140 +602,7 @@ namespace Worlzz.Race
         }
         #endregion
 
-        #region HUD & Results UI
-        [Header("Debug IMGUI HUD")]
-        [SerializeField] private bool showDebugHUD = false;
-
-        private void OnGUI()
-        {
-            if (!showDebugHUD) return;
-            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening) return;
-
-            // 1. Hiển thị đếm ngược xuất phát (3 - 2 - 1 - GO!)
-            if (currentMatchState.Value == MatchState.Countdown)
-            {
-                DrawStartCountdownHUD();
-            }
-
-            // 2. Hiển thị đồng hồ đếm ngược 30 giây khi người đầu tiên về đích
-            if (currentMatchState.Value == MatchState.FinalCountdown)
-            {
-                DrawFinal30sHUD();
-            }
-
-            // 3. Hiển thị BẢNG TỔNG KẾT KẾT QUẢ VÁN ĐẤU
-            if (currentMatchState.Value == MatchState.Results)
-            {
-                DrawResultsScreen();
-            }
-        }
-
-        private void DrawStartCountdownHUD()
-        {
-            float width = 300f;
-            float height = 90f;
-            float x = (Screen.width - width) / 2f;
-            float y = (Screen.height - height) / 2f;
-
-            int count = Mathf.CeilToInt(countdownTimer.Value);
-            string countText = count > 0 ? count.ToString() : "GO!";
-            Color countColor = count > 0 ? Color.yellow : Color.green;
-
-            GUI.color = countColor;
-            GUI.Box(new Rect(x, y, width, height), string.Empty);
-            GUI.Label(new Rect(x, y + 15, width, 60), $"<size=48><b>{countText}</b></size>",
-                new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
-            GUI.color = Color.white;
-        }
-
-        private void DrawFinal30sHUD()
-        {
-            float width = 450f;
-            float height = 50f;
-            float x = (Screen.width - width) / 2f;
-            float y = 70f;
-
-            int secondsLeft = Mathf.CeilToInt(finalCountdownTimer.Value);
-
-            GUI.color = new Color(1f, 0.3f, 0.3f);
-            GUI.Box(new Rect(x, y, width, height), string.Empty);
-            GUI.Label(new Rect(x, y + 10, width, 30),
-                $"<size=16><b>⏱️ NGƯỜI DẪN ĐẦU ĐÃ VỀ ĐÍCH! CÒN LẠI: {secondsLeft}s</b></size>",
-                new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
-            GUI.color = Color.white;
-        }
-
-        private void DrawResultsScreen()
-        {
-            float width = 640f;
-            float height = 480f;
-            float x = (Screen.width - width) / 2f;
-            float y = (Screen.height - height) / 2f;
-
-            GUI.Box(new Rect(x, y, width, height), string.Empty);
-            GUILayout.BeginArea(new Rect(x + 20, y + 20, width - 40, height - 40));
-
-            GUILayout.Label("<size=22><b>🏆 BẢNG TỔNG KẾT KẾT QUẢ VÁN ĐẤU</b></size>",
-                new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
-            GUILayout.Space(12);
-
-            // Header bảng
-            GUILayout.BeginHorizontal("box");
-            GUILayout.Label("<b>HẠNG</b>", GUILayout.Width(75));
-            GUILayout.Label("<b>NGƯỜI CHƠI</b>", GUILayout.Width(220));
-            GUILayout.Label("<b>HẠ GỤC (KILLS)</b>", GUILayout.Width(120));
-            GUILayout.Label("<b>THỜI GIAN ĐÍCH</b>", GUILayout.Width(140));
-            GUILayout.EndHorizontal();
-
-            // Danh sách kết quả từng người chơi
-            for (int i = 0; i < finalResults.Count; i++)
-            {
-                var res = finalResults[i];
-                bool isMe = (res.ClientId == NetworkManager.Singleton.LocalClientId);
-
-                string rankStr = res.FinalRank switch
-                {
-                    1 => "🥇 1st",
-                    2 => "🥈 2nd",
-                    3 => "🥉 3rd",
-                    _ => $"   {res.FinalRank}th"
-                };
-
-                string nameStr = isMe ? $"<color=yellow><b>Bạn (ID: {res.ClientId})</b></color>" : $"Player {res.ClientId}";
-                string timeStr = res.IsFinished ? FormatTime(res.FinishTime) : "<color=red>DNF (Chưa đích)</color>";
-
-                GUILayout.BeginHorizontal("box");
-                GUILayout.Label($"<b>{rankStr}</b>", GUILayout.Width(75));
-                GUILayout.Label(nameStr, GUILayout.Width(220));
-                GUILayout.Label($"⚔️ {res.Kills} Kills", GUILayout.Width(120));
-                GUILayout.Label(timeStr, GUILayout.Width(140));
-                GUILayout.EndHorizontal();
-            }
-
-            GUILayout.FlexibleSpace();
-
-            // Nút bấm cho Host và người chơi
-            GUILayout.BeginHorizontal();
-            if (NetworkManager.Singleton.IsHost)
-            {
-                GUI.backgroundColor = new Color(0.3f, 0.9f, 0.4f);
-                if (GUILayout.Button("<b>CHƠI LẠI VÁN MỚI (RESTART)</b>", GUILayout.Height(42)))
-                {
-                    RestartMatchServerRpc();
-                }
-            }
-
-            GUI.backgroundColor = new Color(1f, 0.4f, 0.4f);
-            if (GUILayout.Button("<b>RỜI PHÒNG (LEAVE)</b>", GUILayout.Height(42)))
-            {
-                NetworkManager.Singleton.Shutdown();
-            }
-            GUI.backgroundColor = Color.white;
-            GUILayout.EndHorizontal();
-
-            GUILayout.EndArea();
-        }
-
+        #region Result Formatting & Match Restart RPC
         private string FormatTime(float timeInSeconds)
         {
             int minutes = Mathf.FloorToInt(timeInSeconds / 60f);

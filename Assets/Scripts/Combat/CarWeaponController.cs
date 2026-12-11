@@ -36,7 +36,7 @@ namespace Worlzz.Combat
         [SerializeField] private float nitroSpeedMultiplier = 1.45f;
         [SerializeField] private float nitroDuration = 2.8f;
 
-        [Header("Starman (Mario Kart Super Star) Settings")]
+        [Header("Super Star (Invincibility Boost) Settings")]
         [SerializeField] private float starDuration = 5.5f;
         [SerializeField] private float starSpeedMultiplier = 1.38f;
 
@@ -78,7 +78,7 @@ namespace Worlzz.Combat
             if (carHealth == null) carHealth = GetComponent<CarHealthAndCombat>();
             if (carRenderers == null || carRenderers.Length == 0)
             {
-                carRenderers = GetComponentsInChildren<SpriteRenderer>();
+                carRenderers = Worlzz.Car.CarVisuals.GetCarBodyRenderers(gameObject);
                 if (carRenderers != null && carRenderers.Length > 0)
                 {
                     originalRendererColors = new Color[carRenderers.Length];
@@ -125,8 +125,9 @@ namespace Worlzz.Combat
             // Bỏ qua nếu là xe AI Bot (AI Bot kích hoạt qua CarAIController)
             if (TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) return;
 
-            // Nếu xe đang bị nổ chờ hồi sinh thì không thể dùng item
+            // Nếu xe đang bị nổ chờ hồi sinh hoặc chưa hết đếm ngược xuất phát thì không thể dùng item
             if (carHealth != null && carHealth.IsDead) return;
+            if (Worlzz.Race.RaceManager.Instance != null && !Worlzz.Race.RaceManager.Instance.CanDrive) return;
 
             // Kiểm tra phím bấm Space / Enter / E / Click chuột
             if (IsActivateItemPressed())
@@ -149,6 +150,7 @@ namespace Worlzz.Combat
 
         public bool IsActivateItemPressed()
         {
+            if (Worlzz.Car.CarInputHandler.ConsumeVirtualWeaponUse()) return true;
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
             {
@@ -215,7 +217,11 @@ namespace Worlzz.Combat
             }
 
             // Mảng các vật phẩm xoay vòng
-            ItemType[] rollPool = new ItemType[] { ItemType.Rocket, ItemType.OilSlick, ItemType.Nitro, ItemType.Star };
+            ItemType[] rollPool = new ItemType[]
+            {
+                ItemType.Rocket, ItemType.OilSlick, ItemType.Nitro,
+                ItemType.Star, ItemType.Shield, ItemType.EmpShockwave
+            };
 
             float duration = 1.35f;
             float elapsed = 0f;
@@ -299,35 +305,39 @@ namespace Worlzz.Combat
 
             float roll = UnityEngine.Random.value;
 
-            // 1. TOP 1 (Dẫn đầu): 60% Bẫy dầu, 35% Nitro, 5% Ngôi sao, 0% Rocket!
+            // 1. TOP 1 (Dẫn đầu): 40% Bẫy dầu, 30% Khiên phòng thủ, 20% Nitro, 10% Sóng EMP, 0% Rocket!
             if (currentRank == 1)
             {
-                if (roll < 0.60f) return ItemType.OilSlick;
-                if (roll < 0.95f) return ItemType.Nitro;
-                return ItemType.Star;
+                if (roll < 0.40f) return ItemType.OilSlick;
+                if (roll < 0.70f) return ItemType.Shield;
+                if (roll < 0.90f) return ItemType.Nitro;
+                return ItemType.EmpShockwave;
             }
-            // 2. TOP 2 - 3 (Bám đuổi xe dẫn đầu): 50% Rocket, 30% Nitro, 15% Bẫy dầu, 5% Star
+            // 2. TOP 2 - 3 (Bám đuổi xe dẫn đầu): 38% Rocket, 24% Nitro, 16% Shield, 12% EMP, 10% Bẫy dầu
             else if (currentRank <= 3)
             {
-                if (roll < 0.50f) return ItemType.Rocket;
-                if (roll < 0.80f) return ItemType.Nitro;
-                if (roll < 0.95f) return ItemType.OilSlick;
-                return ItemType.Star;
-            }
-            // 3. TOP 4 - 5 (Giữa đoàn): 35% Rocket, 35% Nitro, 20% Star, 10% Bẫy dầu
-            else if (currentRank <= 5)
-            {
-                if (roll < 0.35f) return ItemType.Rocket;
-                if (roll < 0.70f) return ItemType.Nitro;
-                if (roll < 0.90f) return ItemType.Star;
+                if (roll < 0.38f) return ItemType.Rocket;
+                if (roll < 0.62f) return ItemType.Nitro;
+                if (roll < 0.78f) return ItemType.Shield;
+                if (roll < 0.90f) return ItemType.EmpShockwave;
                 return ItemType.OilSlick;
             }
-            // 4. TOP 6 - 8 (Đội sổ): 40% Super Star, 35% Nitro, 25% Rocket, 0% Bẫy dầu
+            // 3. TOP 4 - 5 (Giữa đoàn): 30% Rocket, 28% Nitro, 18% EMP, 14% Shield, 10% Star
+            else if (currentRank <= 5)
+            {
+                if (roll < 0.30f) return ItemType.Rocket;
+                if (roll < 0.58f) return ItemType.Nitro;
+                if (roll < 0.76f) return ItemType.EmpShockwave;
+                if (roll < 0.90f) return ItemType.Shield;
+                return ItemType.Star;
+            }
+            // 4. TOP 6 - 8 (Đội sổ): 36% Super Star, 32% Nitro, 20% Rocket, 12% Sóng EMP
             else
             {
-                if (roll < 0.40f) return ItemType.Star;
-                if (roll < 0.75f) return ItemType.Nitro;
-                return ItemType.Rocket;
+                if (roll < 0.36f) return ItemType.Star;
+                if (roll < 0.68f) return ItemType.Nitro;
+                if (roll < 0.88f) return ItemType.Rocket;
+                return ItemType.EmpShockwave;
             }
         }
         #endregion
@@ -409,6 +419,14 @@ namespace Worlzz.Combat
 
                 case ItemType.Star:
                     ActivateStarman();
+                    break;
+
+                case ItemType.Shield:
+                    ActivateShield();
+                    break;
+
+                case ItemType.EmpShockwave:
+                    ActivateEmpShockwave();
                     break;
             }
 
@@ -636,6 +654,130 @@ namespace Worlzz.Combat
                 }
 
                 Worlzz.Audio.AudioManager.Instance?.PlayCrash(collision.contacts[0].point, 15f);
+                Worlzz.Camera.SmoothFollowCamera2D.TriggerHitstop(0.036f, 0.25f);
+                Worlzz.Gameplay.RaceStyleAndComboSystem.SpawnWorldPopup(rivalCar.transform.position, "HÚC VĂNG!", new Color(1f, 0.85f, 0.2f), 1.15f);
+            }
+        }
+        #endregion
+
+        #region Kỹ năng 5 & 6: Khiên Năng Lượng (Shield) & Sóng Xung Kích EMP (Shockwave)
+        private void ActivateShield()
+        {
+            if (carHealth != null)
+            {
+                carHealth.ActivateShield(8.0f);
+            }
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+            {
+                PlayShieldClientRpc(transform.position);
+            }
+            else
+            {
+                Worlzz.Gameplay.RaceStyleAndComboSystem.SpawnWorldPopup(transform.position + Vector3.up * 0.9f, "BẬT KHIÊN NĂNG LƯỢNG!", new Color(0.2f, 0.92f, 1f), 1.1f);
+            }
+        }
+
+        [ClientRpc]
+        private void PlayShieldClientRpc(Vector3 pos)
+        {
+            if (!IsServer && carHealth != null)
+            {
+                carHealth.ActivateShield(8.0f);
+            }
+            else
+            {
+                Worlzz.Audio.AudioManager.Instance?.PlayShieldActivate(pos);
+            }
+        }
+
+        private void ActivateEmpShockwave()
+        {
+            const float empRadius = 15.0f;
+            const float missileInterceptRadius = 18.0f;
+            Vector3 origin = transform.position;
+            ulong myId = (carHealth != null)
+                ? carHealth.EffectiveRacerId
+                : ((IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? OwnerClientId : 0UL);
+
+            // 1. Vô hiệu hóa / làm nổ mọi Tên lửa tầm nhiệt đang lao tới gần xe
+            int intercepted = 0;
+            var activeRockets = HomingRocket.ActiveRockets;
+            for (int i = activeRockets.Count - 1; i >= 0; i--)
+            {
+                var r = activeRockets[i];
+                if (r == null) continue;
+                bool targetsMe = (r.TargetOwnerClientId == myId) || (r.CurrentTarget == transform);
+                if (targetsMe && Vector2.Distance(r.transform.position, origin) <= missileInterceptRadius)
+                {
+                    intercepted++;
+                    if (r.TryGetComponent<NetworkObject>(out var netR) && netR.IsSpawned)
+                    {
+                        netR.Despawn(true);
+                    }
+                    else if (Application.isPlaying)
+                    {
+                        Destroy(r.gameObject);
+                    }
+                    else
+                    {
+                        DestroyImmediate(r.gameObject);
+                    }
+                }
+            }
+
+            // 2. Làm choáng & gây sát thương EMP cho đối thủ trong bán kính 15m (bảo vệ đồng đội Co-op)
+            int shockedRivals = 0;
+            bool isCoop = LobbyManager.Instance != null && LobbyManager.Instance.isCoopMode;
+            bool iAmHuman = carHealth == null || !carHealth.IsAIBot;
+
+            var allCars = CarHealthAndCombat.AllCars;
+            for (int i = 0; i < allCars.Count; i++)
+            {
+                var rival = allCars[i];
+                if (rival == null || rival.gameObject == gameObject || rival.IsDead) continue;
+                if (isCoop && iAmHuman && !rival.IsAIBot) continue;
+
+                float dist = Vector2.Distance(origin, rival.transform.position);
+                if (dist <= empRadius)
+                {
+                    shockedRivals++;
+                    if (rival.TryGetComponent<TopDownCarController>(out var rivalCar))
+                    {
+                        rivalCar.ApplySpinOut(0.55f);
+                    }
+                    rival.TakeDamage(22, myId);
+                }
+            }
+
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+            {
+                PlayEmpClientRpc(origin, empRadius);
+            }
+            else
+            {
+                Worlzz.Audio.AudioManager.Instance?.PlayEmpShockwave(origin);
+                Worlzz.Gameplay.RaceStyleAndComboSystem.SpawnEmpRingVFX(origin, empRadius);
+                Worlzz.Camera.SmoothFollowCamera2D.TriggerShake(0.4f);
+
+                if (intercepted > 0)
+                {
+                    Worlzz.Gameplay.RaceStyleAndComboSystem.SpawnWorldPopup(origin + Vector3.up, $"EMP PHÁ {intercepted} TÊN LỬA!", new Color(0.25f, 0.95f, 1f), 1.18f);
+                }
+                else if (shockedRivals > 0)
+                {
+                    Worlzz.Gameplay.RaceStyleAndComboSystem.SpawnWorldPopup(origin + Vector3.up, $"EMP TRÚNG {shockedRivals} ĐỐI THỦ!", new Color(0.25f, 0.95f, 1f), 1.15f);
+                }
+            }
+        }
+
+        [ClientRpc]
+        private void PlayEmpClientRpc(Vector3 origin, float radius)
+        {
+            Worlzz.Audio.AudioManager.Instance?.PlayEmpShockwave(origin);
+            Worlzz.Gameplay.RaceStyleAndComboSystem.SpawnEmpRingVFX(origin, radius);
+            if (IsOwner)
+            {
+                Worlzz.Camera.SmoothFollowCamera2D.TriggerShake(0.4f);
             }
         }
         #endregion

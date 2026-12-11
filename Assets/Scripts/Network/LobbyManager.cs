@@ -21,6 +21,8 @@ namespace Worlzz.Network
 
         public const string MSG_CLIENT_UPDATE = "Worlzz_ClientLobbyUpdate";
         public const string MSG_SERVER_SYNC = "Worlzz_ServerLobbySync";
+        public const string MSG_CHAT_CLIENT = "Worlzz_LobbyChatClient";
+        public const string MSG_CHAT_BROADCAST = "Worlzz_LobbyChatBroadcast";
 
         [Serializable]
         public struct PlayerSlotData
@@ -50,6 +52,14 @@ namespace Worlzz.Network
             public string playerName;
         }
 
+        [Serializable]
+        public class LobbyChatMessage
+        {
+            public string senderName;
+            public string message;
+            public string timestamp;
+        }
+
         [Header("Room Settings")]
         [SerializeField] private int maxSlots = 8;
         [SerializeField] private bool useSceneLoading = true;
@@ -64,8 +74,10 @@ namespace Worlzz.Network
         public string currentRoomCode = string.Empty;
 
         public readonly List<PlayerSlotData> playerSlots = new List<PlayerSlotData>();
+        public readonly List<LobbyChatMessage> chatHistory = new List<LobbyChatMessage>();
 
         public event Action OnLobbyStateChanged;
+        public event Action<LobbyChatMessage> OnLobbyChatReceived;
 
         private bool isRegisteredMessages = false;
 
@@ -127,11 +139,13 @@ namespace Worlzz.Network
             if (NetworkManager.Singleton.IsServer)
             {
                 NetworkManager.Singleton.CustomMessagingManager.RegisterNamedMessageHandler(MSG_CLIENT_UPDATE, HandleClientUpdateOnServer);
+                NetworkManager.Singleton.CustomMessagingManager.RegisterNamedMessageHandler(MSG_CHAT_CLIENT, HandleChatFromClientOnServer);
                 Debug.Log("[LobbyManager] Server đã đăng ký lắng nghe tin nhắn Client Lobby Update.");
             }
             else
             {
                 NetworkManager.Singleton.CustomMessagingManager.RegisterNamedMessageHandler(MSG_SERVER_SYNC, HandleServerSyncOnClient);
+                NetworkManager.Singleton.CustomMessagingManager.RegisterNamedMessageHandler(MSG_CHAT_BROADCAST, HandleChatBroadcastOnClient);
                 Debug.Log("[LobbyManager] Client đã đăng ký lắng nghe tin nhắn Server Lobby Sync.");
             }
 
@@ -148,10 +162,12 @@ namespace Worlzz.Network
                 if (NetworkManager.Singleton.IsServer)
                 {
                     NetworkManager.Singleton.CustomMessagingManager.UnregisterNamedMessageHandler(MSG_CLIENT_UPDATE);
+                    NetworkManager.Singleton.CustomMessagingManager.UnregisterNamedMessageHandler(MSG_CHAT_CLIENT);
                 }
                 else
                 {
                     NetworkManager.Singleton.CustomMessagingManager.UnregisterNamedMessageHandler(MSG_SERVER_SYNC);
+                    NetworkManager.Singleton.CustomMessagingManager.UnregisterNamedMessageHandler(MSG_CHAT_BROADCAST);
                 }
             }
             catch (Exception)
@@ -203,7 +219,7 @@ namespace Worlzz.Network
                 {
                     bool isHost = (clientId == NetworkManager.ServerClientId);
                     int defaultVariant = isHost ? PlayerPrefs.GetInt("SelectedCarVariant", 0) : (playerSlots.Count % 9);
-                    string name = isHost ? "Chủ phòng (Bạn)" : $"Tay đua #{playerSlots.Count + 1}";
+                    string name = isHost ? GetLocalPlayerDisplayName() : $"Tay đua #{playerSlots.Count + 1}";
                     AddPlayerToLobby(clientId, isHost, defaultVariant, name);
                 }
 
@@ -217,7 +233,7 @@ namespace Worlzz.Network
                 RegisterNetworkMessages();
 
                 int myCarVariant = PlayerPrefs.GetInt("SelectedCarVariant", 0);
-                SendClientUpdate(myCarVariant, false, "Bạn");
+                SendClientUpdate(myCarVariant, false, GetLocalPlayerDisplayName());
             }
         }
 
@@ -459,12 +475,13 @@ namespace Worlzz.Network
             if (playerSlots.Count == 0)
             {
                 ulong hostId = NetworkManager.Singleton != null ? NetworkManager.Singleton.LocalClientId : 0UL;
-                AddPlayerToLobby(hostId, true, variant, "Chủ phòng (Bạn)");
+                AddPlayerToLobby(hostId, true, variant, GetLocalPlayerDisplayName());
             }
             else if (playerSlots[0].IsHost)
             {
                 var hostSlot = playerSlots[0];
                 hostSlot.SelectedCarVariant = variant;
+                hostSlot.PlayerName = GetLocalPlayerDisplayName();
                 playerSlots[0] = hostSlot;
             }
             BroadcastLobbySync();
@@ -493,7 +510,7 @@ namespace Worlzz.Network
             }
 
             bool newReady = !currentReady;
-            SendClientUpdate(myVariant, newReady, "Bạn");
+            SendClientUpdate(myVariant, newReady, GetLocalPlayerDisplayName());
 
             // Cập nhật local ngay lập tức để UI mượt mà
             for (int i = 0; i < playerSlots.Count; i++)
@@ -613,6 +630,103 @@ namespace Worlzz.Network
                 }
             }
             return (int)clientId % 9;
+        }
+
+        public static string GetLocalPlayerDisplayName()
+        {
+            if (Worlzz.Progression.ProgressionManager.Instance != null &&
+                !string.IsNullOrWhiteSpace(Worlzz.Progression.ProgressionManager.Instance.PlayerName))
+            {
+                return Worlzz.Progression.ProgressionManager.Instance.PlayerName;
+            }
+            return "Tay đua Worlzz";
+        }
+
+        public string GetPlayerName(ulong clientId)
+        {
+            for (int i = 0; i < playerSlots.Count; i++)
+            {
+                if (playerSlots[i].ClientId == clientId && !string.IsNullOrWhiteSpace(playerSlots[i].PlayerName))
+                {
+                    return playerSlots[i].PlayerName;
+                }
+            }
+            return string.Empty;
+        }
+
+        public void SendLobbyQuickChat(string messageText)
+        {
+            if (string.IsNullOrWhiteSpace(messageText)) return;
+            string clean = messageText.Trim();
+            if (clean.Length > 80) clean = clean.Substring(0, 80);
+
+            LobbyChatMessage chat = new LobbyChatMessage
+            {
+                senderName = GetLocalPlayerDisplayName(),
+                message = clean,
+                timestamp = DateTime.Now.ToString("HH:mm")
+            };
+
+            bool isConnected = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
+            if (!isConnected || NetworkManager.Singleton.IsServer)
+            {
+                AppendAndNotifyChat(chat);
+                if (isConnected && NetworkManager.Singleton.CustomMessagingManager != null)
+                {
+                    SendJsonMessage(MSG_CHAT_BROADCAST, ulong.MaxValue, JsonUtility.ToJson(chat));
+                }
+            }
+            else if (NetworkManager.Singleton.CustomMessagingManager != null)
+            {
+                SendJsonMessage(MSG_CHAT_CLIENT, NetworkManager.ServerClientId, JsonUtility.ToJson(chat));
+            }
+        }
+
+        private void HandleChatFromClientOnServer(ulong senderClientId, FastBufferReader reader)
+        {
+            string json = ReadJsonFromReader(reader);
+            if (string.IsNullOrEmpty(json)) return;
+            try
+            {
+                LobbyChatMessage msg = JsonUtility.FromJson<LobbyChatMessage>(json);
+                if (msg == null || string.IsNullOrWhiteSpace(msg.message)) return;
+                string slotName = GetPlayerName(senderClientId);
+                if (!string.IsNullOrEmpty(slotName)) msg.senderName = slotName;
+                if (string.IsNullOrWhiteSpace(msg.senderName)) msg.senderName = $"Tay đua [{senderClientId}]";
+                if (string.IsNullOrWhiteSpace(msg.timestamp)) msg.timestamp = DateTime.Now.ToString("HH:mm");
+
+                AppendAndNotifyChat(msg);
+                SendJsonMessage(MSG_CHAT_BROADCAST, ulong.MaxValue, JsonUtility.ToJson(msg));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[LobbyManager] Lỗi xử lý Chat Client: {ex.Message}");
+            }
+        }
+
+        private void HandleChatBroadcastOnClient(ulong senderClientId, FastBufferReader reader)
+        {
+            string json = ReadJsonFromReader(reader);
+            if (string.IsNullOrEmpty(json)) return;
+            try
+            {
+                LobbyChatMessage msg = JsonUtility.FromJson<LobbyChatMessage>(json);
+                if (msg != null && !string.IsNullOrWhiteSpace(msg.message))
+                {
+                    AppendAndNotifyChat(msg);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[LobbyManager] Lỗi đọc Chat Broadcast: {ex.Message}");
+            }
+        }
+
+        private void AppendAndNotifyChat(LobbyChatMessage chat)
+        {
+            chatHistory.Add(chat);
+            if (chatHistory.Count > 20) chatHistory.RemoveAt(0);
+            OnLobbyChatReceived?.Invoke(chat);
         }
         #endregion
     }

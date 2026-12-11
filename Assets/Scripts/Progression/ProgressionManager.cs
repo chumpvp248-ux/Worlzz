@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -73,15 +74,58 @@ namespace Worlzz.Progression
         public SaveData Data => currentData;
 
         public int Coins => currentData != null ? currentData.coins : 0;
+        public string PlayerName => (currentData != null && !string.IsNullOrWhiteSpace(currentData.playerName)) ? currentData.playerName : "Tay đua Worlzz";
         public int XP => currentData != null ? currentData.xp : 0;
         public int PlayerLevel => currentData != null ? currentData.playerLevel : 1;
         public int SelectedCarId => currentData != null ? currentData.selectedCarId : 0;
+        public int SelectedUnderglowId => currentData != null ? currentData.selectedUnderglowId : 1;
+        public int TotalWins => currentData != null ? currentData.totalWins : 0;
+        public int TotalKills => currentData != null ? currentData.totalKills : 0;
+        public int TotalRaces => currentData != null ? currentData.totalRaces : 0;
+        public IReadOnlyList<string> UnlockedAchievements => currentData != null ? currentData.unlockedAchievements : (IReadOnlyList<string>)Array.Empty<string>();
+
+        public static readonly string[] UnderglowNames = new string[]
+        {
+            "TẮT ĐÈN GẦM", "NEON CYAN", "VÀNG HOÀNG KIM", "LỤC BẢO EMERALD", "ĐỎ RỰC LỬA", "TÍM ULTRAVIOLET", "CẦU VỒNG PRISM"
+        };
+
+        public static readonly Color[] UnderglowColors = new Color[]
+        {
+            Color.clear,
+            new Color(0.10f, 0.90f, 1.00f, 0.85f),
+            new Color(1.00f, 0.80f, 0.12f, 0.85f),
+            new Color(0.15f, 0.95f, 0.45f, 0.85f),
+            new Color(1.00f, 0.22f, 0.28f, 0.85f),
+            new Color(0.75f, 0.30f, 1.00f, 0.85f),
+            new Color(1.00f, 0.45f, 0.95f, 0.90f)
+        };
+
+        public struct AchievementMeta
+        {
+            public string id;
+            public string title;
+            public int rewardCoins;
+            public int rewardXP;
+        }
+
+        public static readonly AchievementMeta[] CareerMilestones = new AchievementMeta[]
+        {
+            new AchievementMeta { id = "FIRST_WIN", title = "VÔ ĐỊCH ĐẦU TIÊN (HẠNG 1)", rewardCoins = 250, rewardXP = 150 },
+            new AchievementMeta { id = "TAKEDOWN_HUNTER", title = "XẠ THỦ ĐƯỜNG ĐUA (TỔNG 5 KILLS)", rewardCoins = 300, rewardXP = 200 },
+            new AchievementMeta { id = "CLEAN_RACER", title = "TAY LÁI LỤA (HOÀN THÀNH KHÔNG NỔ XE)", rewardCoins = 180, rewardXP = 120 },
+            new AchievementMeta { id = "COMBO_ACE", title = "BẬC THẦY COMBO (ĐẠT COMBO X4+)", rewardCoins = 250, rewardXP = 180 },
+            new AchievementMeta { id = "COIN_HOARDER", title = "THỢ SĂN TIỀN THƯỞNG (SỞ HỮU 2,500+ COINS)", rewardCoins = 300, rewardXP = 150 },
+            new AchievementMeta { id = "GARAGE_MODDER", title = "KỸ SƯ ĐỘ XE (NÂNG CẤP TỪ CẤP 3 TRỞ LÊN)", rewardCoins = 220, rewardXP = 160 }
+        };
 
         // Events
         public static event Action<int> OnCoinsUpdated;
+        public static event Action<string> OnPlayerNameUpdated;
         public static event Action<int, int> OnXPUpdated; // (currentXP, level)
         public static event Action<int, StatType, int> OnCarStatUpgraded; // (carId, stat, newLevel)
         public static event Action<int> OnCarUnlockedEvent;
+        public static event Action<int> OnUnderglowChanged;
+        public static event Action<AchievementMeta> OnAchievementUnlocked;
 
         private void Awake()
         {
@@ -193,6 +237,14 @@ namespace Worlzz.Progression
         private void EnsureDataIntegrity()
         {
             if (currentData == null) CreateDefaultSave();
+
+            if (string.IsNullOrWhiteSpace(currentData.playerName))
+            {
+                currentData.playerName = "Tay đua Worlzz";
+            }
+            if (currentData.bestLaps == null) currentData.bestLaps = new List<BestLapRecord>();
+            if (currentData.cupRecords == null) currentData.cupRecords = new List<CupRecord>();
+            if (currentData.unlockedAchievements == null) currentData.unlockedAchievements = new List<string>();
 
             if (currentData.unlockedCars == null) currentData.unlockedCars = new System.Collections.Generic.List<int>();
             if (!currentData.unlockedCars.Contains(0)) currentData.unlockedCars.Add(0);
@@ -384,10 +436,54 @@ namespace Worlzz.Progression
             if (SpendCoins(cost))
             {
                 entry.SetLevel(stat, currentLevel + 1);
+                if (currentLevel + 1 >= 3)
+                {
+                    TryUnlockAchievement("GARAGE_MODDER");
+                }
                 Save();
                 OnCarStatUpgraded?.Invoke(carId, stat, currentLevel + 1);
                 Debug.Log($"[ProgressionManager] ⚡ Nâng cấp {stat} xe #{carId} lên Cấp {currentLevel + 1}!");
                 return true;
+            }
+            return false;
+        }
+
+        public void SetUnderglow(int underglowId)
+        {
+            if (currentData == null) LoadOrCreateSave();
+            int clamped = ((underglowId % UnderglowColors.Length) + UnderglowColors.Length) % UnderglowColors.Length;
+            currentData.selectedUnderglowId = clamped;
+            PlayerPrefs.SetInt("SelectedUnderglowId", clamped);
+            Save();
+            OnUnderglowChanged?.Invoke(clamped);
+        }
+
+        public bool HasAchievement(string achievementId)
+        {
+            return currentData != null && currentData.unlockedAchievements != null && currentData.unlockedAchievements.Contains(achievementId);
+        }
+
+        public bool TryUnlockAchievement(string achievementId)
+        {
+            if (currentData == null || string.IsNullOrEmpty(achievementId)) return false;
+            if (currentData.unlockedAchievements == null) currentData.unlockedAchievements = new System.Collections.Generic.List<string>();
+            if (currentData.unlockedAchievements.Contains(achievementId)) return false;
+
+            for (int i = 0; i < CareerMilestones.Length; i++)
+            {
+                if (CareerMilestones[i].id == achievementId)
+                {
+                    var meta = CareerMilestones[i];
+                    currentData.unlockedAchievements.Add(achievementId);
+                    currentData.coins += meta.rewardCoins;
+                    Save();
+                    OnCoinsUpdated?.Invoke(currentData.coins);
+                    AddXP(meta.rewardXP);
+                    OnAchievementUnlocked?.Invoke(meta);
+                    Worlzz.Audio.AudioManager.Instance?.PlayAchievementUnlock();
+                    Debug.Log($"[ProgressionManager] MỞ KHÓA THÀNH TỰU: {meta.title} (+{meta.rewardCoins} Coins, +{meta.rewardXP} XP)");
+                    return true;
+                }
             }
             return false;
         }
@@ -450,21 +546,7 @@ namespace Worlzz.Progression
             // Ghi nhận Best Lap nếu đua xong
             if (finishTime > 0f && !string.IsNullOrEmpty(trackId))
             {
-                var record = currentData.bestLaps.Find(b => b.trackId == trackId);
-                if (record == null)
-                {
-                    currentData.bestLaps.Add(new BestLapRecord
-                    {
-                        trackId = trackId,
-                        bestLapSeconds = finishTime,
-                        achievedDate = DateTime.UtcNow.ToString("d")
-                    });
-                }
-                else if (finishTime < record.bestLapSeconds)
-                {
-                    record.bestLapSeconds = finishTime;
-                    record.achievedDate = DateTime.UtcNow.ToString("d");
-                }
+                RecordBestLapTime(trackId, finishTime, false);
             }
 
             result.oldLevel = currentData.playerLevel;
@@ -473,8 +555,60 @@ namespace Worlzz.Progression
             result.newLevel = currentData.playerLevel;
             result.isLevelUp = result.newLevel > result.oldLevel;
 
+            // Đánh giá Thành tựu Nghề nghiệp (Career Milestones)
+            if (finalRank == 1) TryUnlockAchievement("FIRST_WIN");
+            if (currentData.totalKills >= 5) TryUnlockAchievement("TAKEDOWN_HUNTER");
+            if (cleanRace) TryUnlockAchievement("CLEAN_RACER");
+            if (currentData.coins >= 2500) TryUnlockAchievement("COIN_HOARDER");
+
             Save();
             return result;
+        }
+
+        public void SetPlayerName(string newName)
+        {
+            if (currentData == null) return;
+            string cleaned = string.IsNullOrWhiteSpace(newName) ? "Tay đua Worlzz" : newName.Trim();
+            if (cleaned.Length > 20) cleaned = cleaned.Substring(0, 20).TrimEnd();
+            currentData.playerName = cleaned;
+            Save();
+            OnPlayerNameUpdated?.Invoke(cleaned);
+        }
+
+        public void RecordBestLapTime(string trackId, float lapSeconds, bool saveImmediately = true)
+        {
+            if (currentData == null || lapSeconds <= 0f || string.IsNullOrEmpty(trackId)) return;
+            if (currentData.bestLaps == null) currentData.bestLaps = new List<BestLapRecord>();
+
+            var record = currentData.bestLaps.Find(b => b.trackId == trackId);
+            if (record == null)
+            {
+                currentData.bestLaps.Add(new BestLapRecord
+                {
+                    trackId = trackId,
+                    bestLapSeconds = lapSeconds,
+                    achievedDate = DateTime.UtcNow.ToString("d")
+                });
+                if (saveImmediately) Save();
+            }
+            else if (lapSeconds < record.bestLapSeconds)
+            {
+                record.bestLapSeconds = lapSeconds;
+                record.achievedDate = DateTime.UtcNow.ToString("d");
+                if (saveImmediately) Save();
+            }
+        }
+
+        public BestLapRecord GetBestLapRecord(string trackId)
+        {
+            if (currentData == null || currentData.bestLaps == null || string.IsNullOrEmpty(trackId)) return null;
+            return currentData.bestLaps.Find(b => b.trackId == trackId);
+        }
+
+        public CupRecord GetCupRecord(string cupId)
+        {
+            if (currentData == null || currentData.cupRecords == null || string.IsNullOrEmpty(cupId)) return null;
+            return currentData.cupRecords.Find(c => c.cupId == cupId);
         }
         #endregion
     }

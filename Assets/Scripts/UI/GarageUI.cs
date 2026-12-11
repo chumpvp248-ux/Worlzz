@@ -78,6 +78,22 @@ namespace Worlzz.UI
         [Header("Close Button")]
         [SerializeField] private Button closeBtn;
 
+        private Button prevUnderglowBtn;
+        private Button nextUnderglowBtn;
+        private Image underglowSwatchImg;
+        private TextMeshProUGUI underglowLabelText;
+        private TextMeshProUGUI careerStatsText;
+        private Image spotlightImg;
+
+        private readonly Image[][] statPipImages = new Image[4][];
+        private static readonly Color[] StatAccentColors = new Color[]
+        {
+            new Color(0.12f, 0.86f, 1.00f, 1f), // Engine: Cyan
+            new Color(1.00f, 0.52f, 0.14f, 1f), // Turbo: Orange
+            new Color(0.16f, 0.86f, 0.48f, 1f), // Handling: Emerald
+            new Color(1.00f, 0.80f, 0.18f, 1f)  // Armor: Gold
+        };
+
         private int viewingCarIndex = 0;
         private bool isInitialized = false;
 
@@ -143,91 +159,191 @@ namespace Worlzz.UI
 
             if (garagePanelRoot != null) return;
 
-            TMP_FontAsset font = GetComponentInChildren<TextMeshProUGUI>(true)?.font;
+            TMP_FontAsset font = ModernUITheme.ResolveFont(transform);
 
-            garagePanelRoot = new GameObject("GarageModal", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            garagePanelRoot = new GameObject("GarageModal", typeof(RectTransform));
             garagePanelRoot.transform.SetParent(transform, false);
             RectTransform rt = garagePanelRoot.GetComponent<RectTransform>();
             rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(1180, 720);
-            garagePanelRoot.GetComponent<Image>().color = new Color(0.03f, 0.06f, 0.14f, 0.98f);
+            rt.sizeDelta = new Vector2(1240, 750);
+            ModernUITheme.CreateFullScreenScrim(garagePanelRoot.transform, "ScrimBackdrop", 0.90f)
+                .GetComponent<RectTransform>().sizeDelta = new Vector2(5000, 5000);
 
-            // Top Accent Border
-            GameObject topBorder = new GameObject("TopAccent", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            topBorder.transform.SetParent(garagePanelRoot.transform, false);
-            RectTransform tbRt = topBorder.GetComponent<RectTransform>();
-            tbRt.anchoredPosition = new Vector2(0, 356);
-            tbRt.sizeDelta = new Vector2(1180, 6);
-            topBorder.GetComponent<Image>().color = new Color(0.98f, 0.82f, 0.15f, 1f);
+            GameObject frame = new GameObject("DialogFrame", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            frame.transform.SetParent(garagePanelRoot.transform, false);
+            RectTransform frt = frame.GetComponent<RectTransform>();
+            frt.anchorMin = Vector2.zero; frt.anchorMax = Vector2.one; frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
+            ModernUITheme.ApplyGlassCard(frame, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.58f), false, true);
 
-            // Header & Economy Bar
-            CreateTMP(garagePanelRoot.transform, "GarageTitle", "XƯỞNG ĐỘ XE & NÂNG CẤP PHỤ TÙNG (GARAGE)", new Vector2(-280, 310), new Vector2(560, 44), 22, new Color(1f, 0.86f, 0.2f), font, TextAlignmentOptions.Left);
+            // Header Title & Top Economy Strip (gọn gàng 1 hàng trên đỉnh, tuyệt đối không chồng chéo)
+            ModernUITheme.CreateTMP(garagePanelRoot.transform, "GarageTitle", "XƯỞNG ĐỘ XE & NÂNG CẤP PHỤ TÙNG",
+                new Vector2(-315, 324), new Vector2(530, 44), 24, ModernUITheme.AccentGold, font, TextAlignmentOptions.MidlineLeft);
 
-            coinsText = CreateTMP(garagePanelRoot.transform, "CoinsText", "TIỀN: 1,500 COINS", new Vector2(210, 310), new Vector2(250, 38), 20, new Color(1f, 0.92f, 0.25f), font);
-            levelText = CreateTMP(garagePanelRoot.transform, "LevelText", "CẤP ĐỘ: 1", new Vector2(410, 322), new Vector2(200, 28), 18, new Color(0.3f, 0.92f, 1f), font);
-            xpText = CreateTMP(garagePanelRoot.transform, "XPText", "XP: 0 / 500", new Vector2(410, 296), new Vector2(200, 24), 14, new Color(0.75f, 0.9f, 1f), font);
+            ModernUITheme.CreatePillBadge(garagePanelRoot.transform, "CoinsPill", "1,500 COINS", new Vector2(70, 324), new Vector2(210, 40),
+                ModernUITheme.AccentGold, ModernUITheme.AccentGold, font, out coinsText, 17f);
+            coinsText.gameObject.name = "CoinsText";
 
-            bonusCoinsBtn = CreateBtn(garagePanelRoot.transform, "BonusCoinsBtn", "+2,000 COINS & +500 XP (NHẬN THƯỞNG)", new Vector2(335, 256), new Vector2(390, 36), new Color(0.18f, 0.65f, 0.35f), font, out _, 14f);
+            GameObject lvlPill = new GameObject("LevelXPPill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            lvlPill.transform.SetParent(garagePanelRoot.transform, false);
+            lvlPill.GetComponent<RectTransform>().anchoredPosition = new Vector2(300, 324);
+            lvlPill.GetComponent<RectTransform>().sizeDelta = new Vector2(220, 44);
+            ModernUITheme.ApplyGlassCard(lvlPill, ModernUITheme.GlassInputBg, new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.55f), true, false);
+            levelText = ModernUITheme.CreateTMP(lvlPill.transform, "LevelText", "CẤP 1", new Vector2(-58, 7), new Vector2(90, 22), 14, ModernUITheme.AccentCyan, font, TextAlignmentOptions.MidlineLeft);
+            xpText = ModernUITheme.CreateTMP(lvlPill.transform, "XPText", "0 / 100 XP", new Vector2(40, 7), new Vector2(118, 22), 12, ModernUITheme.TextSecondary, font, TextAlignmentOptions.MidlineRight);
+            xpSlider = ModernUITheme.CreateModernSlider(lvlPill.transform, "XPSlider", new Vector2(0, -10), new Vector2(190, 10), ModernUITheme.AccentCyan, false);
+            xpSlider.interactable = false;
+
+            bonusCoinsBtn = ModernUITheme.CreateModernButton(garagePanelRoot.transform, "BonusCoinsBtn", "+2,000 COINS",
+                new Vector2(488, 324), new Vector2(138, 40), ModernUITheme.AccentEmerald, font, 13f, true, true);
+
+            closeBtn = ModernUITheme.CreateIconCloseButton(garagePanelRoot.transform, "CloseGarageBtn", new Vector2(584, 336), 38f);
+
+            ModernUITheme.CreateAccentDivider(garagePanelRoot.transform, "HeaderDiv", new Vector2(0, 286), new Vector2(1160, 2), ModernUITheme.BorderSubtle);
 
             // Cột Trái: Khung Trưng bày Xe (Car Showcase Card)
             GameObject leftCard = new GameObject("CarShowcaseCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             leftCard.transform.SetParent(garagePanelRoot.transform, false);
             RectTransform lcRt = leftCard.GetComponent<RectTransform>();
-            lcRt.anchoredPosition = new Vector2(-310, -10);
-            lcRt.sizeDelta = new Vector2(460, 490);
-            leftCard.GetComponent<Image>().color = new Color(0.06f, 0.11f, 0.22f, 0.96f);
+            lcRt.anchoredPosition = new Vector2(-335, -18);
+            lcRt.sizeDelta = new Vector2(485, 535);
+            ModernUITheme.ApplyGlassCard(leftCard, ModernUITheme.GlassCardBg, new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.45f), false, true);
 
-            carNameText = CreateTMP(leftCard.transform, "CarNameText", "RED TURBO", new Vector2(0, 195), new Vector2(420, 40), 26, new Color(1f, 0.85f, 0.2f), font);
-            driverNameText = CreateTMP(leftCard.transform, "DriverNameText", "Tài xế: Brian", new Vector2(0, 158), new Vector2(420, 28), 16, new Color(0.35f, 0.9f, 1f), font);
+            carNameText = ModernUITheme.CreateTMP(leftCard.transform, "CarNameText", "RED TURBO", new Vector2(0, 215), new Vector2(430, 42), 28, ModernUITheme.AccentGold, font);
+            driverNameText = ModernUITheme.CreateTMP(leftCard.transform, "DriverNameText", "Tài xế: Lemon", new Vector2(0, 178), new Vector2(430, 26), 16, ModernUITheme.AccentCyan, font, TextAlignmentOptions.Center, FontStyles.Normal);
 
-            // Hình ảnh xe ở giữa
+            // Spotlight stage bên trong Left Card
+            GameObject stageBox = new GameObject("GarageStage", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            stageBox.transform.SetParent(leftCard.transform, false);
+            stageBox.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 38);
+            stageBox.GetComponent<RectTransform>().sizeDelta = new Vector2(430, 220);
+            ModernUITheme.ApplyGlassCard(stageBox, new Color(0.035f, 0.055f, 0.115f, 0.92f), ModernUITheme.BorderSubtle, false, false);
+
+            GameObject spotObj = new GameObject("Spotlight", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            spotObj.transform.SetParent(stageBox.transform, false);
+            spotObj.GetComponent<RectTransform>().sizeDelta = new Vector2(230, 200);
+            Image spotImg = spotObj.GetComponent<Image>();
+            spotImg.sprite = ModernUITheme.SoftGlowSprite;
+            spotImg.color = new Color(0.12f, 0.86f, 1f, 0.25f);
+            spotImg.raycastTarget = false;
+            spotlightImg = spotImg;
+
             GameObject carImgObj = new GameObject("CarDisplayImage", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            carImgObj.transform.SetParent(leftCard.transform, false);
+            carImgObj.transform.SetParent(stageBox.transform, false);
             RectTransform ciRt = carImgObj.GetComponent<RectTransform>();
-            ciRt.anchoredPosition = new Vector2(0, 35);
-            ciRt.sizeDelta = new Vector2(160, 160);
+            ciRt.anchoredPosition = Vector2.zero;
+            ciRt.sizeDelta = new Vector2(150, 150);
             carDisplayImage = carImgObj.GetComponent<Image>();
             carDisplayImage.preserveAspect = true;
 
-            prevCarBtn = CreateBtn(leftCard.transform, "PrevCarBtn", "< XE TRƯỚC", new Vector2(-145, 35), new Vector2(120, 48), new Color(0.14f, 0.38f, 0.58f), font, out _, 15f);
-            nextCarBtn = CreateBtn(leftCard.transform, "NextCarBtn", "XE TIẾP >", new Vector2(145, 35), new Vector2(120, 48), new Color(0.14f, 0.38f, 0.58f), font, out _, 15f);
+            // Avatar góc trái stage
+            GameObject drvBadge = new GameObject("DriverBadge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            drvBadge.transform.SetParent(stageBox.transform, false);
+            drvBadge.GetComponent<RectTransform>().anchoredPosition = new Vector2(-160, 62);
+            drvBadge.GetComponent<RectTransform>().sizeDelta = new Vector2(68, 68);
+            ModernUITheme.ApplyGlassCard(drvBadge, ModernUITheme.GlassCardBg, new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.5f), false, false);
+            GameObject drvImgObj = new GameObject("DriverAvatar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            drvImgObj.transform.SetParent(drvBadge.transform, false);
+            drvImgObj.GetComponent<RectTransform>().sizeDelta = new Vector2(52, 52);
+            driverDisplayImage = drvImgObj.GetComponent<Image>();
+            driverDisplayImage.preserveAspect = true;
 
-            lockReasonText = CreateTMP(leftCard.transform, "LockReasonText", "ĐÃ MỞ KHÓA - SẴN SÀNG THI ĐẤU", new Vector2(0, -85), new Vector2(420, 52), 15, new Color(0.95f, 0.82f, 0.35f), font);
+            prevCarBtn = ModernUITheme.CreateModernButton(stageBox.transform, "PrevCarBtn", "<", new Vector2(-175, -18), new Vector2(52, 52), ModernUITheme.AccentCyan, font, 22f, false, true);
+            nextCarBtn = ModernUITheme.CreateModernButton(stageBox.transform, "NextCarBtn", ">", new Vector2(175, -18), new Vector2(52, 52), ModernUITheme.AccentCyan, font, 22f, false, true);
 
-            unlockCarBtn = CreateBtn(leftCard.transform, "UnlockCarBtn", "MỞ KHÓA XE", new Vector2(0, -165), new Vector2(360, 54), new Color(0.92f, 0.55f, 0.12f), font, out unlockCarBtnText, 18f);
-            selectCarBtn = CreateBtn(leftCard.transform, "SelectCarBtn", "CHỌN XE NÀY", new Vector2(0, -165), new Vector2(360, 54), new Color(0.18f, 0.75f, 0.38f), font, out selectCarBtnText, 18f);
+            lockReasonText = ModernUITheme.CreateTMP(leftCard.transform, "LockReasonText", "ĐÃ MỞ KHÓA • SẴN SÀNG THI ĐẤU", new Vector2(0, -98), new Vector2(430, 42), 14, ModernUITheme.TextSecondary, font, TextAlignmentOptions.Center, FontStyles.Normal);
 
-            // Cột Phải: 4 Hàng Nâng Cấp Phụ Tùng (4 Stat Upgrade Rows)
+            // Neon Underglow Selector Bar
+            GameObject glowRow = new GameObject("UnderglowBar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            glowRow.transform.SetParent(leftCard.transform, false);
+            RectTransform glowRt = glowRow.GetComponent<RectTransform>();
+            glowRt.anchoredPosition = new Vector2(0, -148);
+            glowRt.sizeDelta = new Vector2(420, 42);
+            ModernUITheme.ApplyGlassCard(glowRow, ModernUITheme.GlassInputBg, new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.35f), true, false);
+
+            prevUnderglowBtn = ModernUITheme.CreateModernButton(glowRow.transform, "PrevUnderglowBtn", "<", new Vector2(-178, 0), new Vector2(40, 34), ModernUITheme.AccentCyan, font, 16f, false, true);
+            nextUnderglowBtn = ModernUITheme.CreateModernButton(glowRow.transform, "NextUnderglowBtn", ">", new Vector2(178, 0), new Vector2(40, 34), ModernUITheme.AccentCyan, font, 16f, false, true);
+
+            GameObject swObj = new GameObject("UnderglowSwatch", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            swObj.transform.SetParent(glowRow.transform, false);
+            swObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(-130, 0);
+            swObj.GetComponent<RectTransform>().sizeDelta = new Vector2(18, 18);
+            underglowSwatchImg = swObj.GetComponent<Image>();
+            underglowSwatchImg.sprite = ModernUITheme.CircleSprite;
+
+            underglowLabelText = ModernUITheme.CreateTMP(glowRow.transform, "UnderglowLabel", "ĐÈN GẦM: NEON CYAN", new Vector2(14, 0), new Vector2(265, 32), 14, Color.white, font, TextAlignmentOptions.MidlineLeft);
+
+            unlockCarBtn = ModernUITheme.CreateModernButton(leftCard.transform, "UnlockCarBtn", "MỞ KHÓA XE", new Vector2(0, -206), new Vector2(390, 50), ModernUITheme.AccentOrange, font, 17f, true);
+            unlockCarBtnText = unlockCarBtn.transform.Find("Text")?.GetComponent<TextMeshProUGUI>();
+            selectCarBtn = ModernUITheme.CreateModernButton(leftCard.transform, "SelectCarBtn", "CHỌN XE NÀY", new Vector2(0, -206), new Vector2(390, 50), ModernUITheme.AccentEmerald, font, 17f, true);
+            selectCarBtnText = selectCarBtn.transform.Find("Text")?.GetComponent<TextMeshProUGUI>();
+
+            // Cột Phải: 4 Hàng Nâng Cấp Phụ Tùng với Progress Bar Segment hiện đại
             GameObject rightCard = new GameObject("StatsUpgradeCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             rightCard.transform.SetParent(garagePanelRoot.transform, false);
             RectTransform rcRt = rightCard.GetComponent<RectTransform>();
-            rcRt.anchoredPosition = new Vector2(235, -10);
-            rcRt.sizeDelta = new Vector2(580, 490);
-            rightCard.GetComponent<Image>().color = new Color(0.06f, 0.11f, 0.22f, 0.96f);
+            rcRt.anchoredPosition = new Vector2(260, -18);
+            rcRt.sizeDelta = new Vector2(640, 535);
+            ModernUITheme.ApplyGlassCard(rightCard, ModernUITheme.GlassCardBg, ModernUITheme.BorderSubtle, false, true);
 
-            CreateTMP(rightCard.transform, "UpgradeHeader", "NÂNG CẤP PHỤ TÙNG CHUYÊN SÂU (TỐI ĐA CẤP 5)", new Vector2(0, 205), new Vector2(540, 36), 20, new Color(0.25f, 0.92f, 1f), font);
+            ModernUITheme.CreateTMP(rightCard.transform, "UpgradeHeader", "NÂNG CẤP PHỤ TÙNG CHUYÊN SÂU (TỐI ĐA CẤP 5)", new Vector2(0, 226), new Vector2(590, 34), 19, ModernUITheme.AccentCyan, font);
 
-            CreateStatUpgradeRow(rightCard.transform, "Row_Engine", 120f, font, out engineLevelText, out engineUpgradeBtn, out engineBtnText);
-            CreateStatUpgradeRow(rightCard.transform, "Row_Turbo", 25f, font, out turboLevelText, out turboUpgradeBtn, out turboBtnText);
-            CreateStatUpgradeRow(rightCard.transform, "Row_Handling", -70f, font, out handlingLevelText, out handlingUpgradeBtn, out handlingBtnText);
-            CreateStatUpgradeRow(rightCard.transform, "Row_Armor", -165f, font, out armorLevelText, out armorUpgradeBtn, out armorBtnText);
+            CreateStatUpgradeRow(rightCard.transform, "Row_Engine", 142f, StatAccentColors[0], font, out engineLevelText, out engineUpgradeBtn, out engineBtnText, out statPipImages[0]);
+            CreateStatUpgradeRow(rightCard.transform, "Row_Turbo", 38f, StatAccentColors[1], font, out turboLevelText, out turboUpgradeBtn, out turboBtnText, out statPipImages[1]);
+            CreateStatUpgradeRow(rightCard.transform, "Row_Handling", -66f, StatAccentColors[2], font, out handlingLevelText, out handlingUpgradeBtn, out handlingBtnText, out statPipImages[2]);
+            CreateStatUpgradeRow(rightCard.transform, "Row_Armor", -170f, StatAccentColors[3], font, out armorLevelText, out armorUpgradeBtn, out armorBtnText, out statPipImages[3]);
 
-            // Nút Đóng Garage
-            closeBtn = CreateBtn(garagePanelRoot.transform, "CloseGarageBtn", "ĐÓNG / QUAY LẠI MENU CHÍNH", new Vector2(0, -305), new Vector2(400, 52), new Color(0.80f, 0.22f, 0.22f), font, out _, 18f);
+            // Footer Stats Pill + Close Button
+            ModernUITheme.CreatePillBadge(garagePanelRoot.transform, "CareerStatsPill", "THẮNG: 0 • HẠ GỤC: 0 • THÀNH TỰU: 0/6",
+                new Vector2(-215, -326), new Vector2(690, 44), ModernUITheme.GlassInputBg, ModernUITheme.AccentCyan, font, out careerStatsText, 14f);
+
+            ModernUITheme.CreateModernButton(garagePanelRoot.transform, "BackMenuGarageBtn", "ĐÓNG / QUAY LẠI MENU CHÍNH", new Vector2(345, -326), new Vector2(370, 48), ModernUITheme.AccentCoral, font, 16f)
+                .onClick.AddListener(CloseGarage);
         }
 
-        private static void CreateStatUpgradeRow(Transform parent, string name, float posY, TMP_FontAsset font,
-            out TextMeshProUGUI statText, out Button upgradeBtn, out TextMeshProUGUI upgradeBtnText)
+        private static void CreateStatUpgradeRow(Transform parent, string name, float posY, Color accentColor, TMP_FontAsset font,
+            out TextMeshProUGUI statText, out Button upgradeBtn, out TextMeshProUGUI upgradeBtnText, out Image[] pipImages)
         {
             GameObject row = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             row.transform.SetParent(parent, false);
             RectTransform rt = row.GetComponent<RectTransform>();
             rt.anchoredPosition = new Vector2(0, posY);
-            rt.sizeDelta = new Vector2(540, 82);
-            row.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.16f, 0.95f);
+            rt.sizeDelta = new Vector2(596, 92);
+            ModernUITheme.ApplyGlassCard(row, ModernUITheme.GlassRowBg, new Color(accentColor.r, accentColor.g, accentColor.b, 0.42f), false, false);
 
-            statText = CreateTMP(row.transform, "StatLevelText", "ĐỘNG CƠ (TOP SPEED)\nCẤP 1/5: [*] [ ] [ ] [ ] [ ]", new Vector2(-105, 0), new Vector2(300, 70), 15, Color.white, font, TextAlignmentOptions.Left);
-            upgradeBtn = CreateBtn(row.transform, "UpgradeBtn", "NÂNG CẤP (250 COINS)", new Vector2(150, 0), new Vector2(210, 52), new Color(0.16f, 0.62f, 0.90f), font, out upgradeBtnText, 15f);
+            // Left Color Accent Bar
+            GameObject stripe = new GameObject("Stripe", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            stripe.transform.SetParent(row.transform, false);
+            RectTransform srt = stripe.GetComponent<RectTransform>();
+            srt.anchorMin = new Vector2(0f, 0.18f);
+            srt.anchorMax = new Vector2(0f, 0.82f);
+            srt.pivot = new Vector2(0f, 0.5f);
+            srt.anchoredPosition = new Vector2(10f, 0f);
+            srt.sizeDelta = new Vector2(5f, 0f);
+            Image stImg = stripe.GetComponent<Image>();
+            stImg.sprite = ModernUITheme.PillSprite;
+            stImg.type = Image.Type.Sliced;
+            stImg.color = accentColor;
+
+            statText = ModernUITheme.CreateTMP(row.transform, "StatLevelText", "1. ĐỘNG CƠ • TOP SPEED (+5%/Cấp)", new Vector2(-100, 18), new Vector2(335, 34), 15, Color.white, font, TextAlignmentOptions.MidlineLeft);
+
+            // 5 Segmented Pill Level Bars (thay thế hoàn toàn ASCII [ ][ ] thô)
+            pipImages = new Image[5];
+            for (int i = 0; i < 5; i++)
+            {
+                GameObject pipObj = new GameObject($"LevelPip_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                pipObj.transform.SetParent(row.transform, false);
+                RectTransform prt = pipObj.GetComponent<RectTransform>();
+                prt.anchoredPosition = new Vector2(-240f + i * 56f, -18f);
+                prt.sizeDelta = new Vector2(48f, 12f);
+                Image pImg = pipObj.GetComponent<Image>();
+                pImg.sprite = ModernUITheme.PillSprite;
+                pImg.type = Image.Type.Sliced;
+                pImg.color = new Color(0.14f, 0.18f, 0.28f, 0.85f);
+                pipImages[i] = pImg;
+            }
+
+            upgradeBtn = ModernUITheme.CreateModernButton(row.transform, "UpgradeBtn", "NÂNG CẤP (150 COINS)", new Vector2(182, 0), new Vector2(204, 54), accentColor, font, 14f, true);
+            upgradeBtnText = upgradeBtn.transform.Find("Text")?.GetComponent<TextMeshProUGUI>();
         }
 
         private void EnsureBindings()
@@ -239,6 +355,8 @@ namespace Worlzz.UI
 
             if (prevCarBtn != null) { prevCarBtn.onClick.RemoveAllListeners(); prevCarBtn.onClick.AddListener(() => ChangeCar(-1)); }
             if (nextCarBtn != null) { nextCarBtn.onClick.RemoveAllListeners(); nextCarBtn.onClick.AddListener(() => ChangeCar(1)); }
+            if (prevUnderglowBtn != null) { prevUnderglowBtn.onClick.RemoveAllListeners(); prevUnderglowBtn.onClick.AddListener(() => ChangeUnderglow(-1)); }
+            if (nextUnderglowBtn != null) { nextUnderglowBtn.onClick.RemoveAllListeners(); nextUnderglowBtn.onClick.AddListener(() => ChangeUnderglow(1)); }
             if (unlockCarBtn != null) { unlockCarBtn.onClick.RemoveAllListeners(); unlockCarBtn.onClick.AddListener(OnUnlockClicked); }
             if (selectCarBtn != null) { selectCarBtn.onClick.RemoveAllListeners(); selectCarBtn.onClick.AddListener(OnSelectClicked); }
             if (bonusCoinsBtn != null) { bonusCoinsBtn.onClick.RemoveAllListeners(); bonusCoinsBtn.onClick.AddListener(OnBonusCoinsClicked); }
@@ -303,6 +421,15 @@ namespace Worlzz.UI
             RefreshAllUI();
         }
 
+        private void ChangeUnderglow(int delta)
+        {
+            EnsureProgressionManager();
+            if (ProgressionManager.Instance == null) return;
+            ProgressionManager.Instance.SetUnderglow(ProgressionManager.Instance.SelectedUnderglowId + delta);
+            AudioManager.Instance?.PlayRouletteTick();
+            RefreshCarShowcase();
+        }
+
         public void RefreshAllUI()
         {
             EnsureProgressionManager();
@@ -319,18 +446,25 @@ namespace Worlzz.UI
             int lvl = ProgressionManager.Instance.PlayerLevel;
             int xp = ProgressionManager.Instance.XP;
 
-            if (coinsText != null) coinsText.text = $"TIỀN: {coins:N0} COINS";
-            if (levelText != null) levelText.text = $"CẤP ĐỘ: {lvl}";
+            if (coinsText != null) coinsText.text = $"{coins:N0} COINS";
+            if (levelText != null) levelText.text = $"CẤP {lvl}";
 
             int curLvlXP = ProgressionManager.Instance.GetXPForCurrentLevel();
             int nextLvlXP = ProgressionManager.Instance.GetXPForNextLevel();
             int needed = Mathf.Max(1, nextLvlXP - curLvlXP);
             int progress = Mathf.Max(0, xp - curLvlXP);
 
-            if (xpText != null) xpText.text = $"XP: {progress} / {needed}";
+            if (xpText != null) xpText.text = $"{progress} / {needed} XP";
             if (xpSlider != null)
             {
                 xpSlider.value = Mathf.Clamp01((float)progress / needed);
+            }
+
+            if (careerStatsText != null)
+            {
+                int achCount = ProgressionManager.Instance.UnlockedAchievements != null ? ProgressionManager.Instance.UnlockedAchievements.Count : 0;
+                int achMax = ProgressionManager.CareerMilestones.Length;
+                careerStatsText.text = $"THẮNG: {ProgressionManager.Instance.TotalWins}  •  HẠ GỤC: {ProgressionManager.Instance.TotalKills}  •  THÀNH TỰU: {achCount}/{achMax}";
             }
         }
 
@@ -403,8 +537,26 @@ namespace Worlzz.UI
                 }
                 if (selectCarBtnText != null)
                 {
-                    selectCarBtnText.text = isSelected ? "ĐANG SỬ DỤNG [V]" : "CHỌN XE NÀY";
+                    selectCarBtnText.text = isSelected ? "ĐANG SỬ DỤNG" : "CHỌN XE NÀY";
                 }
+            }
+
+            int glowId = ProgressionManager.Instance.SelectedUnderglowId;
+            glowId = Mathf.Clamp(glowId, 0, ProgressionManager.UnderglowNames.Length - 1);
+            Color glowCol = ProgressionManager.UnderglowColors[glowId];
+            if (underglowLabelText != null)
+            {
+                underglowLabelText.text = $"ĐÈN GẦM: {ProgressionManager.UnderglowNames[glowId]}";
+            }
+            if (underglowSwatchImg != null)
+            {
+                underglowSwatchImg.color = glowId == 0 ? new Color(0.25f, 0.30f, 0.40f, 0.7f) : new Color(glowCol.r, glowCol.g, glowCol.b, 1f);
+            }
+            if (spotlightImg != null)
+            {
+                spotlightImg.color = glowId == 0
+                    ? new Color(0.12f, 0.86f, 1f, 0.25f)
+                    : new Color(glowCol.r, glowCol.g, glowCol.b, 0.42f);
             }
         }
 
@@ -415,22 +567,31 @@ namespace Worlzz.UI
             bool isUnlocked = ProgressionManager.Instance.IsCarUnlocked(viewingCarIndex);
             var entry = ProgressionManager.Instance.GetCarUpgrades(viewingCarIndex);
 
-            RefreshSingleStat(StatType.Engine, entry.engineLevel, isUnlocked, engineLevelText, engineUpgradeBtn, engineBtnText, "1. ĐỘNG CƠ - TOP SPEED (+5%/Cấp)");
-            RefreshSingleStat(StatType.Turbo, entry.turboLevel, isUnlocked, turboLevelText, turboUpgradeBtn, turboBtnText, "2. TURBO - GIA TỐC & N2O (+6%/Cấp)");
-            RefreshSingleStat(StatType.Handling, entry.handlingLevel, isUnlocked, handlingLevelText, handlingUpgradeBtn, handlingBtnText, "3. TAY LÁI - DRIFT & CUA (+5%/Cấp)");
-            RefreshSingleStat(StatType.Armor, entry.armorLevel, isUnlocked, armorLevelText, armorUpgradeBtn, armorBtnText, "4. GIÁP GẦM - MÁU HP (+10 HP/Cấp)");
+            RefreshSingleStat(StatType.Engine, entry.engineLevel, isUnlocked, engineLevelText, engineUpgradeBtn, engineBtnText, "1. ĐỘNG CƠ • TOP SPEED (+5%/Cấp)", 0);
+            RefreshSingleStat(StatType.Turbo, entry.turboLevel, isUnlocked, turboLevelText, turboUpgradeBtn, turboBtnText, "2. TURBO • GIA TỐC & N2O (+6%/Cấp)", 1);
+            RefreshSingleStat(StatType.Handling, entry.handlingLevel, isUnlocked, handlingLevelText, handlingUpgradeBtn, handlingBtnText, "3. TAY LÁI • DRIFT & CUA (+5%/Cấp)", 2);
+            RefreshSingleStat(StatType.Armor, entry.armorLevel, isUnlocked, armorLevelText, armorUpgradeBtn, armorBtnText, "4. GIÁP GẦM • MÁU (+10 HP/Cấp)", 3);
         }
 
-        private void RefreshSingleStat(StatType stat, int lvl, bool carUnlocked, TextMeshProUGUI lvlText, Button btn, TextMeshProUGUI btnText, string label)
+        private void RefreshSingleStat(StatType stat, int lvl, bool carUnlocked, TextMeshProUGUI lvlText, Button btn, TextMeshProUGUI btnText, string label, int rowIndex)
         {
             if (lvlText != null)
             {
-                string pips = "";
-                for (int i = 1; i <= 5; i++)
+                lvlText.text = $"{label}  <color=#FFD700>[Cấp {lvl}/5]</color>";
+            }
+
+            if (rowIndex >= 0 && rowIndex < statPipImages.Length && statPipImages[rowIndex] != null)
+            {
+                Color activeCol = StatAccentColors[rowIndex];
+                Color emptyCol = new Color(0.14f, 0.18f, 0.28f, 0.85f);
+                Image[] pips = statPipImages[rowIndex];
+                for (int i = 0; i < pips.Length; i++)
                 {
-                    pips += (i <= lvl) ? "[#] " : "[ ] ";
+                    if (pips[i] != null)
+                    {
+                        pips[i].color = (i < lvl) ? activeCol : emptyCol;
+                    }
                 }
-                lvlText.text = $"{label}\nCẤP {lvl}/5: <color=#FFD700>{pips}</color>";
             }
 
             if (btn != null)
@@ -503,61 +664,5 @@ namespace Worlzz.UI
             if (carId == viewingCarIndex) RefreshAllUI();
         }
 
-        #region UI Builder Helpers
-        private static TextMeshProUGUI CreateTMP(Transform parent, string name, string text, Vector2 pos, Vector2 size, float fontSize, Color color, TMP_FontAsset font, TextAlignmentOptions align = TextAlignmentOptions.Center)
-        {
-            GameObject go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-
-            TextMeshProUGUI tmp = go.GetComponent<TextMeshProUGUI>();
-            if (font != null) tmp.font = font;
-            tmp.text = text;
-            tmp.fontSize = fontSize;
-            tmp.color = color;
-            tmp.alignment = align;
-            tmp.fontStyle = FontStyles.Bold;
-            return tmp;
-        }
-
-        private static Button CreateBtn(Transform parent, string name, string label, Vector2 pos, Vector2 size, Color bgColor, TMP_FontAsset font, out TextMeshProUGUI labelTmp, float customFontSize = 16f)
-        {
-            GameObject btnObj = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
-            btnObj.transform.SetParent(parent, false);
-            RectTransform rt = btnObj.GetComponent<RectTransform>();
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-
-            Image img = btnObj.GetComponent<Image>();
-            img.color = bgColor;
-
-            Button btn = btnObj.GetComponent<Button>();
-            var cb = btn.colors;
-            cb.normalColor = bgColor;
-            cb.highlightedColor = bgColor * 1.2f;
-            cb.pressedColor = bgColor * 0.8f;
-            cb.disabledColor = new Color(0.25f, 0.28f, 0.34f, 0.85f);
-            btn.colors = cb;
-
-            GameObject txtObj = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            txtObj.transform.SetParent(btnObj.transform, false);
-            RectTransform txtRt = txtObj.GetComponent<RectTransform>();
-            txtRt.anchorMin = Vector2.zero;
-            txtRt.anchorMax = Vector2.one;
-            txtRt.sizeDelta = Vector2.zero;
-
-            labelTmp = txtObj.GetComponent<TextMeshProUGUI>();
-            if (font != null) labelTmp.font = font;
-            labelTmp.text = label;
-            labelTmp.fontSize = customFontSize;
-            labelTmp.color = Color.white;
-            labelTmp.alignment = TextAlignmentOptions.Center;
-            labelTmp.fontStyle = FontStyles.Bold;
-
-            return btn;
-        }
-        #endregion
     }
 }

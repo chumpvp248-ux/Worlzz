@@ -24,23 +24,99 @@ namespace Worlzz.Network.Online
         // Cấu hình vùng Relay Server mặc định
         public string TargetRegion { get; set; } = "asia-southeast1";
 
-        public Task<bool> InitializeAsync()
+        public string LastErrorReason { get; private set; } = string.Empty;
+
+        public async Task<bool> InitializeAsync()
         {
+#if WORLZZ_UGS_RELAY
+            try
+            {
+                await Unity.Services.Core.UnityServices.InitializeAsync();
+                if (!Unity.Services.Authentication.AuthenticationService.Instance.IsSignedIn)
+                {
+                    await Unity.Services.Authentication.AuthenticationService.Instance.SignInAnonymouslyAsync();
+                }
+                IsInitialized = true;
+                LastErrorReason = string.Empty;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LastErrorReason = $"Lỗi khởi tạo UGS Relay: {ex.Message}";
+                Debug.LogWarning($"[UnityRelayProvider] {LastErrorReason}");
+                return false;
+            }
+#else
             IsInitialized = true;
-            Debug.Log("[UnityRelayProvider] Khởi tạo Unity Relay Provider sẵn sàng.");
-            return Task.FromResult(true);
+            LastErrorReason = "Chế độ Unity Relay (mã 6 ký tự) cần cài gói Unity Services Relay; hiện đang hỗ trợ mã WZ-XXXX-XXXXX, Wi-Fi LAN và IP:Port trực tiếp.";
+            await Task.CompletedTask;
+            return true;
+#endif
         }
 
-        public Task<string> HostRelayLobbyAsync(int maxPlayers, ushort port = 7777)
+        public async Task<string> HostRelayLobbyAsync(int maxPlayers, ushort port = 7777)
         {
-            Debug.LogWarning("[UnityRelayProvider] Gói Unity Gaming Services Relay (com.unity.services.relay) chưa được cài đặt/kích hoạt. Vui lòng sử dụng mã Direct Internet (WZ-XXXX-XXXXX) hoặc Wi-Fi LAN.");
-            return Task.FromResult(string.Empty);
+#if WORLZZ_UGS_RELAY
+            try
+            {
+                if (!IsInitialized) await InitializeAsync();
+                var alloc = await Unity.Services.Relay.RelayService.Instance.CreateAllocationAsync(Mathf.Max(1, maxPlayers - 1));
+                string joinCode = await Unity.Services.Relay.RelayService.Instance.GetJoinCodeAsync(alloc.AllocationId);
+                if (NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig.NetworkTransport is UnityTransport utp)
+                {
+                    var relayData = new Unity.Networking.Transport.Relay.RelayServerData(alloc, "dtls");
+                    utp.SetRelayServerData(relayData);
+                }
+                if (NetworkManager.Singleton != null && NetworkManager.Singleton.StartHost())
+                {
+                    ActiveJoinCode = joinCode;
+                    LastErrorReason = string.Empty;
+                    return joinCode;
+                }
+                LastErrorReason = "Không thể khởi động Network Host trên Unity Relay.";
+                return string.Empty;
+            }
+            catch (Exception ex)
+            {
+                LastErrorReason = $"Tạo phòng Relay thất bại: {ex.Message}";
+                return string.Empty;
+            }
+#else
+            LastErrorReason = "Dự án chưa bật UGS Relay SDK (WORLZZ_UGS_RELAY). Hãy dùng mã phòng WZ-XXXX-XXXXX, Wi-Fi LAN hoặc nhập IP:Port.";
+            Debug.LogWarning($"[UnityRelayProvider] {LastErrorReason}");
+            await Task.CompletedTask;
+            return string.Empty;
+#endif
         }
 
-        public Task<bool> JoinRelayLobbyAsync(string joinCode)
+        public async Task<bool> JoinRelayLobbyAsync(string joinCode)
         {
-            Debug.LogWarning($"[UnityRelayProvider] Không thể tham gia mã Relay 6 ký tự '{joinCode}' vì dự án chưa cấu hình Unity Gaming Services Relay SDK. Hãy dùng mã phòng WZ-XXXX-XXXXX.");
-            return Task.FromResult(false);
+#if WORLZZ_UGS_RELAY
+            try
+            {
+                if (!IsInitialized) await InitializeAsync();
+                var joinAlloc = await Unity.Services.Relay.RelayService.Instance.JoinAllocationAsync(joinCode.Trim().ToUpperInvariant());
+                if (NetworkManager.Singleton != null && NetworkManager.Singleton.NetworkConfig.NetworkTransport is UnityTransport utp)
+                {
+                    var relayData = new Unity.Networking.Transport.Relay.RelayServerData(joinAlloc, "dtls");
+                    utp.SetRelayServerData(relayData);
+                }
+                ActiveJoinCode = joinCode;
+                bool ok = NetworkManager.Singleton != null && NetworkManager.Singleton.StartClient();
+                if (!ok) LastErrorReason = "Không thể kết nối Client tới Unity Relay.";
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                LastErrorReason = $"Mã Relay không hợp lệ hoặc đã hết hạn: {ex.Message}";
+                return false;
+            }
+#else
+            LastErrorReason = $"Không thể dùng mã 6 ký tự '{joinCode}' khi chưa cài UGS Relay SDK. Hãy nhập mã WZ-XXXX-XXXXX hoặc IP:Port (ví dụ 192.168.1.5:7777).";
+            Debug.LogWarning($"[UnityRelayProvider] {LastErrorReason}");
+            await Task.CompletedTask;
+            return false;
+#endif
         }
 
         public void Disconnect()

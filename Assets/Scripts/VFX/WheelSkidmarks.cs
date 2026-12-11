@@ -33,7 +33,7 @@ namespace Worlzz.VFX
         [Tooltip("Hiệu ứng hạt khói trắng bốc lên từ bánh sau bên phải khi trượt gắt.")]
         [SerializeField] private ParticleSystem rightDriftSmoke;
 
-        [Header("Tire Drift Sparks Particles (Zing Speed & Mario Kart Multi-tier)")]
+        [Header("Tire Drift Sparks Particles (Multi-tier Drift Charge)")]
         [Tooltip("Hiệu ứng tia lửa bốc cháy từ bánh sau bên trái (Xanh, Cam, Tím).")]
         [SerializeField] private ParticleSystem leftDriftSparks;
 

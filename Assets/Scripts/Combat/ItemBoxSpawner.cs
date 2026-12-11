@@ -60,6 +60,21 @@ namespace Worlzz.Combat
             bobbingOffset = Random.Range(0f, Mathf.PI * 2f);
         }
 
+        private void Start()
+        {
+            // Chế độ Đấu trường Battle Arena: hộp quà hồi sinh cực nhanh (3s)
+            if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
+            {
+                respawnDuration = 3.0f;
+            }
+            // Chế độ Đua tính giờ Time Trial: tắt hộp vật phẩm để đường đua công bằng tuyệt đối
+            else if (Worlzz.GameModes.TimeTrialManager.Instance != null && Worlzz.GameModes.TimeTrialManager.Instance.IsTimeTrialActive)
+            {
+                isAvailable = false;
+                SetVisualAndCollider(false);
+            }
+        }
+
         public override void OnNetworkSpawn()
         {
             base.OnNetworkSpawn();

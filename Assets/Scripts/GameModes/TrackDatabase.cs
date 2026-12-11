@@ -89,7 +89,7 @@ namespace Worlzz.GameModes
                 "Đô Thị Ban Ngày",
                 "Dễ",
                 3,
-                "Đường phố hiện đại rực rỡ nắng vàng, lòng đường rộng rãi, các góc cua 90 độ thoai thoải và 6 dải tăng tốc Zing Speed.",
+                "Đường phố hiện đại rực rỡ nắng vàng, lòng đường rộng rãi, các góc cua 90 độ thoai thoải và 6 dải tăng tốc N2O.",
                 GameSceneLoader.SCENE_CITY_CIRCUIT,
                 new Color(0.2f, 0.7f, 1f),
                 new Color(0.20f, 0.23f, 0.28f, 1f), // Road: Nhựa đô thị xanh xám
@@ -128,7 +128,7 @@ namespace Worlzz.GameModes
                 new Color(0.9f, 0.2f, 1f),
                 new Color(0.12f, 0.10f, 0.22f, 1f), // Road: Nhựa đêm phản quang tím
                 new Color(0.05f, 0.95f, 1f, 1f),    // Curb: Neon Cyan phát sáng
-                new Color(0.22f, 0.08f, 0.32f, 1f), // Shoulder: Lề tím Cyberpunk
+                new Color(0.22f, 0.08f, 0.32f, 1f), // Shoulder: Lề tím Neon Tương Lai
                 new Color(0.04f, 0.05f, 0.12f, 1f), // Background: Đêm đô thị sâu thẳm
                 new Color(0.82f, 0.75f, 1f, 1f),    // Light: Đèn Neon đêm
                 1.05f, 1.04f, 0.98f, TrackWeatherType.NeonRain
@@ -187,19 +187,19 @@ namespace Worlzz.GameModes
                 1.15f, 1.03f, 1.07f, TrackWeatherType.SnowBlizzard
             ),
 
-            // === ⭐ STAR CUP (CÚP SAO) ===
+            // === 🏆 GOLD CUP (CÚP VÔ ĐỊCH) ===
             new TrackMetadata(
                 "track_03_grand_prix",
-                "Đường Đua F1 (Grand Prix Speedway)",
+                "Đường Đua Chuyên Nghiệp (Grand Prix Speedway)",
                 CupType.StarCup,
-                "Trường Đua F1 Quốc Tế",
+                "Trường Đua Quốc Tế",
                 "Khó",
                 3,
-                "Đường đua chuyên nghiệp chuẩn F1 quốc tế với lòng đường rộng 14m, vỉa hè curbs sọc đỏ trắng, khu Pit Stop Paddock và 8 dải tăng tốc DRS.",
+                "Đường đua chuyên nghiệp chuẩn quốc tế với lòng đường rộng 14m, vỉa hè curbs sọc đỏ trắng, khu Pit Stop Paddock và 8 dải tăng tốc Nitro.",
                 GameSceneLoader.SCENE_GRAND_PRIX,
                 new Color(0.2f, 1f, 0.5f),
-                new Color(0.22f, 0.24f, 0.28f, 1f), // Road: Nhựa chuẩn F1
-                new Color(0.88f, 0.18f, 0.18f, 1f), // Curb: Đỏ trắng F1
+                new Color(0.22f, 0.24f, 0.28f, 1f), // Road: Nhựa trường đua chuyên nghiệp
+                new Color(0.88f, 0.18f, 0.18f, 1f), // Curb: Đỏ trắng thể thao
                 new Color(0.90f, 0.83f, 0.65f, 1f), // Shoulder: Bẫy cát vàng Run-off
                 new Color(0.36f, 0.49f, 0.12f, 1f), // Background: Thảm cỏ xanh Grand Prix
                 new Color(1f, 0.99f, 0.96f, 1f),    // Light: Nắng sân vận động
@@ -207,12 +207,12 @@ namespace Worlzz.GameModes
             ),
             new TrackMetadata(
                 "track_08_cyber_highway",
-                "Xa Lộ Không Gian (Cyberpunk Highway)",
+                "Xa Lộ Không Gian (Cyber Highway)",
                 CupType.StarCup,
-                "Viễn Tưởng 2077",
+                "Đô Thị Tương Lai",
                 "Cực Khó",
                 3,
-                "Đường đua từ trường lơ lửng giữa siêu đô thị tương lai 2077! Mặt đường năng lượng tăng +6% tốc độ tối đa cho mọi dòng xe.",
+                "Đường đua từ trường lơ lửng giữa siêu đô thị tương lai! Mặt đường năng lượng tăng +6% tốc độ tối đa cho mọi dòng xe.",
                 GameSceneLoader.SCENE_GRAND_PRIX,
                 new Color(0.1f, 0.9f, 0.9f),
                 new Color(0.10f, 0.14f, 0.26f, 1f), // Road: Đường kính từ trường xanh đen

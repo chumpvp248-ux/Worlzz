@@ -7,6 +7,7 @@ using UnityEngine.UI;
 using Worlzz.AI;
 using Worlzz.Car;
 using Worlzz.Combat;
+using Worlzz.Gameplay;
 using Worlzz.Network;
 using Worlzz.Race;
 using Worlzz.SceneManagement;
@@ -26,18 +27,15 @@ namespace Worlzz.UI
     {
         public static PlayerHUDController Instance { get; private set; }
 
-        [Header("1. Health Bar (HP)")]
+        [Header("1. Legacy Canvas References (Kept Muted for Scene Compatibility)")]
         [SerializeField] private Slider hpSlider;
         [SerializeField] private Image hpFillImage;
         [SerializeField] private TextMeshProUGUI hpText;
         [SerializeField] private Image hpWarningGlow;
-        [SerializeField] private float hpLerpSpeed = 10f;
-        [SerializeField] private int criticalHpThreshold = 25;
 
-        [Header("2. Speedometer (Đồng hồ tốc độ)")]
+        [Header("2. Speedometer")]
         [SerializeField] private TextMeshProUGUI speedKmhText;
         [SerializeField] private Image speedGaugeFill;
-        [SerializeField] private float maxGaugeSpeedKmh = 140f;
 
         [Header("3. Position Badge & Lap Counter")]
         [SerializeField] private TextMeshProUGUI rankBadgeText;
@@ -66,9 +64,7 @@ namespace Worlzz.UI
         private CarWeaponController localCarWeapon;
         private RaceProgressTracker localRaceTracker;
         public RaceProgressTracker LocalRaceTracker => localRaceTracker;
-        private Rigidbody2D localCarRb;
 
-        private float currentDisplayedHp = 100f;
         private int lastReportedCountdown = -1;
         private float nextFindCarTime = 0f;
         private float goBannerTimer = 0f;
@@ -124,7 +120,8 @@ namespace Worlzz.UI
             lastReportedCountdown = -1;
             goBannerTimer = 0f;
 
-            // Quét tìm xe ngay lập tức khi khởi tạo
+            // Quét tìm xe và ẩn khung HUD uGUI cũ ngay từ Awake để tránh lộ viền khung trống
+            MuteLegacyCanvasElements();
             FindLocalPlayerCar();
         }
 
@@ -148,10 +145,22 @@ namespace Worlzz.UI
         }
 
         /// <summary>
-        /// Tự động ẩn các UI Element uGUI cũ (nếu có) để nhường toàn bộ hiển thị cho HUD Mario Kart Arcade sắc nét
+        /// Tự động ẩn toàn bộ các khung panel uGUI cũ (cùng thành phần con) để nhường chỗ cho Arcade HUD sắc nét
         /// </summary>
         private void MuteLegacyCanvasElements()
         {
+            HideLegacyContainerFor(hpSlider);
+            HideLegacyContainerFor(hpFillImage);
+            HideLegacyContainerFor(hpText);
+            HideLegacyContainerFor(hpWarningGlow);
+            HideLegacyContainerFor(speedKmhText);
+            HideLegacyContainerFor(speedGaugeFill);
+            HideLegacyContainerFor(rankBadgeText);
+            HideLegacyContainerFor(rankBadgeBackground);
+            HideLegacyContainerFor(lapCounterText);
+            HideLegacyContainerFor(itemIconImage);
+            HideLegacyContainerFor(itemInstructionText);
+
             if (hpSlider != null) hpSlider.gameObject.SetActive(false);
             if (hpFillImage != null) hpFillImage.gameObject.SetActive(false);
             if (hpText != null) hpText.gameObject.SetActive(false);
@@ -165,6 +174,46 @@ namespace Worlzz.UI
             if (itemInstructionText != null) itemInstructionText.gameObject.SetActive(false);
             if (itemSlotCanvasGroup != null) itemSlotCanvasGroup.gameObject.SetActive(false);
             if (announcementPanel != null) announcementPanel.SetActive(false);
+
+            Canvas hudCanvas = ResolveLegacyHudCanvas();
+            if (hudCanvas != null)
+            {
+                string[] legacyGroupNames = { "HP_Group", "Speed_Group", "Rank_Group", "ItemSlot_Group", "AnnouncementPanel" };
+                for (int i = 0; i < legacyGroupNames.Length; i++)
+                {
+                    Transform grp = hudCanvas.transform.Find(legacyGroupNames[i]);
+                    if (grp != null) grp.gameObject.SetActive(false);
+                }
+            }
+        }
+
+        private static void HideLegacyContainerFor(Component child)
+        {
+            if (child == null) return;
+            Transform t = child.transform;
+            while (t.parent != null && t.parent.GetComponent<Canvas>() == null)
+            {
+                t = t.parent;
+            }
+            if (t.GetComponent<Canvas>() == null)
+            {
+                t.gameObject.SetActive(false);
+            }
+        }
+
+        private Canvas ResolveLegacyHudCanvas()
+        {
+            Component[] probe = { hpSlider, speedKmhText, rankBadgeBackground, lapCounterText, itemSlotCanvasGroup };
+            for (int i = 0; i < probe.Length; i++)
+            {
+                if (probe[i] != null)
+                {
+                    Canvas c = probe[i].GetComponentInParent<Canvas>(true);
+                    if (c != null) return c;
+                }
+            }
+            GameObject canvasGo = GameObject.Find("InGameHUD_Canvas");
+            return canvasGo != null ? canvasGo.GetComponent<Canvas>() : null;
         }
 
         private void OnDestroy()
@@ -183,21 +232,18 @@ namespace Worlzz.UI
             // 0. Bắt phím Escape hoặc P để đóng/mở In-Game Pause Menu
             HandlePauseInput();
 
-            // 1. Quét tìm xe người chơi nếu chưa liên kết
+            // 1. Quét tìm xe người chơi nếu chưa liên kết (tiết lưu 0.25s tránh quét lặp mỗi frame)
             if (localCarController == null)
             {
-                FindLocalPlayerCar();
+                if (Time.unscaledTime >= nextFindCarTime)
+                {
+                    nextFindCarTime = Time.unscaledTime + 0.25f;
+                    FindLocalPlayerCar();
+                }
                 if (localCarController == null) return;
             }
 
-            // 2. Cập nhật các module giao diện
-            UpdateHealthBarUI();
-            UpdateSpeedometerUI();
-            UpdateRaceProgressUI();
-            UpdateItemSlotUI();
-            UpdateAnnouncementsUI();
-
-            // 3. Kiểm tra kích hoạt âm thanh & banner thông báo Final Lap kiểu Mario Kart
+            // 2. Kiểm tra kích hoạt âm thanh & banner thông báo Final Lap kiểu Mario Kart
             if (localRaceTracker != null && !finalLapBannerShown)
             {
                 if (!localRaceTracker.IsFinished && localRaceTracker.CurrentLap >= localRaceTracker.MaxLaps)
@@ -221,14 +267,12 @@ namespace Worlzz.UI
                     pauseKeyPressed = true;
                 }
             }
-#endif
-            if (!pauseKeyPressed)
+#else
+            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P))
             {
-                if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P))
-                {
-                    pauseKeyPressed = true;
-                }
+                pauseKeyPressed = true;
             }
+#endif
 
             if (pauseKeyPressed)
             {
@@ -239,9 +283,9 @@ namespace Worlzz.UI
         public void TogglePause()
         {
             // Không mở Pause khi kết quả ván đấu đã hiển thị
-            if (PostRaceUI.Instance != null && PostRaceUI.Instance.isActiveAndEnabled && PostRaceUI.Instance.GetComponentInChildren<CanvasGroup>() != null)
+            if (PostRaceUI.Instance != null && PostRaceUI.Instance.IsResultsShown)
             {
-                // Cho phép xem kết quả
+                return;
             }
 
             IsPaused = !IsPaused;
@@ -310,6 +354,10 @@ namespace Worlzz.UI
             Worlzz.GameModes.BattleArenaManager.Instance?.StopArena();
             Worlzz.GameModes.TimeTrialManager.Instance?.EndTimeTrial();
             Worlzz.GameModes.ChampionshipManager.Instance?.AbandonChampionship();
+            if (LobbyManager.Instance != null)
+            {
+                LobbyManager.Instance.isMatchStarted = false;
+            }
 
             Debug.Log("[HUD] Rời chặng đua và quay về Main Menu...");
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
@@ -321,53 +369,16 @@ namespace Worlzz.UI
         }
 
         /// <summary>
-        /// Tìm kiếm chiếc xe thuộc quyền sở hữu của người chơi cục bộ một cách toàn diện và nhanh chóng nhất.
+        /// Liên kết HUD với xe thuộc quyền sở hữu của người chơi cục bộ (dùng chung bộ tìm kiếm tối ưu từ TopDownCarController).
         /// </summary>
         public void FindLocalPlayerCar()
         {
             if (localCarController != null) return;
 
-            // TH1: Tìm trong mạng Netcode for GameObjects (NGO)
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            TopDownCarController foundCar = TopDownCarController.FindLocalPlayerCar();
+            if (foundCar != null)
             {
-                ulong localId = NetworkManager.Singleton.LocalClientId;
-                NetworkCarController[] allCars = FindObjectsByType<NetworkCarController>(FindObjectsSortMode.None);
-                for (int i = 0; i < allCars.Length; i++)
-                {
-                    NetworkCarController carNet = allCars[i];
-                    if (carNet == null) continue;
-
-                    // Chỉ nhận xe thuộc Client cục bộ (IsOwner hoặc OwnerClientId == localId)
-                    if (!carNet.IsOwner && carNet.OwnerClientId != localId) continue;
-
-                    // Bỏ qua xe Bot AI
-                    if (carNet.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) continue;
-
-                    BindLocalCar(carNet.gameObject);
-                    Debug.Log($"[HUD] Đã kết nối HUD thành công với xe Netcode cục bộ [ID: {carNet.OwnerClientId}]!");
-                    return;
-                }
-            }
-
-            // TH2: Tìm trong chế độ chơi đơn Offline / Solo hoặc khi chưa đồng bộ xong NGO
-            TopDownCarController[] offlineCars = FindObjectsByType<TopDownCarController>(FindObjectsSortMode.None);
-            for (int i = 0; i < offlineCars.Length; i++)
-            {
-                TopDownCarController offlineCar = offlineCars[i];
-                if (offlineCar == null) continue;
-
-                // Bỏ qua xe có AI bot đang bật
-                if (offlineCar.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) continue;
-
-                // Nếu trong Netcode, đảm bảo không nhận nhầm xe của client khác
-                if (offlineCar.TryGetComponent<Unity.Netcode.NetworkObject>(out var netObj) && netObj.IsSpawned)
-                {
-                    if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && !netObj.IsOwner) continue;
-                }
-
-                BindLocalCar(offlineCar.gameObject);
-                Debug.Log($"[HUD] Đã kết nối HUD thành công với xe cục bộ: {offlineCar.name}");
-                return;
+                BindLocalCar(foundCar.gameObject);
             }
         }
 
@@ -378,254 +389,7 @@ namespace Worlzz.UI
             localCarHealth = carGo.GetComponent<CarHealthAndCombat>();
             localCarWeapon = carGo.GetComponent<CarWeaponController>();
             localRaceTracker = carGo.GetComponent<RaceProgressTracker>();
-            localCarRb = carGo.GetComponent<Rigidbody2D>();
-
-            if (localCarHealth != null)
-            {
-                currentDisplayedHp = localCarHealth.CurrentHealth;
-            }
         }
-
-        #region 1. Health Bar UI
-        private void UpdateHealthBarUI()
-        {
-            if (localCarHealth == null) return;
-
-            int targetHp = localCarHealth.CurrentHealth;
-            int maxHp = localCarHealth.MaxHealth;
-
-            // Nội suy số máu mượt mà
-            currentDisplayedHp = Mathf.Lerp(currentDisplayedHp, targetHp, Time.deltaTime * hpLerpSpeed);
-            float hpRatio = Mathf.Clamp01(currentDisplayedHp / maxHp);
-
-            if (hpSlider != null) hpSlider.value = hpRatio;
-            if (hpFillImage != null)
-            {
-                hpFillImage.fillAmount = hpRatio;
-                if (localCarHealth.IsInvulnerable)
-                {
-                    hpFillImage.color = new Color(0.2f, 0.9f, 1f, 1f); // Neon Cyan Shield
-                }
-                else
-                {
-                    // Chuyển màu máu: Xanh lá (> 50%) -> Vàng (25 - 50%) -> Đỏ (< 25%)
-                    hpFillImage.color = (hpRatio > 0.5f) ? Color.Lerp(Color.yellow, Color.green, (hpRatio - 0.5f) * 2f)
-                                                         : Color.Lerp(Color.red, Color.yellow, hpRatio * 2f);
-                }
-            }
-
-            if (hpText != null)
-            {
-                if (localCarHealth.IsInvulnerable)
-                {
-                    hpText.text = $"🛡️ BẤT TỬ | {Mathf.CeilToInt(currentDisplayedHp)} / {maxHp} HP";
-                }
-                else
-                {
-                    hpText.text = $"{Mathf.CeilToInt(currentDisplayedHp)} / {maxHp} HP";
-                }
-            }
-
-            // Hiệu ứng nhấp nháy đỏ cảnh báo nguy cấp khi máu < 25%
-            if (hpWarningGlow != null)
-            {
-                if (targetHp <= criticalHpThreshold && targetHp > 0)
-                {
-                    hpWarningGlow.gameObject.SetActive(true);
-                    float pulse = Mathf.PingPong(Time.time * 5f, 1f);
-                    hpWarningGlow.color = new Color(1f, 0f, 0f, pulse * 0.7f);
-                }
-                else
-                {
-                    hpWarningGlow.gameObject.SetActive(false);
-                }
-            }
-        }
-        #endregion
-
-        #region 2. Speedometer UI
-        private void UpdateSpeedometerUI()
-        {
-            if (localCarController == null) return;
-
-            // Vận tốc vật lý quy đổi sang km/h (1 unit/s = 3.6 km/h)
-            float speedKmh = localCarController.CurrentSpeed * 3.6f;
-
-            if (speedKmhText != null)
-            {
-                speedKmhText.text = $"{Mathf.RoundToInt(speedKmh)}";
-            }
-
-            if (speedGaugeFill != null)
-            {
-                speedGaugeFill.fillAmount = Mathf.Clamp01(speedKmh / maxGaugeSpeedKmh);
-            }
-        }
-        #endregion
-
-        #region 3. Position Badge & Lap UI
-        private void UpdateRaceProgressUI()
-        {
-            if (localRaceTracker == null) return;
-
-            // Cập nhật huy hiệu vị trí thứ hạng
-            int rank = localRaceTracker.CurrentRank;
-            string suffix = (rank == 1) ? "ST" : (rank == 2) ? "ND" : (rank == 3) ? "RD" : "TH";
-
-            if (rankBadgeText != null)
-            {
-                rankBadgeText.text = $"{rank}{suffix}";
-            }
-
-            if (rankBadgeBackground != null)
-            {
-                // Màu huy hiệu: Hạng 1 (Vàng kim), Hạng 2 (Bạc), Hạng 3 (Đồng), Hạng khác (Xanh đậm)
-                rankBadgeBackground.color = rank switch
-                {
-                    1 => new Color(1f, 0.84f, 0.0f),
-                    2 => new Color(0.85f, 0.85f, 0.9f),
-                    3 => new Color(0.8f, 0.5f, 0.2f),
-                    _ => new Color(0.15f, 0.45f, 0.75f, 0.8f)
-                };
-            }
-
-            // Cập nhật số vòng đua
-            if (lapCounterText != null)
-            {
-                if (localRaceTracker.IsFinished)
-                {
-                    lapCounterText.text = "<color=#00FF66>FINISH!</color>";
-                }
-                else
-                {
-                    lapCounterText.text = $"LAP {localRaceTracker.CurrentLap}/{localRaceTracker.MaxLaps}";
-                }
-            }
-        }
-        #endregion
-
-        #region 4. Item Slot UI
-        private void UpdateItemSlotUI()
-        {
-            if (localCarWeapon == null) return;
-
-            ItemType item = localCarWeapon.CurrentItem;
-            bool isRolling = localCarWeapon.IsRollingRoulette;
-
-            if (isRolling)
-            {
-                if (itemSlotCanvasGroup != null) itemSlotCanvasGroup.alpha = 1.0f;
-                if (itemInstructionText != null) itemInstructionText.text = "🎲 [SPACE] DỪNG";
-            }
-            else if (item == ItemType.None)
-            {
-                if (itemSlotCanvasGroup != null) itemSlotCanvasGroup.alpha = 0.35f;
-                if (itemIconImage != null) itemIconImage.enabled = false;
-                if (itemInstructionText != null) itemInstructionText.text = "TRỐNG";
-            }
-            else
-            {
-                if (itemSlotCanvasGroup != null) itemSlotCanvasGroup.alpha = 1.0f;
-                if (itemIconImage != null)
-                {
-                    itemIconImage.enabled = true;
-                    itemIconImage.sprite = item switch
-                    {
-                        ItemType.Rocket => rocketIcon,
-                        ItemType.OilSlick => oilSlickIcon,
-                        ItemType.Nitro => nitroIcon,
-                        ItemType.Star => nitroIcon, // fallback to nitroIcon if starIcon not yet linked in inspector
-                        _ => null
-                    };
-                }
-
-                if (itemInstructionText != null)
-                {
-                    itemInstructionText.text = "BẤM [SPACE]";
-                }
-            }
-        }
-        #endregion
-
-        #region 5. Announcements (Countdown & Warnings)
-        private void UpdateAnnouncementsUI()
-        {
-            if (announcementPanel == null || announcementText == null) return;
-
-            // TH1: Đang trong giai đoạn đếm ngược xuất phát (3 - 2 - 1 - GO!)
-            if (RaceManager.Instance != null && RaceManager.Instance.CurrentState == MatchState.Countdown)
-            {
-                announcementPanel.SetActive(true);
-                int count = Mathf.CeilToInt(RaceManager.Instance.CountdownTimer);
-
-                if (count != lastReportedCountdown)
-                {
-                    lastReportedCountdown = count;
-                    StartCoroutine(PunchScaleAnnouncement());
-
-                    if (count > 0)
-                    {
-                        Worlzz.Audio.AudioManager.Instance?.PlayCountdownBeep();
-                    }
-                    else
-                    {
-                        Worlzz.Audio.AudioManager.Instance?.PlayCountdownGo();
-                    }
-                }
-
-                if (count > 0)
-                {
-                    announcementText.color = Color.yellow;
-                    announcementText.text = count.ToString();
-                }
-                else
-                {
-                    announcementText.color = Color.green;
-                    announcementText.text = "GO!";
-                }
-                return;
-            }
-
-            // TH2: Cảnh báo xe đi ngược chiều
-            if (localRaceTracker != null && localRaceTracker.IsWrongWay && !localRaceTracker.IsFinished)
-            {
-                announcementPanel.SetActive(true);
-                announcementText.color = Color.red;
-                announcementText.text = "NGƯỢC CHIỀU!";
-                return;
-            }
-
-            // TH3: Đếm ngược 30 giây khi có người đầu tiên về đích
-            if (RaceManager.Instance != null && RaceManager.Instance.CurrentState == MatchState.FinalCountdown)
-            {
-                announcementPanel.SetActive(true);
-                int sec = Mathf.CeilToInt(RaceManager.Instance.FinalCountdownTimer);
-                announcementText.color = new Color(1f, 0.4f, 0.2f);
-                announcementText.text = $"CÒN {sec}s!";
-                return;
-            }
-
-            // Mặc định ẩn bảng thông báo lớn
-            announcementPanel.SetActive(false);
-        }
-
-        private IEnumerator PunchScaleAnnouncement()
-        {
-            if (announcementText == null) yield break;
-
-            Transform t = announcementText.transform;
-            t.localScale = Vector3.one * 1.5f;
-
-            float elapsed = 0f;
-            while (elapsed < 0.25f)
-            {
-                elapsed += Time.deltaTime;
-                t.localScale = Vector3.Lerp(Vector3.one * 1.5f, Vector3.one, elapsed / 0.25f);
-                yield return null;
-            }
-            t.localScale = Vector3.one;
-        }
-        #endregion
 
         #region 6. Kill Feed Popup
         private void HandlePlayerKilled(ulong victimId, ulong killerId)
@@ -678,8 +442,9 @@ namespace Worlzz.UI
         #region Mario Kart Arcade HUD Implementation
         private void OnGUI()
         {
-            if (localCarController == null)
+            if (localCarController == null && Time.unscaledTime >= nextFindCarTime)
             {
+                nextFindCarTime = Time.unscaledTime + 0.25f;
                 FindLocalPlayerCar();
             }
 
@@ -703,6 +468,15 @@ namespace Worlzz.UI
 
             // 7. Kỹ năng chuyên sâu: Drift Mini-Turbo, Núp gió (Drafting) & Cảnh báo Tên lửa bám đuôi (Missile Alert)
             DrawAdvancedDrivingFeedbackGUI();
+
+            // 7b. Điểm Phong Cách, Chuỗi Combo, Số Xu & Khiên Năng Lượng
+            DrawStyleComboAndCoinsGUI();
+
+            // 7c. Pop-up kỹ năng & tiền thưởng trực tiếp trên không gian đường đua
+            DrawFloatingWorldPopupsGUI();
+
+            // 7d. Phím cảm ứng / điều khiển trên màn hình (Touch Arcade Controls)
+            DrawTouchControlsGUI();
 
             // 8. Menu Tạm Dừng & Hướng dẫn điều khiển (Pause Menu)
             DrawPauseMenuGUI();
@@ -751,6 +525,8 @@ namespace Worlzz.UI
                     ItemType.OilSlick => new Color(1f, 0.85f, 0.1f, 1f),
                     ItemType.Nitro => new Color(0f, 1f, 1f, 1f),
                     ItemType.Star => Color.HSVToRGB(Mathf.PingPong(Time.time * 2f, 1f), 0.9f, 1f),
+                    ItemType.Shield => new Color(0.22f, 0.92f, 1f, 1f),
+                    ItemType.EmpShockwave => new Color(0.75f, 0.35f, 1f, 1f),
                     _ => new Color(0f, 1f, 0.8f, 1f)
                 };
             }
@@ -773,6 +549,8 @@ namespace Worlzz.UI
                     ItemType.OilSlick => "🛢️ VŨNG DẦU BẪY",
                     ItemType.Nitro => "⚡ NITRO TĂNG TỐC",
                     ItemType.Star => "⭐ NGÔI SAO BẤT TỬ",
+                    ItemType.Shield => "KHIÊN NĂNG LƯỢNG",
+                    ItemType.EmpShockwave => "SÓNG XUNG KÍCH EMP",
                     _ => "🎁 ĐANG QUAY..."
                 };
 
@@ -794,6 +572,8 @@ namespace Worlzz.UI
                     ItemType.OilSlick => "🛢️ VŨNG DẦU BẪY TRƠN",
                     ItemType.Nitro => "⚡ NITRO SIÊU TỐC",
                     ItemType.Star => "⭐ NGÔI SAO BẤT TỬ",
+                    ItemType.Shield => "KHIÊN NĂNG LƯỢNG",
+                    ItemType.EmpShockwave => "SÓNG XUNG KÍCH EMP",
                     _ => current.ToString()
                 };
 
@@ -803,6 +583,8 @@ namespace Worlzz.UI
                     ItemType.OilSlick => "Thả sau | [W+Space] ném trước",
                     ItemType.Nitro => "Phóng xé gió bứt tốc 145%",
                     ItemType.Star => "Bất tử 5.5s + Húc văng mọi đối thủ!",
+                    ItemType.Shield => "Chặn 100% sát thương & tên lửa trong 8s!",
+                    ItemType.EmpShockwave => "Làm chậm đối thủ 15m & phá tên lửa đuổi!",
                     _ => "Sử dụng vật phẩm"
                 };
 
@@ -822,7 +604,7 @@ namespace Worlzz.UI
                 DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 12f, contentRect.width, 24f), "📦 Ô VẬT PHẨM: TRỐNG", emptyHeader, new Color(0.6f, 0.7f, 0.85f, 0.85f), Color.black);
 
                 GUIStyle emptyDesc = GetLabelStyle(11, TextAnchor.MiddleCenter, FontStyle.Italic, true);
-                DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 40f, contentRect.width, 36f), "Cán qua Hộp Quà [?] trên đường đua\nđể nhận vật phẩm Mario Kart!", emptyDesc, new Color(0.7f, 0.75f, 0.85f, 0.75f), Color.black);
+                DrawShadowedLabel(new Rect(contentRect.x, contentRect.y + 40f, contentRect.width, 36f), "Cán qua Hộp Quà [?] trên đường đua\nđể nhận vật phẩm ngẫu nhiên!", emptyDesc, new Color(0.7f, 0.75f, 0.85f, 0.75f), Color.black);
             }
         }
         #endregion
@@ -1079,8 +861,7 @@ namespace Worlzz.UI
             DrawBeveledBox(hpBoxRect, new Color(0.07f, 0.09f, 0.16f, 0.95f), new Color(0.2f, 0.35f, 0.5f, 0.85f), 1);
 
             Rect barRect = new Rect(rightX + 6f, panelY + 66f, rightW - 12f, 16f);
-            GUI.color = new Color(0.02f, 0.04f, 0.08f, 0.8f);
-            GUI.DrawTexture(barRect, Texture2D.whiteTexture);
+            ModernUITheme.DrawRoundedRectGUI(barRect, new Color(0.03f, 0.05f, 0.10f, 0.92f), 8f);
 
             bool isInvuln = localCarHealth != null && localCarHealth.IsInvulnerable;
             Color barCol;
@@ -1102,9 +883,7 @@ namespace Worlzz.UI
                 barCol = Color.white;
             }
 
-            GUI.color = barCol;
-            GUI.DrawTexture(new Rect(barRect.x, barRect.y, barRect.width * hpRatio, barRect.height), Texture2D.whiteTexture);
-            GUI.color = Color.white;
+            ModernUITheme.DrawRoundedRectGUI(new Rect(barRect.x + 1f, barRect.y + 1f, Mathf.Max(0f, (barRect.width - 2f) * hpRatio), barRect.height - 2f), barCol, 7f);
 
             GUIStyle hpLabelStyle = GetLabelStyle(11, TextAnchor.MiddleCenter);
 
@@ -1360,42 +1139,36 @@ namespace Worlzz.UI
                 Color borderCol = (count <= 0) ? new Color(0.1f, 1f, 0.4f, 1f) : (count >= 4 ? new Color(0.2f, 0.6f, 1f, 1f) : Color.yellow);
                 DrawBeveledBox(new Rect(semX, semY, semW, semH), new Color(0.04f, 0.06f, 0.12f, 0.96f), borderCol, 3);
 
-                string semLights;
                 string semMain;
                 string semSub;
                 Color semColor;
 
                 if (count >= 4)
                 {
-                    semLights = "<color=red>(O)</color>  <color=gray>(O)</color>  <color=gray>(O)</color>";
                     semMain = "SẴN SÀNG";
                     semSub = "CHUẨN BỊ VÀO VỊ TRÍ XUẤT PHÁT...";
                     semColor = new Color(0.2f, 0.85f, 1f, 1f);
                 }
                 else if (count == 3)
                 {
-                    semLights = "<color=red>(O)</color>  <color=gray>(O)</color>  <color=gray>(O)</color>";
                     semMain = "3";
                     semSub = "CHUẨN BỊ VÀO VỊ TRÍ...";
                     semColor = new Color(1f, 0.25f, 0.25f, 1f);
                 }
                 else if (count == 2)
                 {
-                    semLights = "<color=red>(O)</color>  <color=yellow>(O)</color>  <color=gray>(O)</color>";
                     semMain = "2";
                     semSub = "CHUẨN BỊ ĐỂ NHẤN GIỮ GA...";
                     semColor = new Color(1f, 0.85f, 0.15f, 1f);
                 }
                 else if (count == 1)
                 {
-                    semLights = "<color=red>(O)</color>  <color=yellow>(O)</color>  <color=yellow>(O)</color>";
                     semMain = "1";
                     semSub = "<color=#00FF88><b>NHẤN GIỮ [W] NGAY ĐỂ BỨT TỐC ROCKET START!</b></color>";
                     semColor = new Color(1f, 0.95f, 0.2f, 1f);
                 }
                 else
                 {
-                    semLights = "<color=#00FF44>(O)  (O)  (O)</color>";
                     semMain = "GO! GO! GO!";
                     semSub = (localCarController != null && localCarController.IsStalled)
                         ? "<color=orange><b>⚠️ XE BỊ NGHẸT GA (CHÁY MÁY DO ĐẠP GA QUÁ SỚM)!</b></color>"
@@ -1403,14 +1176,27 @@ namespace Worlzz.UI
                     semColor = new Color(0.1f, 1f, 0.4f, 1f);
                 }
 
-                GUIStyle lightStyle = GetLabelStyle(22, TextAnchor.MiddleCenter);
-                DrawShadowedLabel(new Rect(semX, semY + 8f, semW, 28f), semLights, lightStyle, Color.white, Color.black);
+                Color litRed = new Color(1f, 0.22f, 0.24f, 1f);
+                Color litYellow = new Color(1f, 0.86f, 0.15f, 1f);
+                Color litGreen = new Color(0.15f, 1f, 0.45f, 1f);
+                Color dimBulb = new Color(0.14f, 0.18f, 0.26f, 0.9f);
+                Color bulbRim = new Color(0.45f, 0.55f, 0.7f, 0.7f);
 
-                GUIStyle mainStyle = GetLabelStyle(count > 0 && count <= 3 ? 52 : (count >= 4 ? 36 : 46), TextAnchor.MiddleCenter);
-                DrawShadowedLabel(new Rect(semX, semY + 34f, semW, 58f), semMain, mainStyle, semColor, Color.black, 3);
+                Color c1 = count <= 0 ? litGreen : litRed;
+                Color c2 = count <= 0 ? litGreen : (count <= 2 ? litYellow : dimBulb);
+                Color c3 = count <= 0 ? litGreen : (count == 1 ? litYellow : dimBulb);
+
+                float bulbY = semY + 22f;
+                float cx = semX + semW * 0.5f;
+                ModernUITheme.DrawCircleGUI(new Vector2(cx - 42f, bulbY), 22f, c1, bulbRim, 1.5f);
+                ModernUITheme.DrawCircleGUI(new Vector2(cx, bulbY), 22f, c2, bulbRim, 1.5f);
+                ModernUITheme.DrawCircleGUI(new Vector2(cx + 42f, bulbY), 22f, c3, bulbRim, 1.5f);
+
+                GUIStyle mainStyle = GetLabelStyle(count > 0 && count <= 3 ? 50 : (count >= 4 ? 34 : 44), TextAnchor.MiddleCenter);
+                DrawShadowedLabel(new Rect(semX, semY + 38f, semW, 56f), semMain, mainStyle, semColor, Color.black, 3);
 
                 GUIStyle subStyle = GetLabelStyle(13, TextAnchor.MiddleCenter);
-                DrawShadowedLabel(new Rect(semX, semY + 94f, semW, 26f), semSub, subStyle, Color.white, Color.black);
+                DrawShadowedLabel(new Rect(semX, semY + 96f, semW, 24f), semSub, subStyle, Color.white, Color.black);
 
                 return;
             }
@@ -1436,38 +1222,48 @@ namespace Worlzz.UI
             // 2.0. Banner Nổ Xe & Đang Hồi Sinh Về Đoạn Đường Cũ
             if (localCarHealth != null && localCarHealth.IsDead)
             {
-                float deadW = 520f;
-                float deadH = 92f;
+                float deadW = Mathf.Min(650f, Screen.width - 40f);
+                float deadH = 88f;
                 float deadX = (Screen.width - deadW) / 2f;
                 float deadY = Screen.height * 0.25f;
 
                 Color borderFlash = (Mathf.PingPong(Time.time * 12f, 1f) > 0.5f) ? Color.red : Color.yellow;
                 DrawBeveledBox(new Rect(deadX, deadY, deadW, deadH), new Color(0.20f, 0.03f, 0.03f, 0.96f), borderFlash, 3);
 
-                GUIStyle deadStyle = GetLabelStyle(21, TextAnchor.MiddleCenter);
-                DrawShadowedLabel(new Rect(deadX, deadY + 10f, deadW, 34f), $"[!] XE ĐÃ PHÁ HỦY! ĐANG ĐƯA VỀ ĐOẠN CŨ ({localCarHealth.RespawnTimerRemaining:F1}s) [!]", deadStyle, Color.red, Color.black, 2);
+                var arena = Worlzz.GameModes.BattleArenaManager.Instance;
+                bool eliminatedInArena = arena != null && arena.IsArenaActive && arena.IsCombatantEliminated(localCarHealth.EffectiveRacerId);
+                GUIStyle deadStyle = GetLabelStyle(18, TextAnchor.MiddleCenter);
+                GUIStyle subDeadStyle = GetLabelStyle(12, TextAnchor.MiddleCenter);
 
-                GUIStyle subDeadStyle = GetLabelStyle(14, TextAnchor.MiddleCenter);
-                DrawShadowedLabel(new Rect(deadX, deadY + 48f, deadW, 30f), "TỰ ĐỘNG PHỤC HỒI 100% HP TẠI ĐOẠN ĐƯỜNG HỢP LỆ TRƯỚC ĐÓ!", subDeadStyle, Color.yellow, Color.black);
+                if (eliminatedInArena)
+                {
+                    DrawShadowedLabel(new Rect(deadX + 12f, deadY + 10f, deadW - 24f, 34f), "[!] BẠN ĐÃ BỊ LOẠI KHỎI ĐẤU TRƯỜNG (0/3 MẠNG) [!]", deadStyle, Color.red, Color.black, 2);
+                    DrawShadowedLabel(new Rect(deadX + 12f, deadY + 48f, deadW - 24f, 28f), "HẾT LƯỢT HỒI SINH — ĐANG CHỜ TỔNG KẾT TRẬN ĐẤU!", subDeadStyle, Color.yellow, Color.black);
+                }
+                else
+                {
+                    DrawShadowedLabel(new Rect(deadX + 12f, deadY + 10f, deadW - 24f, 34f), $"[!] XE ĐÃ PHÁ HỦY! ĐANG HỒI SINH ({localCarHealth.RespawnTimerRemaining:F1}s) [!]", deadStyle, Color.red, Color.black, 2);
+                    DrawShadowedLabel(new Rect(deadX + 12f, deadY + 48f, deadW - 24f, 28f), "TỰ ĐỘNG PHỤC HỒI 100% HP TẠI ĐOẠN ĐƯỜNG HỢP LỆ TRƯỚC ĐÓ!", subDeadStyle, Color.yellow, Color.black);
+                }
                 return;
             }
 
             // 2a. Cảnh báo Lệch Khỏi Đường Đua & Đếm Ngược Nổ Xe Hồi Sinh Về Đoạn Cũ (Off-Track Warning)
             if (localRaceTracker != null && localRaceTracker.IsOffTrackWarning && !localRaceTracker.IsFinished)
             {
-                float warnW = 500f;
-                float warnH = 92f;
+                float warnW = Mathf.Min(650f, Screen.width - 40f);
+                float warnH = 88f;
                 float warnX = (Screen.width - warnW) / 2f;
                 float warnY = Screen.height * 0.25f;
 
                 Color borderFlash = (Mathf.PingPong(Time.time * 12f, 1f) > 0.5f) ? Color.red : Color.yellow;
                 DrawBeveledBox(new Rect(warnX, warnY, warnW, warnH), new Color(0.18f, 0.03f, 0.03f, 0.96f), borderFlash, 3);
 
-                GUIStyle warnStyle = GetLabelStyle(22, TextAnchor.MiddleCenter);
-                DrawShadowedLabel(new Rect(warnX, warnY + 10f, warnW, 34f), $"[!] CẢNH BÁO: RA KHỎI ĐƯỜNG ĐUA! ({localRaceTracker.OffTrackCountdownRemaining:F1}s) [!]", warnStyle, Color.red, Color.black, 2);
+                GUIStyle warnStyle = GetLabelStyle(18, TextAnchor.MiddleCenter);
+                DrawShadowedLabel(new Rect(warnX + 12f, warnY + 10f, warnW - 24f, 34f), $"[!] CẢNH BÁO: RA KHỎI ĐƯỜNG ĐUA! ({localRaceTracker.OffTrackCountdownRemaining:F1}s) [!]", warnStyle, Color.red, Color.black, 2);
 
-                GUIStyle subWarnStyle = GetLabelStyle(14, TextAnchor.MiddleCenter);
-                DrawShadowedLabel(new Rect(warnX, warnY + 48f, warnW, 30f), "QUAY LẠI ĐƯỜNG NGAY TRƯỚC KHI PHÁ XE VỀ ĐOẠN CŨ!", subWarnStyle, Color.yellow, Color.black);
+                GUIStyle subWarnStyle = GetLabelStyle(12, TextAnchor.MiddleCenter);
+                DrawShadowedLabel(new Rect(warnX + 12f, warnY + 48f, warnW - 24f, 28f), "QUAY LẠI ĐƯỜNG NGAY TRƯỚC KHI PHÁ XE VỀ ĐOẠN CŨ!", subWarnStyle, Color.yellow, Color.black);
                 return;
             }
 
@@ -1626,9 +1422,7 @@ namespace Worlzz.UI
 
                 float prog = localCarController.DraftingProgress;
                 Rect fillRect = new Rect(dX + 4f, dY + 4f, (dW - 8f) * prog, dH - 8f);
-                GUI.color = new Color(0f, 0.9f, 1f, 0.45f);
-                GUI.DrawTexture(fillRect, Texture2D.whiteTexture);
-                GUI.color = Color.white;
+                ModernUITheme.DrawRoundedRectGUI(fillRect, new Color(0f, 0.9f, 1f, 0.45f), 6f);
 
                 GUIStyle dfStyle = GetLabelStyle(11, TextAnchor.MiddleCenter);
                 DrawShadowedLabel(new Rect(dX, dY, dW, dH), $"💨 NÚP GIÓ (DRAFTING)... {prog * 100f:F0}%", dfStyle, Color.white, Color.black);
@@ -1670,14 +1464,11 @@ namespace Worlzz.UI
 
             // Thanh nạp N2O (0% -> 100%)
             Rect barBg = new Rect(panelX + 8f, panelY + 8f, panelW - 16f, 18f);
-            GUI.color = new Color(0.08f, 0.12f, 0.20f, 0.95f);
-            GUI.DrawTexture(barBg, Texture2D.whiteTexture);
+            ModernUITheme.DrawRoundedRectGUI(barBg, new Color(0.06f, 0.09f, 0.16f, 0.96f), 7f);
 
             Color fillCol = n2oPct > 80f ? new Color(1f, 0.3f, 0.2f, 0.95f) :
                             (n2oPct > 45f ? new Color(1f, 0.82f, 0.15f, 0.95f) : new Color(0.05f, 0.88f, 1f, 0.95f));
-            GUI.color = fillCol;
-            GUI.DrawTexture(new Rect(barBg.x + 2f, barBg.y + 2f, (barBg.width - 4f) * (n2oPct / 100f), barBg.height - 4f), Texture2D.whiteTexture);
-            GUI.color = Color.white;
+            ModernUITheme.DrawRoundedRectGUI(new Rect(barBg.x + 2f, barBg.y + 2f, Mathf.Max(0f, (barBg.width - 4f) * (n2oPct / 100f)), barBg.height - 4f), fillCol, 5f);
 
             GUIStyle barLabelStyle = GetLabelStyle(10, TextAnchor.MiddleCenter);
             DrawShadowedLabel(barBg, $"⚡ TÍCH KHÍ N2O: {n2oPct:F0}%", barLabelStyle, Color.white, Color.black, 1);
@@ -1758,109 +1549,392 @@ namespace Worlzz.UI
                 DrawShadowedLabel(camBadgeRect, $"GÓC NHÌN [PHÍM C]: {camFollow.GetRotationModeDisplayName()}", camStyle, new Color(0.45f, 0.92f, 1f, 1f), Color.black, 1);
             }
         }
+
+        private void DrawStyleComboAndCoinsGUI()
+        {
+            if (IsPaused) return;
+
+            float panelX = 20f;
+            float curY = 232f;
+            float panelW = 320f;
+
+            var styleSys = RaceStyleAndComboSystem.Instance;
+            if (styleSys != null)
+            {
+                bool hasCombo = styleSys.ComboCount > 0;
+                float cardH = hasCombo ? 58f : 34f;
+                int mult = Mathf.Clamp(1 + (styleSys.ComboCount - 1) / 2, 1, 5);
+                Color border = hasCombo
+                    ? (mult >= 4 ? new Color(1f, 0.45f, 0.95f, 0.95f) : new Color(0.18f, 0.92f, 1f, 0.95f))
+                    : new Color(1f, 0.80f, 0.18f, 0.65f);
+
+                Rect cardRect = new Rect(panelX, curY, panelW, cardH);
+                DrawBeveledBox(cardRect, new Color(0.05f, 0.08f, 0.15f, 0.92f), border, hasCombo ? 2 : 1);
+
+                GUIStyle leftStyle = GetLabelStyle(11, TextAnchor.MiddleLeft);
+                GUIStyle rightStyle = GetLabelStyle(11, TextAnchor.MiddleRight);
+
+                int stacks = styleSys.CoinSpeedStacks;
+                DrawShadowedLabel(new Rect(panelX + 10f, curY + 5f, 185f, 22f),
+                    $"XU: {stacks}/10 (+{stacks}% TỐC ĐỘ)", leftStyle, ModernUITheme.AccentGold, Color.black, 1);
+
+                DrawShadowedLabel(new Rect(panelX + 170f, curY + 5f, panelW - 180f, 22f),
+                    $"STYLE: {styleSys.StyleScore:N0}", rightStyle, ModernUITheme.AccentCyan, Color.black, 1);
+
+                if (hasCombo)
+                {
+                    Rect barBg = new Rect(panelX + 10f, curY + 30f, panelW - 20f, 20f);
+                    ModernUITheme.DrawRoundedRectGUI(barBg, new Color(0.08f, 0.12f, 0.22f, 0.95f), 6f);
+                    Color barFill = mult >= 4 ? new Color(1f, 0.35f, 0.9f, 0.95f) : new Color(0.16f, 0.92f, 1f, 0.95f);
+                    float fillW = Mathf.Max(0f, (barBg.width - 4f) * styleSys.ComboProgressNormalized);
+                    ModernUITheme.DrawRoundedRectGUI(new Rect(barBg.x + 2f, barBg.y + 2f, fillW, barBg.height - 4f), barFill, 4f);
+
+                    GUIStyle comboTxt = GetLabelStyle(11, TextAnchor.MiddleCenter);
+                    DrawShadowedLabel(barBg, $"COMBO x{mult}  ({styleSys.ComboCount} CHUỖI KỸ NĂNG)", comboTxt, Color.white, Color.black, 1);
+                }
+
+                curY += cardH + 6f;
+            }
+
+            if (localCarHealth != null && localCarHealth.IsShieldActive)
+            {
+                Rect shieldRect = new Rect(panelX, curY, panelW, 28f);
+                DrawBeveledBox(shieldRect, new Color(0.05f, 0.18f, 0.26f, 0.94f), new Color(0.25f, 0.95f, 1f, 0.98f), 2);
+                GUIStyle shStyle = GetLabelStyle(11, TextAnchor.MiddleCenter);
+                DrawShadowedLabel(shieldRect, $"KHIÊN NĂNG LƯỢNG ĐANG BẬT: {localCarHealth.ShieldTimeRemaining:F1}s", shStyle, new Color(0.75f, 0.98f, 1f), Color.black, 1);
+                curY += 34f;
+            }
+
+            var ttMgr = Worlzz.GameModes.TimeTrialManager.Instance;
+            if (ttMgr != null && ttMgr.IsTimeTrialActive && ttMgr.HasGhostRecording)
+            {
+                Rect ghostRect = new Rect(panelX, curY, panelW, 24f);
+                DrawBeveledBox(ghostRect, new Color(0.04f, 0.12f, 0.22f, 0.90f), new Color(0.22f, 0.94f, 1f, 0.78f), 1);
+                GUIStyle gStyle = GetLabelStyle(10, TextAnchor.MiddleCenter);
+                DrawShadowedLabel(ghostRect, $"XE MA KỶ LỤC: {Worlzz.GameModes.TimeTrialManager.FormatTime(ttMgr.BestLapTime)}", gStyle, new Color(0.45f, 0.95f, 1f), Color.black, 1);
+            }
+        }
+
+        private void DrawFloatingWorldPopupsGUI()
+        {
+            if (IsPaused) return;
+            var styleSys = RaceStyleAndComboSystem.Instance;
+            if (styleSys == null) return;
+
+            UnityEngine.Camera cam = UnityEngine.Camera.main;
+            if (cam == null) return;
+
+            var popups = styleSys.Popups;
+            for (int i = 0; i < popups.Length; i++)
+            {
+                var p = popups[i];
+                if (!p.active || string.IsNullOrEmpty(p.text)) continue;
+
+                float t = Mathf.Clamp01(p.elapsed / Mathf.Max(0.1f, p.duration));
+                Vector3 sp = cam.WorldToScreenPoint(p.worldPos + Vector3.up * (0.45f + t * 1.25f));
+                if (sp.z <= 0f) continue;
+
+                float guiY = Screen.height - sp.y;
+                float alpha = t < 0.18f ? (t / 0.18f) : Mathf.Clamp01(1f - Mathf.Pow((t - 0.18f) / 0.82f, 1.4f));
+                if (alpha <= 0.02f) continue;
+
+                int fontSize = Mathf.Clamp(Mathf.RoundToInt(14f * p.scale), 12, 20);
+                GUIStyle popStyle = GetLabelStyle(fontSize, TextAnchor.MiddleCenter);
+
+                Color txtCol = p.color;
+                txtCol.a = alpha;
+                Color shadowCol = new Color(0f, 0f, 0f, alpha * 0.92f);
+
+                DrawShadowedLabel(new Rect(sp.x - 140f, guiY - 16f, 280f, 32f), p.text, popStyle, txtCol, shadowCol, 2);
+            }
+        }
+
+        private void DrawTouchControlsGUI()
+        {
+            var settings = Worlzz.Settings.GameSettingsManager.Instance;
+            bool showTouch = settings != null && settings.ShouldShowTouchControls();
+            bool raceOver = PostRaceUI.Instance != null && PostRaceUI.Instance.IsResultsShown;
+
+            if (!showTouch || IsPaused || raceOver)
+            {
+                Worlzz.Car.CarInputHandler.ResetVirtualInputs();
+                return;
+            }
+
+            float btnW = 78f;
+            float btnH = 58f;
+            float y = Screen.height - btnH - 22f;
+            float steerLeftX = 215f;
+            float steerRightX = steerLeftX + btnW + 10f;
+
+            float steer = 0f;
+            if (DrawTouchHoldButton(new Rect(steerLeftX, y, btnW, btnH), "< TRÁI", ModernUITheme.AccentCyan)) steer -= 1f;
+            if (DrawTouchHoldButton(new Rect(steerRightX, y, btnW, btnH), "PHẢI >", ModernUITheme.AccentCyan)) steer += 1f;
+            Worlzz.Car.CarInputHandler.VirtualSteerX = steer;
+
+            float rightAnchor = Screen.width - 435f; // Bên trái vùng Speedometer + Minimap
+            float actW = 74f;
+            float xWeapon = rightAnchor - actW;
+            float xNitro = xWeapon - actW - 8f;
+            float xDrift = xNitro - actW - 8f;
+            float xGas = xDrift - actW - 8f;
+            float xBrake = xGas - actW - 8f;
+
+            float throttle = 0f;
+            if (DrawTouchHoldButton(new Rect(xGas, y, actW, btnH), "GA ▲", ModernUITheme.AccentEmerald)) throttle += 1f;
+            if (DrawTouchHoldButton(new Rect(xBrake, y, actW, btnH), "LÙI ▼", ModernUITheme.AccentCoral)) throttle -= 1f;
+            Worlzz.Car.CarInputHandler.VirtualThrottleY = throttle;
+            Worlzz.Car.CarInputHandler.VirtualHandbrake = DrawTouchHoldButton(new Rect(xDrift, y, actW, btnH), "DRIFT", ModernUITheme.AccentGold);
+
+            if (DrawTouchTapButton(new Rect(xNitro, y, actW, btnH), "N2O", ModernUITheme.AccentOrange))
+            {
+                Worlzz.Car.CarInputHandler.QueueVirtualN2O();
+                if (localCarController != null && localCarController.IsDoubleJetWindowOpen)
+                {
+                    Worlzz.Car.CarInputHandler.QueueVirtualJetTap();
+                }
+            }
+            if (DrawTouchTapButton(new Rect(xWeapon, y, actW, btnH), "VŨ KHÍ", ModernUITheme.AccentPurple))
+            {
+                Worlzz.Car.CarInputHandler.QueueVirtualWeaponUse();
+            }
+        }
+
+        private bool DrawTouchHoldButton(Rect rect, string label, Color accent)
+        {
+            Color fill = new Color(0.05f, 0.09f, 0.16f, 0.78f);
+            Color border = new Color(accent.r, accent.g, accent.b, 0.85f);
+            DrawBeveledBox(rect, fill, border, 1);
+            GUIStyle st = GetLabelStyle(12, TextAnchor.MiddleCenter);
+            DrawShadowedLabel(rect, label, st, accent, Color.black, 1);
+            if (GUI.RepeatButton(rect, GUIContent.none, GUIStyle.none)) return true;
+#if ENABLE_INPUT_SYSTEM
+            var ts = UnityEngine.InputSystem.Touchscreen.current;
+            if (ts != null)
+            {
+                var touches = ts.touches;
+                for (int i = 0; i < touches.Count; i++)
+                {
+                    if (!touches[i].press.isPressed) continue;
+                    Vector2 p = touches[i].position.ReadValue();
+                    Vector2 guiPos = new Vector2(p.x, Screen.height - p.y);
+                    if (rect.Contains(guiPos)) return true;
+                }
+            }
+#else
+            for (int i = 0; i < Input.touchCount; i++)
+            {
+                Touch touch = Input.GetTouch(i);
+                Vector2 guiPos = new Vector2(touch.position.x, Screen.height - touch.position.y);
+                if (rect.Contains(guiPos)) return true;
+            }
+#endif
+            return false;
+        }
+
+        private bool DrawTouchTapButton(Rect rect, string label, Color accent)
+        {
+            Color fill = new Color(0.08f, 0.12f, 0.22f, 0.84f);
+            Color border = new Color(accent.r, accent.g, accent.b, 0.92f);
+            DrawBeveledBox(rect, fill, border, 1);
+            GUIStyle st = GetLabelStyle(12, TextAnchor.MiddleCenter);
+            DrawShadowedLabel(rect, label, st, Color.white, Color.black, 1);
+            if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) return true;
+#if ENABLE_INPUT_SYSTEM
+            var ts = UnityEngine.InputSystem.Touchscreen.current;
+            if (ts != null)
+            {
+                var touches = ts.touches;
+                for (int i = 0; i < touches.Count; i++)
+                {
+                    if (!touches[i].press.wasPressedThisFrame) continue;
+                    Vector2 p = touches[i].position.ReadValue();
+                    Vector2 guiPos = new Vector2(p.x, Screen.height - p.y);
+                    if (rect.Contains(guiPos)) return true;
+                }
+            }
+#else
+            for (int i = 0; i < Input.touchCount; i++)
+            {
+                Touch touch = Input.GetTouch(i);
+                if (touch.phase == TouchPhase.Began)
+                {
+                    Vector2 guiPos = new Vector2(touch.position.x, Screen.height - touch.position.y);
+                    if (rect.Contains(guiPos)) return true;
+                }
+            }
+#endif
+            return false;
+        }
         #endregion
 
         #region 7. In-Game Pause Menu & Settings
+        private GUIStyle pauseButtonStyle;
+        private GUIStyle pauseHeaderStyle;
+        private GUIStyle pauseBodyStyle;
+
+        private void EnsurePauseGuiStyles()
+        {
+            if (pauseHeaderStyle == null)
+            {
+                pauseHeaderStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 24,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter,
+                    richText = true
+                };
+            }
+            if (pauseBodyStyle == null)
+            {
+                pauseBodyStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 13,
+                    alignment = TextAnchor.MiddleLeft,
+                    richText = true,
+                    wordWrap = true
+                };
+            }
+            if (pauseButtonStyle == null)
+            {
+                pauseButtonStyle = new GUIStyle(GUI.skin.button)
+                {
+                    fontSize = 16,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter,
+                    richText = true
+                };
+                pauseButtonStyle.normal.background = null;
+                pauseButtonStyle.hover.background = null;
+                pauseButtonStyle.active.background = null;
+                pauseButtonStyle.normal.textColor = Color.white;
+                pauseButtonStyle.hover.textColor = new Color(1f, 0.92f, 0.4f, 1f);
+                pauseButtonStyle.active.textColor = Color.white;
+            }
+        }
+
+        private bool DrawModernPauseButton(Rect rect, string label, Color accentColor, bool isPrimary = false)
+        {
+            EnsurePauseGuiStyles();
+            bool hover = rect.Contains(Event.current.mousePosition);
+            Color bg = isPrimary
+                ? new Color(accentColor.r * 0.55f + 0.04f, accentColor.g * 0.55f + 0.06f, accentColor.b * 0.55f + 0.08f, hover ? 0.98f : 0.92f)
+                : (hover ? new Color(0.13f, 0.19f, 0.32f, 0.96f) : new Color(0.08f, 0.12f, 0.21f, 0.94f));
+            Color border = hover
+                ? new Color(Mathf.Clamp01(accentColor.r + 0.2f), Mathf.Clamp01(accentColor.g + 0.2f), Mathf.Clamp01(accentColor.b + 0.2f), 0.98f)
+                : new Color(accentColor.r, accentColor.g, accentColor.b, 0.65f);
+
+            ModernUITheme.DrawGlassCardGUI(rect, bg, border, 12f, hover ? 2.2f : 1.6f, null);
+            return GUI.Button(rect, label, pauseButtonStyle);
+        }
+
         private void DrawPauseMenuGUI()
         {
             if (!IsPaused) return;
+            EnsurePauseGuiStyles();
 
-            // 1. Phủ mờ màn hình bằng lớp overlay đen mờ
-            GUI.color = new Color(0.03f, 0.05f, 0.09f, 0.88f);
+            // 1. Phủ mờ màn hình bằng lớp overlay đen mờ hiện đại
+            GUI.color = ModernUITheme.BackdropScrim;
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            // 2. Khung hộp thoại trung tâm
-            float boxW = 540f;
-            float boxH = showInGameSettings ? 530f : 510f;
+            // 2. Khung hộp thoại trung tâm bo góc kính mờ
+            float boxW = 580f;
+            float boxH = showInGameSettings ? 520f : 520f;
             float boxX = (Screen.width - boxW) / 2f;
             float boxY = (Screen.height - boxH) / 2f;
 
-            DrawBeveledBox(new Rect(boxX - 3, boxY - 3, boxW + 6, boxH + 6), new Color(0.08f, 0.10f, 0.16f, 0.98f), new Color(0f, 0.85f, 1f, 0.95f), 3);
+            ModernUITheme.DrawGlassCardGUI(
+                new Rect(boxX, boxY, boxW, boxH),
+                ModernUITheme.GlassPanelBg,
+                new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.68f),
+                18f, 2.2f, ModernUITheme.AccentCyan);
 
-            GUILayout.BeginArea(new Rect(boxX + 25, boxY + 20, boxW - 50, boxH - 40));
+            DrawShadowedLabel(new Rect(boxX, boxY + 18f, boxW, 38f), "TẠM DỪNG  •  PAUSED", pauseHeaderStyle, ModernUITheme.AccentGold, Color.black, 2);
+            ModernUITheme.DrawRoundedRectGUI(new Rect(boxX + 30f, boxY + 62f, boxW - 60f, 2f), ModernUITheme.BorderSubtle, 1f);
 
-            GUILayout.Label("<size=24><b>TẠM DỪNG / PAUSED</b></size>", new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
-            GUILayout.Space(6);
+            // Card Hướng dẫn điều khiển
+            Rect guideRect = new Rect(boxX + 26f, boxY + 76f, boxW - 52f, 152f);
+            ModernUITheme.DrawGlassCardGUI(guideRect, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, 12f, 1.4f, null);
 
-            GUI.color = new Color(0.12f, 0.16f, 0.24f, 0.95f);
-            GUILayout.BeginVertical("box");
-            GUI.color = Color.white;
-            GUILayout.Label("<b>HƯỚNG DẪN ĐIỀU KHIỂN & KỸ NĂNG ZING SPEED:</b>");
-            GUILayout.Label("• <b>WASD / Mũi Tên / Tay cầm</b>: Lái xe • <b>Shift</b>: Kéo Drift ôm cua & Tích Khí N2O");
-            GUILayout.Label("• <b>Nhấp [W] + [W] (hoặc F) sau thoát Drift</b>: Phun Khí Đôi (Double Jet)");
-            GUILayout.Label("• <b>Phím [E] / [Ctrl] + [W-W]</b>: Bung Bình N2O Đỏ & Siêu Tổ Hợp CWW Boost!");
-            GUILayout.Label("• <b>Phím Space / Enter</b>: Quay/Dừng Roulette & Bắn Vũ khí • <b>Phím C / M</b>: Camera / Minimap");
-            GUILayout.Label("• <b>Phím Esc / P</b>: Mở / Đóng Menu tạm dừng này");
-            GUILayout.EndVertical();
+            GUI.Label(new Rect(guideRect.x + 16f, guideRect.y + 10f, guideRect.width - 32f, 22f),
+                "<color=#1EDBFF><b>ĐIỀU KHIỂN & KỸ NĂNG ĐUA XE</b></color>", pauseBodyStyle);
+            GUI.Label(new Rect(guideRect.x + 16f, guideRect.y + 34f, guideRect.width - 32f, 110f),
+                "• <color=#FFCE2E><b>WASD / Mũi Tên / Tay cầm</b></color>: Lái xe  •  <color=#FFCE2E><b>Shift</b></color>: Kéo Drift & Tích N2O\n" +
+                "• <color=#FFCE2E><b>Nhấp W+W (hoặc F) sau Drift</b></color>: Phun Khí Đôi (Double Jet)\n" +
+                "• <color=#FFCE2E><b>E / Ctrl + W-W</b></color>: Bung Bình N2O Đỏ (CWW / WCW Boost)\n" +
+                "• <color=#FFCE2E><b>Space / Enter</b></color>: Vũ khí  •  <color=#FFCE2E><b>C / M / Esc</b></color>: Camera / Minimap / Tạm dừng",
+                pauseBodyStyle);
 
-            GUILayout.Space(10);
+            float contentX = boxX + 40f;
+            float contentW = boxW - 80f;
+            float curY = boxY + 246f;
 
             if (!showInGameSettings)
             {
-                if (GUILayout.Button("<size=16><b>TIẾP TỤC ĐUA (RESUME)</b></size>", GUILayout.Height(44)))
+                if (DrawModernPauseButton(new Rect(contentX, curY, contentW, 52f), "TIẾP TỤC ĐUA (RESUME)", ModernUITheme.AccentEmerald, true))
                 {
                     ResumeRace();
                 }
-                GUILayout.Space(6);
+                curY += 64f;
 
-                if (GUILayout.Button("<size=16><b>ĐUA LẠI CHẶNG NÀY (RESTART)</b></size>", GUILayout.Height(44)))
+                if (DrawModernPauseButton(new Rect(contentX, curY, contentW, 52f), "ĐUA LẠI CHẶNG NÀY (RESTART)", ModernUITheme.AccentCyan))
                 {
                     RestartRace();
                 }
-                GUILayout.Space(6);
+                curY += 64f;
 
-                if (GUILayout.Button("<size=16><b>CÀI ĐẶT ÂM THANH (SETTINGS)</b></size>", GUILayout.Height(44)))
+                if (DrawModernPauseButton(new Rect(contentX, curY, contentW, 52f), "CÀI ĐẶT ÂM THANH (SETTINGS)", ModernUITheme.AccentGold))
                 {
                     showInGameSettings = true;
                 }
-                GUILayout.Space(6);
+                curY += 64f;
 
-                GUI.color = new Color(1f, 0.4f, 0.4f, 1f);
-                if (GUILayout.Button("<size=16><b>VỀ MENU CHÍNH (QUIT)</b></size>", GUILayout.Height(44)))
+                if (DrawModernPauseButton(new Rect(contentX, curY, contentW, 52f), "VỀ MENU CHÍNH (QUIT)", ModernUITheme.AccentCoral))
                 {
                     QuitToMainMenu();
                 }
-                GUI.color = Color.white;
             }
             else
             {
-                GUILayout.Label("<size=16><b>CÀI ĐẶT ÂM THANH:</b></size>");
-                GUILayout.Space(4);
+                GUILayout.BeginArea(new Rect(contentX, curY, contentW, 250f));
+                GUILayout.Label("<color=#1EDBFF><b>CÀI ĐẶT ÂM THANH</b></color>", pauseBodyStyle);
+                GUILayout.Space(8);
 
                 if (Worlzz.Settings.GameSettingsManager.Instance != null)
                 {
                     var settings = Worlzz.Settings.GameSettingsManager.Instance;
-                    GUILayout.Label($"Âm lượng Tổng (Master): {Mathf.RoundToInt(settings.MasterVolume * 100)}%");
+                    GUILayout.Label($"Âm lượng Tổng (Master): <b>{Mathf.RoundToInt(settings.MasterVolume * 100)}%</b>", pauseBodyStyle);
                     float newMaster = GUILayout.HorizontalSlider(settings.MasterVolume, 0.0001f, 1f);
                     if (Mathf.Abs(newMaster - settings.MasterVolume) > 0.01f) settings.SetMasterVolume(newMaster);
 
-                    GUILayout.Label($"Nhạc nền (Music): {Mathf.RoundToInt(settings.MusicVolume * 100)}%");
+                    GUILayout.Space(6);
+                    GUILayout.Label($"Nhạc nền (Music): <b>{Mathf.RoundToInt(settings.MusicVolume * 100)}%</b>", pauseBodyStyle);
                     float newMusic = GUILayout.HorizontalSlider(settings.MusicVolume, 0.0001f, 1f);
                     if (Mathf.Abs(newMusic - settings.MusicVolume) > 0.01f) settings.SetMusicVolume(newMusic);
 
-                    GUILayout.Label($"Hiệu ứng (SFX): {Mathf.RoundToInt(settings.SFXVolume * 100)}%");
+                    GUILayout.Space(6);
+                    GUILayout.Label($"Hiệu ứng (SFX): <b>{Mathf.RoundToInt(settings.SFXVolume * 100)}%</b>", pauseBodyStyle);
                     float newSfx = GUILayout.HorizontalSlider(settings.SFXVolume, 0.0001f, 1f);
                     if (Mathf.Abs(newSfx - settings.SFXVolume) > 0.01f) settings.SetSFXVolume(newSfx);
                 }
                 else if (Worlzz.Audio.AudioManager.Instance != null)
                 {
                     var audio = Worlzz.Audio.AudioManager.Instance;
-                    GUILayout.Label($"Nhạc nền (BGM): {Mathf.RoundToInt(audio.BGMVolume * 100)}%");
+                    GUILayout.Label($"Nhạc nền (BGM): <b>{Mathf.RoundToInt(audio.BGMVolume * 100)}%</b>", pauseBodyStyle);
                     audio.BGMVolume = GUILayout.HorizontalSlider(audio.BGMVolume, 0f, 1f);
 
-                    GUILayout.Label($"Hiệu ứng (SFX): {Mathf.RoundToInt(audio.SFXMasterVolume * 100)}%");
+                    GUILayout.Space(6);
+                    GUILayout.Label($"Hiệu ứng (SFX): <b>{Mathf.RoundToInt(audio.SFXMasterVolume * 100)}%</b>", pauseBodyStyle);
                     audio.SFXMasterVolume = GUILayout.HorizontalSlider(audio.SFXMasterVolume, 0f, 1f);
                 }
+                GUILayout.EndArea();
 
-                GUILayout.Space(12);
-                if (GUILayout.Button("<< QUAY LẠI MENU TẠM DỪNG", GUILayout.Height(38)))
+                if (DrawModernPauseButton(new Rect(contentX, boxY + boxH - 72f, contentW, 48f), "<< QUAY LẠI MENU TẠM DỪNG", ModernUITheme.AccentCyan))
                 {
                     showInGameSettings = false;
                 }
             }
-
-            GUILayout.EndArea();
         }
         #endregion
 
@@ -1906,18 +1980,14 @@ namespace Worlzz.UI
 
         private void DrawBeveledBox(Rect rect, Color bgColor, Color borderColor, int borderWidth = 2)
         {
-            Color oldCol = GUI.color;
-            GUI.color = borderColor;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = bgColor;
-            GUI.DrawTexture(new Rect(rect.x + borderWidth, rect.y + borderWidth, Mathf.Max(0, rect.width - borderWidth * 2), Mathf.Max(0, rect.height - borderWidth * 2)), Texture2D.whiteTexture);
-            GUI.color = oldCol;
+            ModernUITheme.DrawGlassCardGUI(rect, bgColor, borderColor, 12f, Mathf.Max(1.4f, borderWidth * 0.9f),
+                new Color(borderColor.r, borderColor.g, borderColor.b, 0.38f));
         }
 
         private void DrawSegmentedBar(Rect rect, float fillRatio, int segmentCount = 10)
         {
             float totalW = rect.width;
-            float gap = 3f;
+            float gap = 3.5f;
             float segW = (totalW - (segmentCount - 1) * gap) / segmentCount;
             float segH = rect.height;
 
@@ -1932,22 +2002,18 @@ namespace Worlzz.UI
                 if (isActive)
                 {
                     float t = (float)i / Mathf.Max(1, segmentCount - 1);
-                    if (t < 0.35f) segCol = new Color(0f, 0.95f, 1f, 1f); // Neon Cyan
-                    else if (t < 0.65f) segCol = new Color(0.2f, 1f, 0.4f, 1f); // Lime Green
-                    else if (t < 0.85f) segCol = new Color(1f, 0.85f, 0.1f, 1f); // Amber Yellow
-                    else segCol = new Color(1f, 0.25f, 0.15f, 1f); // Crimson Red
+                    if (t < 0.35f) segCol = new Color(0.12f, 0.92f, 1f, 1f);
+                    else if (t < 0.65f) segCol = new Color(0.18f, 0.94f, 0.48f, 1f);
+                    else if (t < 0.85f) segCol = new Color(1f, 0.82f, 0.15f, 1f);
+                    else segCol = new Color(1f, 0.28f, 0.24f, 1f);
                 }
                 else
                 {
-                    segCol = new Color(0.12f, 0.16f, 0.24f, 0.6f);
+                    segCol = new Color(0.10f, 0.14f, 0.22f, 0.78f);
                 }
 
-                GUI.color = new Color(0f, 0f, 0f, 0.8f);
-                GUI.DrawTexture(new Rect(segRect.x - 1, segRect.y - 1, segRect.width + 2, segRect.height + 2), Texture2D.whiteTexture);
-                GUI.color = segCol;
-                GUI.DrawTexture(segRect, Texture2D.whiteTexture);
+                ModernUITheme.DrawRoundedRectGUI(segRect, segCol, 4f);
             }
-            GUI.color = Color.white;
         }
         #endregion
         #endregion

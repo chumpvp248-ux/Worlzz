@@ -43,6 +43,7 @@ namespace Worlzz.UI
         [Header("Menu Panels")]
         [SerializeField] private GameObject mainButtonsPanel;
         [SerializeField] private GameObject showroomCarPanel;
+        [SerializeField] private GameObject infoPanel;
         [SerializeField] private GameObject joinRoomPanel;
         [SerializeField] private GameObject trackSelectPanel;
         [SerializeField] private GameObject lobbyPanel;
@@ -62,6 +63,7 @@ namespace Worlzz.UI
         [SerializeField] private Button garageButton;
         [SerializeField] private Button modeSelectButton;
         [SerializeField] private Button settingsButton;
+        [SerializeField] private Button profileButton;
         [SerializeField] private Button quitButton;
 
         [Header("Showroom Car Selector (uGUI)")]
@@ -71,6 +73,14 @@ namespace Worlzz.UI
         [SerializeField] private Button nextCarButton;
         [SerializeField] private TextMeshProUGUI showroomCarNameText;
         [SerializeField] private TextMeshProUGUI showroomDriverNameText;
+        [SerializeField] private Image showroomCarImage;
+        [SerializeField] private Image showroomDriverAvatarImage;
+        [SerializeField] private TextMeshProUGUI showroomClassBadgeText;
+        [SerializeField] private TextMeshProUGUI showroomIndexText;
+
+        [Header("Top Economy Pill")]
+        [SerializeField] private TextMeshProUGUI menuCoinsText;
+        [SerializeField] private TextMeshProUGUI menuLevelText;
 
         [Header("Join Code Modal (uGUI)")]
         [SerializeField] private TMP_InputField joinCodeInputField;
@@ -81,7 +91,7 @@ namespace Worlzz.UI
         [SerializeField] private TextMeshProUGUI joinCodeErrorText;
         [SerializeField] private TextMeshProUGUI wifiStatusText;
 
-        [Header("Two-Way Cyberpunk Lobby Modal (uGUI)")]
+        [Header("Lobby Modal (uGUI)")]
         [SerializeField] private TextMeshProUGUI lobbyRoomCodeText;
         [SerializeField] private Button lobbyCopyCodeButton;
         [SerializeField] private TextMeshProUGUI lobbyPlayerCountText;
@@ -136,6 +146,7 @@ namespace Worlzz.UI
         private bool isInLobby = false;
         private bool isLocalClientReady = false;
         private float copiedFeedbackTimer = 0f;
+        private TextMeshProUGUI lobbyChatFeedText;
 
         public bool IsInLobby => isInLobby;
 
@@ -149,6 +160,7 @@ namespace Worlzz.UI
             Instance = this;
 
             AutoWirePanels();
+            EnsureProfileAndLobbyExtensions();
             AutoWireButtons();
             EnsureBotButtonsExist();
         }
@@ -170,20 +182,35 @@ namespace Worlzz.UI
             UpdateShowroomCarUI();
             UpdateTrackDisplay();
             UpdateBotsDisplay();
+            RefreshMenuEconomyPill();
             SetStatus("Chào mừng đến với Worlzz! Chọn chế độ để bắt đầu.");
+
+            Worlzz.Progression.ProgressionManager.OnCoinsUpdated -= HandleEconomyChanged;
+            Worlzz.Progression.ProgressionManager.OnCoinsUpdated += HandleEconomyChanged;
+            Worlzz.Progression.ProgressionManager.OnXPUpdated -= HandleXPChanged;
+            Worlzz.Progression.ProgressionManager.OnXPUpdated += HandleXPChanged;
+            Worlzz.Progression.ProgressionManager.OnPlayerNameUpdated -= HandlePlayerNameUpdated;
+            Worlzz.Progression.ProgressionManager.OnPlayerNameUpdated += HandlePlayerNameUpdated;
+            Worlzz.Network.Online.OnlineRelayManager.OnJoinAttemptFinished -= HandleOnlineJoinFinished;
+            Worlzz.Network.Online.OnlineRelayManager.OnJoinAttemptFinished += HandleOnlineJoinFinished;
+            if (LobbyManager.Instance != null)
+            {
+                LobbyManager.Instance.OnLobbyChatReceived -= HandleLobbyChatReceived;
+                LobbyManager.Instance.OnLobbyChatReceived += HandleLobbyChatReceived;
+            }
 
             if (RoomCodeManager.Instance == null)
             {
                 gameObject.AddComponent<RoomCodeManager>();
             }
 
-            UpdateButtonLabel(hostButton, "1. TẠO PHÒNG (MÃ JOIN CODE)");
-            UpdateButtonLabel(joinButton, "2. NHẬP MÃ PHÒNG (JOIN CODE)");
-            UpdateButtonLabel(quickRaceButton, "3. CHƠI ĐƠN VỚI BOT (QUICK RACE)");
-            UpdateButtonLabel(modeSelectButton, "4. CHỌN CHẾ ĐỘ & GIẢI CÚP (MODES)");
-            UpdateButtonLabel(garageButton, "5. XƯỞNG & NÂNG CẤP XE (GARAGE)");
-            UpdateButtonLabel(settingsButton, "8. CÀI ĐẶT (SETTINGS)");
-            UpdateButtonLabel(quitButton, "9. THOÁT GAME");
+            UpdateButtonLabel(hostButton, "TẠO PHÒNG ĐẤU");
+            UpdateButtonLabel(joinButton, "NHẬP MÃ PHÒNG");
+            UpdateButtonLabel(quickRaceButton, "ĐUA NHANH VỚI BOT (QUICK RACE)");
+            UpdateButtonLabel(modeSelectButton, "CHẾ ĐỘ THI ĐẤU & GIẢI CÚP (MODES)");
+            UpdateButtonLabel(garageButton, "XƯỞNG ĐỘ XE & NÂNG CẤP (GARAGE)");
+            UpdateButtonLabel(settingsButton, "CÀI ĐẶT (SETTINGS)");
+            UpdateButtonLabel(quitButton, "THOÁT GAME");
 
             if (NetworkManager.Singleton != null)
             {
@@ -201,6 +228,15 @@ namespace Worlzz.UI
             if (LobbyManager.Instance != null)
             {
                 LobbyManager.Instance.OnLobbyStateChanged -= UpdateAllLobbyUIElements;
+            }
+
+            Worlzz.Progression.ProgressionManager.OnCoinsUpdated -= HandleEconomyChanged;
+            Worlzz.Progression.ProgressionManager.OnXPUpdated -= HandleXPChanged;
+            Worlzz.Progression.ProgressionManager.OnPlayerNameUpdated -= HandlePlayerNameUpdated;
+            Worlzz.Network.Online.OnlineRelayManager.OnJoinAttemptFinished -= HandleOnlineJoinFinished;
+            if (LobbyManager.Instance != null)
+            {
+                LobbyManager.Instance.OnLobbyChatReceived -= HandleLobbyChatReceived;
             }
 
             if (NetworkManager.Singleton != null)
@@ -222,7 +258,17 @@ namespace Worlzz.UI
                 copiedFeedbackTimer = 0f;
                 if (lobbyCopyCodeButton != null)
                 {
-                    UpdateButtonLabel(lobbyCopyCodeButton, "SAO CHÉP MÃ");
+                    UpdateButtonLabel(lobbyCopyCodeButton, "SAO CHÉP");
+                }
+            }
+
+            if (showroomCarImage != null && !isInLobby)
+            {
+                float hoverY = 8f + Mathf.Sin(Time.unscaledTime * 2.2f) * 5f;
+                Vector2 pos = showroomCarImage.rectTransform.anchoredPosition;
+                if (Mathf.Abs(pos.y - hoverY) > 0.05f)
+                {
+                    showroomCarImage.rectTransform.anchoredPosition = new Vector2(pos.x, hoverY);
                 }
             }
         }
@@ -239,6 +285,22 @@ namespace Worlzz.UI
             {
                 Transform t = transform.Find("ShowroomCarPanel");
                 if (t != null) showroomCarPanel = t.gameObject;
+            }
+            if (infoPanel == null)
+            {
+                Transform t = transform.Find("InfoPanel");
+                if (t != null)
+                {
+                    infoPanel = t.gameObject;
+                }
+                else
+                {
+                    Transform parentT = trackTitleText != null ? trackTitleText.transform.parent : (statusText != null ? statusText.transform.parent : null);
+                    if (parentT != null && parentT.GetComponent<Canvas>() == null)
+                    {
+                        infoPanel = parentT.gameObject;
+                    }
+                }
             }
             if (joinRoomPanel == null)
             {
@@ -267,6 +329,7 @@ namespace Worlzz.UI
                 else if (garageButton == null && bName.Contains("garage")) garageButton = btn;
                 else if (modeSelectButton == null && (bName.Contains("mode") || bName.Contains("cup") || bName.Contains("championship"))) modeSelectButton = btn;
                 else if (settingsButton == null && bName.Contains("setting")) settingsButton = btn;
+                else if (profileButton == null && bName.Contains("profile")) profileButton = btn;
                 else if (quitButton == null && bName.Contains("quit")) quitButton = btn;
             }
 
@@ -275,12 +338,12 @@ namespace Worlzz.UI
             {
                 if (prevCarButton == null)
                 {
-                    Transform t = showroomCarPanel.transform.Find("PrevCarBtn");
+                    Transform t = showroomCarPanel.transform.Find("PrevCarBtn") ?? showroomCarPanel.transform.Find("ShowroomStageBox/PrevCarBtn");
                     if (t != null) prevCarButton = t.GetComponent<Button>();
                 }
                 if (nextCarButton == null)
                 {
-                    Transform t = showroomCarPanel.transform.Find("NextCarBtn");
+                    Transform t = showroomCarPanel.transform.Find("NextCarBtn") ?? showroomCarPanel.transform.Find("ShowroomStageBox/NextCarBtn");
                     if (t != null) nextCarButton = t.GetComponent<Button>();
                 }
                 if (showroomCarNameText == null)
@@ -293,6 +356,33 @@ namespace Worlzz.UI
                     Transform t = showroomCarPanel.transform.Find("DriverNameText");
                     if (t != null) showroomDriverNameText = t.GetComponent<TextMeshProUGUI>();
                 }
+                if (showroomCarImage == null)
+                {
+                    Transform t = showroomCarPanel.transform.Find("ShowroomStageBox/ShowroomCarPreview");
+                    if (t != null) showroomCarImage = t.GetComponent<Image>();
+                }
+                if (showroomDriverAvatarImage == null)
+                {
+                    Transform t = showroomCarPanel.transform.Find("ShowroomStageBox/ShowroomDriverBadge/ShowroomDriverAvatar");
+                    if (t != null) showroomDriverAvatarImage = t.GetComponent<Image>();
+                }
+                if (showroomClassBadgeText == null)
+                {
+                    Transform t = showroomCarPanel.transform.Find("CarClassBadge/ValueText");
+                    if (t != null) showroomClassBadgeText = t.GetComponent<TextMeshProUGUI>();
+                }
+                if (showroomIndexText == null)
+                {
+                    Transform t = showroomCarPanel.transform.Find("ShowroomStageBox/CarIndexBadge");
+                    if (t != null) showroomIndexText = t.GetComponent<TextMeshProUGUI>();
+                }
+            }
+
+            Transform ecoPill = transform.Find("MenuEconomyPill");
+            if (ecoPill != null)
+            {
+                if (menuCoinsText == null) menuCoinsText = ecoPill.Find("MenuCoinsText")?.GetComponent<TextMeshProUGUI>();
+                if (menuLevelText == null) menuLevelText = ecoPill.Find("MenuLevelText")?.GetComponent<TextMeshProUGUI>();
             }
 
             // Join Room Modal
@@ -685,6 +775,7 @@ namespace Worlzz.UI
             if (garageButton != null) { garageButton.onClick.RemoveAllListeners(); garageButton.onClick.AddListener(OnGarageClicked); }
             if (modeSelectButton != null) { modeSelectButton.onClick.RemoveAllListeners(); modeSelectButton.onClick.AddListener(OnModeSelectClicked); }
             if (settingsButton != null) { settingsButton.onClick.RemoveAllListeners(); settingsButton.onClick.AddListener(OnSettingsClicked); }
+            if (profileButton != null) { profileButton.onClick.RemoveAllListeners(); profileButton.onClick.AddListener(OnProfileClicked); }
             if (quitButton != null) { quitButton.onClick.RemoveAllListeners(); quitButton.onClick.AddListener(OnQuitClicked); }
 
             // Showroom
@@ -780,21 +871,174 @@ namespace Worlzz.UI
             string carName = GetCarDisplayName(selectedCarVariant);
             string driverName = GetDriverDisplayName(selectedCarVariant);
 
-            string statSummary = selectedCarVariant switch
+            (string carClass, int speedPct, int accelPct, int turnPct, int armorPct) = selectedCarVariant switch
             {
-                0 => "DÒNG: SUPERCAR | TỐC ĐỘ: 95% | GIA TỐC: 85% | CUA: 80% | HP: 100",
-                1 => "DÒNG: SPORTS | TỐC ĐỘ: 88% | GIA TỐC: 88% | CUA: 85% | HP: 100",
-                2 => "DÒNG: AGILE BUGGY | TỐC ĐỘ: 80% | GIA TỐC: 82% | CUA: 98% | HP: 90",
-                3 => "DÒNG: MUSCLE CAR | TỐC ĐỘ: 78% | GIA TỐC: 96% | CUA: 75% | HP: 110",
-                4 => "DÒNG: DRIFTER | TỐC ĐỘ: 85% | GIA TỐC: 85% | CUA: 92% | HP: 95",
-                5 => "DÒNG: COMET | TỐC ĐỘ: 84% | GIA TỐC: 92% | CUA: 88% | HP: 85",
-                6 => "DÒNG: INTERCEPTOR | TỐC ĐỘ: 90% | GIA TỐC: 86% | CUA: 84% | HP: 105",
-                7 => "DÒNG: HEAVY TANK | TỐC ĐỘ: 74% | GIA TỐC: 80% | CUA: 70% | HP: 140",
-                _ => "CÂN BẰNG TOÀN DIỆN | TỐC ĐỘ: 85% | GIA TỐC: 85% | CUA: 85%"
+                0 => ("DÒNG: SUPERCAR", 95, 85, 80, 72),
+                1 => ("DÒNG: SPORTS COUPE", 88, 88, 85, 72),
+                2 => ("DÒNG: AGILE BUGGY", 80, 82, 98, 65),
+                3 => ("DÒNG: MUSCLE CAR", 78, 96, 75, 80),
+                4 => ("DÒNG: DRIFT SPEC", 85, 85, 92, 68),
+                5 => ("DÒNG: INTERCEPTOR", 84, 92, 88, 62),
+                6 => ("DÒNG: PRO RACER", 90, 86, 84, 76),
+                7 => ("DÒNG: HEAVY TITAN", 74, 80, 70, 100),
+                _ => ("DÒNG: ALL-ROUNDER", 85, 85, 85, 74)
             };
 
             if (showroomCarNameText != null) showroomCarNameText.text = carName.ToUpper();
-            if (showroomDriverNameText != null) showroomDriverNameText.text = $"Tài xế: {driverName}\n<color=#66DDFF><size=11>{statSummary}</size></color>";
+            if (showroomClassBadgeText != null) showroomClassBadgeText.text = carClass;
+
+            int totalCars = Mathf.Max(1, SpriteDatabase.CarCount);
+            if (showroomIndexText != null) showroomIndexText.text = $"XE {selectedCarVariant + 1} / {totalCars}";
+
+            if (showroomCarImage != null)
+            {
+                Sprite sp = GetCarSpriteByIndex(selectedCarVariant);
+                if (sp != null)
+                {
+                    showroomCarImage.sprite = sp;
+                    showroomCarImage.preserveAspect = true;
+                }
+            }
+
+            if (showroomDriverAvatarImage != null)
+            {
+                int avatarIdx = Mathf.Abs(selectedCarVariant) % Mathf.Max(1, SpriteDatabase.AvatarCount);
+                Sprite drvSpr = SpriteDatabase.GetAvatarSprite(avatarIdx, DriverMood.Idle);
+                if (drvSpr != null)
+                {
+                    showroomDriverAvatarImage.sprite = drvSpr;
+                    showroomDriverAvatarImage.preserveAspect = true;
+                }
+            }
+
+            if (showroomDriverNameText != null)
+            {
+                if (showroomCarPanel != null && showroomCarPanel.transform.Find("ShowroomSpecsCard") != null)
+                {
+                    showroomDriverNameText.text = $"Tài xế đại diện: {driverName}";
+                    Transform specsCard = showroomCarPanel.transform.Find("ShowroomSpecsCard");
+                    SetShowroomStatBar(specsCard, "StatSpeed", speedPct);
+                    SetShowroomStatBar(specsCard, "StatAccel", accelPct);
+                    SetShowroomStatBar(specsCard, "StatHandling", turnPct);
+                    SetShowroomStatBar(specsCard, "StatArmor", armorPct);
+                }
+                else
+                {
+                    showroomDriverNameText.text = $"Tài xế: {driverName} • {carClass} • Tốc độ {speedPct}%";
+                }
+            }
+        }
+
+        private static void SetShowroomStatBar(Transform specsCard, string rowName, int pct)
+        {
+            if (specsCard == null) return;
+            Transform row = specsCard.Find(rowName);
+            if (row == null) return;
+
+            Transform fillT = row.Find("Track/Fill");
+            if (fillT != null && fillT.TryGetComponent<RectTransform>(out var frt))
+            {
+                frt.anchorMax = new Vector2(Mathf.Clamp01(pct / 100f), 1f);
+            }
+            Transform valT = row.Find("StatValue");
+            if (valT != null && valT.TryGetComponent<TextMeshProUGUI>(out var tmp))
+            {
+                tmp.text = $"{pct}%";
+            }
+        }
+
+        public void RefreshMenuEconomyPill()
+        {
+            var prog = Worlzz.Progression.ProgressionManager.Instance;
+            if (prog == null) return;
+            if (menuCoinsText != null) menuCoinsText.text = $"{prog.Coins:N0} COINS";
+            if (menuLevelText != null) menuLevelText.text = $"CẤP ĐỘ {prog.PlayerLevel}";
+        }
+
+        private void HandleEconomyChanged(int _) => RefreshMenuEconomyPill();
+        private void HandleXPChanged(int _, int __) => RefreshMenuEconomyPill();
+        private void HandlePlayerNameUpdated(string _)
+        {
+            if (isInLobby)
+            {
+                if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening || NetworkManager.Singleton.IsServer)
+                    LobbyManager.Instance?.SetHostCarVariant(selectedCarVariant);
+                else
+                    LobbyManager.Instance?.SendClientUpdate(selectedCarVariant, isLocalClientReady, LobbyManager.GetLocalPlayerDisplayName());
+            }
+        }
+        private void HandleOnlineJoinFinished(bool success, string message)
+        {
+            if (!success)
+            {
+                if (joinCodeErrorText != null) joinCodeErrorText.text = message;
+                SetStatus($"<color=red>{message}</color>");
+            }
+        }
+        private void HandleLobbyChatReceived(LobbyManager.LobbyChatMessage msg)
+        {
+            if (lobbyChatFeedText == null || msg == null) return;
+            lobbyChatFeedText.text = $"<color=#78B4DC>[{msg.timestamp}]</color> <color=#FFCE2E><b>{msg.senderName}:</b></color> {msg.message}";
+        }
+
+        private void EnsureProfileAndLobbyExtensions()
+        {
+            TMP_FontAsset font = ModernUITheme.ResolveFont(transform);
+            if (profileButton == null)
+            {
+                Transform existingProf = transform.Find("ProfileBtn");
+                if (existingProf != null)
+                {
+                    profileButton = existingProf.GetComponent<Button>();
+                }
+                else
+                {
+                    profileButton = ModernUITheme.CreateModernButton(transform, "ProfileBtn",
+                        "HỒ SƠ & KỶ LỤC", new Vector2(275, 430), new Vector2(210, 52),
+                        ModernUITheme.AccentPurple, font, 14f, false, true);
+                    if (lobbyPanel != null) profileButton.transform.SetSiblingIndex(Mathf.Max(0, lobbyPanel.transform.GetSiblingIndex()));
+                }
+            }
+
+            if (lobbyPanel != null)
+            {
+                EnsureLobbyChatBarRuntime(font);
+            }
+        }
+
+        private void EnsureLobbyChatBarRuntime(TMP_FontAsset font)
+        {
+            if (lobbyPanel == null) return;
+            Transform existingBar = lobbyPanel.transform.Find("LobbyQuickChatStrip");
+            if (existingBar != null)
+            {
+                Transform txtT = existingBar.Find("LobbyChatFeedText");
+                if (txtT != null) lobbyChatFeedText = txtT.GetComponent<TextMeshProUGUI>();
+                return;
+            }
+
+            GameObject chatStrip = new GameObject("LobbyQuickChatStrip", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            chatStrip.transform.SetParent(lobbyPanel.transform, false);
+            RectTransform csRt = chatStrip.GetComponent<RectTransform>();
+            csRt.anchoredPosition = new Vector2(0f, -247f);
+            csRt.sizeDelta = new Vector2(1290f, 48f);
+            ModernUITheme.ApplyGlassCard(chatStrip, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, false, false);
+
+            lobbyChatFeedText = ModernUITheme.CreateTMP(chatStrip.transform, "LobbyChatFeedText",
+                "<color=#9FB2CE>Chat nhanh: Chọn câu bên phải để nhắn cả phòng...</color>",
+                new Vector2(-305f, 0f), new Vector2(640f, 34f), 13, Color.white, font, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            lobbyChatFeedText.textWrappingMode = TextWrappingModes.NoWrap;
+            lobbyChatFeedText.overflowMode = TextOverflowModes.Ellipsis;
+
+            string[] quickPhrases = { "Sẵn sàng!", "Đợi chút!", "Đổi map nào!", "Chúc đua vui!" };
+            float[] btnX = { 112f, 260f, 412f, 566f };
+            for (int i = 0; i < quickPhrases.Length; i++)
+            {
+                string phrase = quickPhrases[i];
+                Button qBtn = ModernUITheme.CreateModernButton(chatStrip.transform, $"QuickChatBtn_{i}",
+                    phrase, new Vector2(btnX[i], 0f), new Vector2(138f, 34f), ModernUITheme.AccentCyan, font, 12f, false, true);
+                qBtn.onClick.AddListener(() => LobbyManager.Instance?.SendLobbyQuickChat(phrase));
+            }
         }
 
         public void SetSelectedCarFromGarage(int carVariant)
@@ -832,7 +1076,7 @@ namespace Worlzz.UI
                 }
                 else
                 {
-                    LobbyManager.Instance?.SendClientUpdate(selectedCarVariant, isLocalClientReady, "Bạn");
+                    LobbyManager.Instance?.SendClientUpdate(selectedCarVariant, isLocalClientReady, LobbyManager.GetLocalPlayerDisplayName());
                 }
                 UpdateAllLobbyUIElements();
             }
@@ -857,7 +1101,7 @@ namespace Worlzz.UI
                 }
                 else
                 {
-                    LobbyManager.Instance?.SendClientUpdate(selectedCarVariant, isLocalClientReady, "Bạn");
+                    LobbyManager.Instance?.SendClientUpdate(selectedCarVariant, isLocalClientReady, LobbyManager.GetLocalPlayerDisplayName());
                 }
                 UpdateAllLobbyUIElements();
             }
@@ -912,9 +1156,15 @@ namespace Worlzz.UI
 
             if (lobbyRoomCodeText != null)
             {
+                lobbyRoomCodeText.richText = true;
+                lobbyRoomCodeText.enableAutoSizing = true;
+                lobbyRoomCodeText.fontSizeMin = 10f;
+                lobbyRoomCodeText.fontSizeMax = 18f;
+                lobbyRoomCodeText.textWrappingMode = TextWrappingModes.NoWrap;
+                lobbyRoomCodeText.overflowMode = TextOverflowModes.Ellipsis;
                 lobbyRoomCodeText.text = isHost
-                    ? $"MÃ PHÒNG (JOIN CODE): <color=#FFFF00>{code}</color>"
-                    : $"MÃ PHÒNG: <color=#FFFF00>{code}</color> | <color=#50FF50>[V] ĐÃ KẾT NỐI VỚI CHỦ PHÒNG</color>";
+                    ? $"MÃ PHÒNG: <color=#FFFF00>{code}</color>"
+                    : $"MÃ PHÒNG: <color=#FFFF00>{code}</color> • <color=#50FF50>ĐÃ KẾT NỐI</color>";
             }
 
             if (lobbyPlayerCountText != null)
@@ -928,20 +1178,32 @@ namespace Worlzz.UI
             // Bản đồ
             int trk = LobbyManager.Instance != null ? LobbyManager.Instance.selectedTrackIndex : selectedTrack;
             var trkMeta = GetTrackMetadataByMenuIndex(trk);
-            string trkTitle = $"{trkMeta.displayName} ({trkMeta.themeName})";
-            string trkNote = isHost ? "" : " <color=#A0E0FF>(Chủ phòng chọn)</color>";
-            if (lobbyTrackTitleText != null) lobbyTrackTitleText.text = $"Đường đua: <color=yellow>{trkTitle}</color>{trkNote}";
+            string trkTitle = trkMeta.displayName;
+            string trkNote = isHost ? "" : " <color=#A0E0FF>(Chủ phòng)</color>";
+            if (lobbyTrackTitleText != null)
+            {
+                lobbyTrackTitleText.richText = true;
+                lobbyTrackTitleText.enableAutoSizing = true;
+                lobbyTrackTitleText.fontSizeMin = 10f;
+                lobbyTrackTitleText.fontSizeMax = 14f;
+                lobbyTrackTitleText.textWrappingMode = TextWrappingModes.NoWrap;
+                lobbyTrackTitleText.overflowMode = TextOverflowModes.Ellipsis;
+                lobbyTrackTitleText.text = $"Đường đua: <color=yellow>{trkTitle}</color>{trkNote}";
+            }
             if (lobbyTrackButton != null) lobbyTrackButton.gameObject.SetActive(isHost);
 
             // AI Bots
             bool bots = LobbyManager.Instance != null ? LobbyManager.Instance.fillEmptyWithBots : isBotsEnabled;
-            string botStatus = bots ? "BẬT (Điền đủ 8 xe)" : "TẮT (Chỉ người chơi)";
+            string botStatus = bots ? "BẬT (Đủ 8 xe)" : "TẮT (Chỉ người)";
             string botNote = isHost ? "" : " (Chủ phòng)";
             if (lobbyBotsTitleText != null)
             {
                 lobbyBotsTitleText.richText = true;
+                lobbyBotsTitleText.enableAutoSizing = true;
+                lobbyBotsTitleText.fontSizeMin = 10f;
+                lobbyBotsTitleText.fontSizeMax = 15f;
                 lobbyBotsTitleText.textWrappingMode = TextWrappingModes.NoWrap;
-                lobbyBotsTitleText.overflowMode = TextOverflowModes.Overflow;
+                lobbyBotsTitleText.overflowMode = TextOverflowModes.Ellipsis;
                 lobbyBotsTitleText.text = $"AI Bots: {botStatus}{botNote}";
             }
             if (lobbyBotsButton != null)
@@ -974,7 +1236,7 @@ namespace Worlzz.UI
                             IsHost = true,
                             IsReady = true,
                             SelectedCarVariant = selectedCarVariant,
-                            PlayerName = "Chủ phòng (Host)"
+                            PlayerName = LobbyManager.GetLocalPlayerDisplayName()
                         };
                     }
 
@@ -1003,9 +1265,21 @@ namespace Worlzz.UI
 
                         if (sUI.titleText != null)
                         {
-                            sUI.titleText.text = pData.IsHost
-                                ? (isMe ? "[HOST] CHỦ PHÒNG <color=yellow>[BẠN]</color>" : "[HOST] CHỦ PHÒNG")
-                                : (isMe ? $"TAY ĐUA #{i + 1} <color=yellow>[BẠN]</color>" : $"TAY ĐUA #{i + 1}");
+                            sUI.titleText.textWrappingMode = TextWrappingModes.NoWrap;
+                            sUI.titleText.overflowMode = TextOverflowModes.Ellipsis;
+                            string customNick = !string.IsNullOrWhiteSpace(pData.PlayerName) ? pData.PlayerName : $"TAY ĐUA #{i + 1}";
+                            if (pData.IsHost)
+                            {
+                                sUI.titleText.text = isMe
+                                    ? $"[HOST] {customNick} <color=yellow>[BẠN]</color>"
+                                    : $"[HOST] {customNick}";
+                            }
+                            else
+                            {
+                                sUI.titleText.text = isMe
+                                    ? $"{customNick} <color=yellow>[BẠN]</color>"
+                                    : customNick;
+                            }
                         }
 
                         if (sUI.readyBadgeText != null)
@@ -1033,9 +1307,16 @@ namespace Worlzz.UI
 
                         if (sUI.slotBackground != null)
                         {
-                            sUI.slotBackground.color = isMe
-                                ? new Color(0.1f, 0.22f, 0.38f, 0.98f)
-                                : new Color(0.05f, 0.08f, 0.16f, 0.95f);
+                            Color fill = isMe
+                                ? new Color(0.09f, 0.16f, 0.28f, 0.96f)
+                                : ModernUITheme.GlassCardBg;
+                            sUI.slotBackground.color = fill;
+                            Color border = pData.IsHost
+                                ? new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.72f)
+                                : (pData.IsReady
+                                    ? new Color(ModernUITheme.AccentEmerald.r, ModernUITheme.AccentEmerald.g, ModernUITheme.AccentEmerald.b, 0.72f)
+                                    : new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.55f));
+                            ModernUITheme.SetGlassBorderColor(sUI.slotRoot, border);
                         }
                     }
                     else
@@ -1059,7 +1340,8 @@ namespace Worlzz.UI
 
                         if (sUI.slotBackground != null)
                         {
-                            sUI.slotBackground.color = new Color(0.04f, 0.06f, 0.12f, 0.85f);
+                            sUI.slotBackground.color = new Color(0.045f, 0.068f, 0.125f, 0.86f);
+                            ModernUITheme.SetGlassBorderColor(sUI.slotRoot, ModernUITheme.BorderSubtle);
                         }
                     }
                 }
@@ -1071,78 +1353,83 @@ namespace Worlzz.UI
                 lobbyMyCarText.text = GetCarDisplayName(selectedCarVariant).ToUpper();
             }
 
-            // 2. HOST CARD (Legacy)
-            int hostCar = (slots != null && slots.Count > 0) ? slots[0].SelectedCarVariant : selectedCarVariant;
-            if (hostCarNameText != null) hostCarNameText.text = GetCarDisplayName(hostCar).ToUpper();
-            if (hostDriverNameText != null) hostDriverNameText.text = $"Tài xế: {GetDriverDisplayName(hostCar)}";
-            if (hostCarImage != null)
+            // 2-3. Legacy Host/Client Card Fallback (chỉ chạy nếu Scene thiếu lưới 8 Slot nhằm tránh ghi đè text dài làm rớt dòng Slot_0..1)
+            bool hasGridSlots = lobbySlots != null && lobbySlots.Length >= 8 && lobbySlots[0] != null && lobbySlots[0].slotRoot != null;
+            if (!hasGridSlots)
             {
-                hostCarImage.sprite = GetCarSpriteByIndex(hostCar);
-                hostCarImage.preserveAspect = true;
-            }
-            if (hostReadyBadgeText != null) hostReadyBadgeText.text = "[ HOST - SẴN SÀNG ]";
-            if (hostCardTitleText != null) hostCardTitleText.text = isHost ? "[HOST] CHỦ PHÒNG <color=yellow>[BẠN]</color>" : "[HOST] CHỦ PHÒNG";
-            if (hostPrevCarButton != null) hostPrevCarButton.gameObject.SetActive(isHost);
-            if (hostNextCarButton != null) hostNextCarButton.gameObject.SetActive(isHost);
-
-            // 3. CLIENT CARD (Legacy)
-            bool hasClient = (slots != null && slots.Count > 1);
-            if (hasClient)
-            {
-                var clientSlot = slots[1];
-                int clientCar = clientSlot.SelectedCarVariant;
-
-                if (clientCarImage != null)
+                // 2. HOST CARD (Legacy)
+                int hostCar = (slots != null && slots.Count > 0) ? slots[0].SelectedCarVariant : selectedCarVariant;
+                if (hostCarNameText != null) hostCarNameText.text = GetCarDisplayName(hostCar).ToUpper();
+                if (hostDriverNameText != null) hostDriverNameText.text = $"Tài xế: {GetDriverDisplayName(hostCar)}";
+                if (hostCarImage != null)
                 {
-                    clientCarImage.gameObject.SetActive(true);
-                    clientCarImage.sprite = GetCarSpriteByIndex(clientCar);
-                    clientCarImage.preserveAspect = true;
+                    hostCarImage.sprite = GetCarSpriteByIndex(hostCar);
+                    hostCarImage.preserveAspect = true;
                 }
-                if (clientCarNameText != null)
-                {
-                    clientCarNameText.gameObject.SetActive(true);
-                    clientCarNameText.text = GetCarDisplayName(clientCar).ToUpper();
-                }
-                if (clientDriverNameText != null)
-                {
-                    clientDriverNameText.gameObject.SetActive(true);
-                    clientDriverNameText.text = $"Tài xế: {GetDriverDisplayName(clientCar)}";
-                }
-                if (clientWaitingGroup != null) clientWaitingGroup.SetActive(false);
+                if (hostReadyBadgeText != null) hostReadyBadgeText.text = "[ HOST - SẴN SÀNG ]";
+                if (hostCardTitleText != null) hostCardTitleText.text = isHost ? "[HOST] CHỦ PHÒNG <color=yellow>[BẠN]</color>" : "[HOST] CHỦ PHÒNG";
+                if (hostPrevCarButton != null) hostPrevCarButton.gameObject.SetActive(isHost);
+                if (hostNextCarButton != null) hostNextCarButton.gameObject.SetActive(isHost);
 
-                if (clientReadyBadgeText != null)
+                // 3. CLIENT CARD (Legacy)
+                bool hasClient = (slots != null && slots.Count > 1);
+                if (hasClient)
                 {
-                    if (clientSlot.IsReady)
+                    var clientSlot = slots[1];
+                    int clientCar = clientSlot.SelectedCarVariant;
+
+                    if (clientCarImage != null)
                     {
-                        clientReadyBadgeText.text = "[ V - ĐÃ SẴN SÀNG ]";
-                        clientReadyBadgeText.color = Color.green;
+                        clientCarImage.gameObject.SetActive(true);
+                        clientCarImage.sprite = GetCarSpriteByIndex(clientCar);
+                        clientCarImage.preserveAspect = true;
                     }
-                    else
+                    if (clientCarNameText != null)
                     {
-                        clientReadyBadgeText.text = "[ ... ĐANG CHỌN XE / CHƯA SẴN SÀNG ]";
-                        clientReadyBadgeText.color = new Color(1f, 0.65f, 0.2f);
+                        clientCarNameText.gameObject.SetActive(true);
+                        clientCarNameText.text = GetCarDisplayName(clientCar).ToUpper();
                     }
+                    if (clientDriverNameText != null)
+                    {
+                        clientDriverNameText.gameObject.SetActive(true);
+                        clientDriverNameText.text = $"Tài xế: {GetDriverDisplayName(clientCar)}";
+                    }
+                    if (clientWaitingGroup != null) clientWaitingGroup.SetActive(false);
+
+                    if (clientReadyBadgeText != null)
+                    {
+                        if (clientSlot.IsReady)
+                        {
+                            clientReadyBadgeText.text = "[ V - ĐÃ SẴN SÀNG ]";
+                            clientReadyBadgeText.color = Color.green;
+                        }
+                        else
+                        {
+                            clientReadyBadgeText.text = "[ ... ĐANG CHỌN XE ]";
+                            clientReadyBadgeText.color = new Color(1f, 0.65f, 0.2f);
+                        }
+                    }
+
+                    if (clientCardTitleText != null) clientCardTitleText.text = isHost ? "TAY ĐUA 2" : "TAY ĐUA 2 <color=yellow>[BẠN]</color>";
+                    if (clientPrevCarButton != null) clientPrevCarButton.gameObject.SetActive(!isHost);
+                    if (clientNextCarButton != null) clientNextCarButton.gameObject.SetActive(!isHost);
                 }
-
-                if (clientCardTitleText != null) clientCardTitleText.text = isHost ? "TAY ĐUA 2" : "TAY ĐUA 2 <color=yellow>[BẠN]</color>";
-                if (clientPrevCarButton != null) clientPrevCarButton.gameObject.SetActive(!isHost);
-                if (clientNextCarButton != null) clientNextCarButton.gameObject.SetActive(!isHost);
-            }
-            else
-            {
-                if (clientCarImage != null) clientCarImage.gameObject.SetActive(false);
-                if (clientCarNameText != null) clientCarNameText.gameObject.SetActive(false);
-                if (clientDriverNameText != null) clientDriverNameText.gameObject.SetActive(false);
-                if (clientWaitingGroup != null) clientWaitingGroup.SetActive(true);
-
-                if (clientReadyBadgeText != null)
+                else
                 {
-                    clientReadyBadgeText.text = "[ - CHỜ NGƯỜI CHƠI THAM GIA... - ]";
-                    clientReadyBadgeText.color = Color.gray;
+                    if (clientCarImage != null) clientCarImage.gameObject.SetActive(false);
+                    if (clientCarNameText != null) clientCarNameText.gameObject.SetActive(false);
+                    if (clientDriverNameText != null) clientDriverNameText.gameObject.SetActive(false);
+                    if (clientWaitingGroup != null) clientWaitingGroup.SetActive(true);
+
+                    if (clientReadyBadgeText != null)
+                    {
+                        clientReadyBadgeText.text = "[ - CHỜ NGƯỜI CHƠI - ]";
+                        clientReadyBadgeText.color = Color.gray;
+                    }
+                    if (clientCardTitleText != null) clientCardTitleText.text = "TAY ĐUA 2 (ĐANG TRỐNG)";
+                    if (clientPrevCarButton != null) clientPrevCarButton.gameObject.SetActive(false);
+                    if (clientNextCarButton != null) clientNextCarButton.gameObject.SetActive(false);
                 }
-                if (clientCardTitleText != null) clientCardTitleText.text = "TAY ĐUA 2 (ĐANG TRỐNG)";
-                if (clientPrevCarButton != null) clientPrevCarButton.gameObject.SetActive(false);
-                if (clientNextCarButton != null) clientNextCarButton.gameObject.SetActive(false);
             }
 
             // 4. FOOTER ACTIONS
@@ -1160,19 +1447,22 @@ namespace Worlzz.UI
                 {
                     if (allReady)
                     {
-                        if (txt != null) txt.text = $"BẮT ĐẦU ĐUA ({pCount}/8 TAY ĐUA ĐÃ SẴN SÀNG)!";
-                        if (img != null) img.color = new Color(0.18f, 0.85f, 0.35f);
+                        if (txt != null) txt.text = $"BẮT ĐẦU ĐUA ({pCount}/8 SẴN SÀNG)!";
+                        if (img != null) img.color = new Color(0.14f, 0.58f, 0.34f, 0.96f);
+                        ModernUITheme.SetGlassBorderColor(startMatchButton.gameObject, ModernUITheme.AccentEmerald);
                     }
                     else
                     {
-                        if (txt != null) txt.text = "ĐANG CHỜ CÁC TAY ĐUA SẴN SÀNG... (BẤM ĐỂ ÉP VÀO)";
-                        if (img != null) img.color = new Color(1f, 0.75f, 0.2f);
+                        if (txt != null) txt.text = "CHỜ TAY ĐUA SẴN SÀNG (ÉP VÀO)";
+                        if (img != null) img.color = new Color(0.55f, 0.35f, 0.10f, 0.96f);
+                        ModernUITheme.SetGlassBorderColor(startMatchButton.gameObject, ModernUITheme.AccentOrange);
                     }
                 }
                 else
                 {
-                    if (txt != null) txt.text = "BẮT ĐẦU VỚI AI BOTS (ĐIỀN ĐỦ 8 XE)";
-                    if (img != null) img.color = new Color(0.18f, 0.85f, 0.95f);
+                    if (txt != null) txt.text = "BẮT ĐẦU VỚI AI BOTS (8 XE)";
+                    if (img != null) img.color = new Color(0.14f, 0.56f, 0.36f, 0.96f);
+                    ModernUITheme.SetGlassBorderColor(startMatchButton.gameObject, ModernUITheme.AccentEmerald);
                 }
             }
 
@@ -1185,12 +1475,14 @@ namespace Worlzz.UI
                 if (!isLocalClientReady)
                 {
                     if (txt != null) txt.text = "BẤM ĐỂ SẴN SÀNG (READY)";
-                    if (img != null) img.color = new Color(0.18f, 0.85f, 0.35f);
+                    if (img != null) img.color = new Color(0.14f, 0.56f, 0.36f, 0.96f);
+                    ModernUITheme.SetGlassBorderColor(clientReadyButton.gameObject, ModernUITheme.AccentEmerald);
                 }
                 else
                 {
                     if (txt != null) txt.text = "HỦY SẴN SÀNG (CHỌN LẠI XE)";
-                    if (img != null) img.color = new Color(1f, 0.5f, 0.2f);
+                    if (img != null) img.color = new Color(0.55f, 0.30f, 0.10f, 0.96f);
+                    ModernUITheme.SetGlassBorderColor(clientReadyButton.gameObject, ModernUITheme.AccentOrange);
                 }
             }
 
@@ -1208,7 +1500,7 @@ namespace Worlzz.UI
         public void ShowLobbyView(bool showLobby)
         {
             isInLobby = showLobby;
-            if (lobbyPanel == null || mainButtonsPanel == null || showroomCarPanel == null)
+            if (lobbyPanel == null || mainButtonsPanel == null || showroomCarPanel == null || infoPanel == null)
             {
                 AutoWirePanels();
             }
@@ -1216,18 +1508,29 @@ namespace Worlzz.UI
             if (mainButtonsPanel != null) mainButtonsPanel.SetActive(!showLobby);
             if (showroomCarPanel != null) showroomCarPanel.SetActive(!showLobby);
             if (showroomCarTransform != null) showroomCarTransform.gameObject.SetActive(!showLobby);
+            if (infoPanel != null) infoPanel.SetActive(!showLobby);
             if (trackTitleText != null) trackTitleText.gameObject.SetActive(!showLobby);
             if (trackTitleLegacyText != null) trackTitleLegacyText.gameObject.SetActive(!showLobby);
             if (statusText != null) statusText.gameObject.SetActive(!showLobby);
             if (statusLegacyText != null) statusLegacyText.gameObject.SetActive(!showLobby);
             if (joinRoomPanel != null) joinRoomPanel.SetActive(false);
 
+            if (showLobby)
+            {
+                if (GarageUI.Instance != null && GarageUI.Instance.IsOpen) GarageUI.Instance.CloseGarage();
+                if (GameModeSelectUI.Instance != null && GameModeSelectUI.Instance.IsOpen) GameModeSelectUI.Instance.CloseModal();
+                if (ProfileAndLeaderboardUI.Instance != null && ProfileAndLeaderboardUI.Instance.IsOpen) ProfileAndLeaderboardUI.Instance.CloseProfile();
+                if (SettingsMenuUI.Instance != null && SettingsMenuUI.Instance.IsOpen()) SettingsMenuUI.Instance.Close();
+            }
+
             if (lobbyPanel != null)
             {
                 lobbyPanel.SetActive(showLobby);
                 if (showLobby)
                 {
+                    lobbyPanel.transform.SetAsLastSibling();
                     AutoWirePanels();
+                    EnsureProfileAndLobbyExtensions();
                     AutoWireButtons();
                     BindAllButtonListeners();
 
@@ -1239,7 +1542,7 @@ namespace Worlzz.UI
                     else
                     {
                         isLocalClientReady = false;
-                        LobbyManager.Instance?.SendClientUpdate(selectedCarVariant, false, "Bạn");
+                        LobbyManager.Instance?.SendClientUpdate(selectedCarVariant, false, LobbyManager.GetLocalPlayerDisplayName());
                     }
 
                     UpdateAllLobbyUIElements();
@@ -1249,27 +1552,37 @@ namespace Worlzz.UI
 
         public void ShowJoinRoomView(bool showJoin)
         {
-            if (joinRoomPanel == null || mainButtonsPanel == null)
+            if (joinRoomPanel == null || mainButtonsPanel == null || infoPanel == null)
             {
                 AutoWirePanels();
             }
             if (mainButtonsPanel != null) mainButtonsPanel.SetActive(!showJoin);
             if (showroomCarPanel != null) showroomCarPanel.SetActive(!showJoin);
             if (showroomCarTransform != null) showroomCarTransform.gameObject.SetActive(!showJoin);
+            if (infoPanel != null) infoPanel.SetActive(!showJoin);
             if (trackTitleText != null) trackTitleText.gameObject.SetActive(!showJoin);
             if (trackTitleLegacyText != null) trackTitleLegacyText.gameObject.SetActive(!showJoin);
             if (statusText != null) statusText.gameObject.SetActive(!showJoin);
             if (statusLegacyText != null) statusLegacyText.gameObject.SetActive(!showJoin);
             if (lobbyPanel != null) lobbyPanel.SetActive(false);
 
+            if (showJoin)
+            {
+                if (GarageUI.Instance != null && GarageUI.Instance.IsOpen) GarageUI.Instance.CloseGarage();
+                if (GameModeSelectUI.Instance != null && GameModeSelectUI.Instance.IsOpen) GameModeSelectUI.Instance.CloseModal();
+                if (ProfileAndLeaderboardUI.Instance != null && ProfileAndLeaderboardUI.Instance.IsOpen) ProfileAndLeaderboardUI.Instance.CloseProfile();
+                if (SettingsMenuUI.Instance != null && SettingsMenuUI.Instance.IsOpen()) SettingsMenuUI.Instance.Close();
+            }
+
             if (joinRoomPanel != null)
             {
                 joinRoomPanel.SetActive(showJoin);
                 if (showJoin)
                 {
+                    joinRoomPanel.transform.SetAsLastSibling();
                     if (joinCodeInputField != null) joinCodeInputField.text = string.Empty;
                     if (joinCodeErrorText != null) joinCodeErrorText.text = string.Empty;
-                    if (wifiStatusText != null) wifiStatusText.text = "🔍 Đang quét phòng tự động trên Wi-Fi / LAN...";
+                    if (wifiStatusText != null) wifiStatusText.text = "Đang quét phòng tự động trên Wi-Fi / LAN...";
                     WifiNetworkDiscovery.Instance?.StartListening();
                 }
             }
@@ -1339,7 +1652,11 @@ namespace Worlzz.UI
             ApplyTransportSettings();
 
             isBotsEnabled = true;
-            if (LobbyManager.Instance != null) LobbyManager.Instance.fillEmptyWithBots = true;
+            if (LobbyManager.Instance != null)
+            {
+                LobbyManager.Instance.isMatchStarted = false;
+                LobbyManager.Instance.fillEmptyWithBots = true;
+            }
             if (GameSceneLoader.Instance != null) GameSceneLoader.Instance.FillEmptySlotsWithBots = true;
 
             TryStartHostSafe(out _);
@@ -1419,7 +1736,7 @@ namespace Worlzz.UI
 
         public void OnRefreshWifiClicked()
         {
-            if (wifiStatusText != null) wifiStatusText.text = "🔄 Đang quét lại mạng Wi-Fi...";
+            if (wifiStatusText != null) wifiStatusText.text = "Đang quét lại mạng Wi-Fi...";
             WifiNetworkDiscovery.Instance?.StartListening();
         }
 
@@ -1480,7 +1797,7 @@ namespace Worlzz.UI
             copiedFeedbackTimer = Time.unscaledTime + 2.5f;
             if (lobbyCopyCodeButton != null)
             {
-                UpdateButtonLabel(lobbyCopyCodeButton, "✅ ĐÃ SAO CHÉP!");
+                UpdateButtonLabel(lobbyCopyCodeButton, "ĐÃ SAO CHÉP!");
             }
         }
 
@@ -1578,7 +1895,11 @@ namespace Worlzz.UI
             ApplyTransportSettings();
 
             isBotsEnabled = fillBots;
-            if (LobbyManager.Instance != null) LobbyManager.Instance.fillEmptyWithBots = fillBots;
+            if (LobbyManager.Instance != null)
+            {
+                LobbyManager.Instance.isMatchStarted = false;
+                LobbyManager.Instance.fillEmptyWithBots = fillBots;
+            }
             if (GameSceneLoader.Instance != null) GameSceneLoader.Instance.FillEmptySlotsWithBots = fillBots;
 
             TryStartHostSafe(out _);
@@ -1629,6 +1950,19 @@ namespace Worlzz.UI
             }
         }
 
+        public void OnProfileClicked()
+        {
+            ProfileAndLeaderboardUI prof = ProfileAndLeaderboardUI.Instance != null
+                ? ProfileAndLeaderboardUI.Instance
+                : GetComponent<ProfileAndLeaderboardUI>();
+            if (prof == null)
+            {
+                prof = gameObject.AddComponent<ProfileAndLeaderboardUI>();
+            }
+            prof?.OpenProfile();
+            SetStatus("Đã mở Hồ sơ Tay đua & Bảng kỷ lục 10 đường đua.");
+        }
+
         public void OnQuitClicked()
         {
             Debug.Log("[MainMenuUI] Thoát game.");
@@ -1642,7 +1976,11 @@ namespace Worlzz.UI
         {
             isInLobby = false;
             WifiNetworkDiscovery.Instance?.StopAllDiscovery();
-            LobbyManager.Instance?.UnregisterNetworkMessages();
+            if (LobbyManager.Instance != null)
+            {
+                LobbyManager.Instance.isMatchStarted = false;
+                LobbyManager.Instance.UnregisterNetworkMessages();
+            }
 
             if (NetworkManager.Singleton != null)
             {
@@ -1697,7 +2035,7 @@ namespace Worlzz.UI
                 SetStatus("<color=green>Đã vào phòng chờ thành công!</color>");
                 ShowLobbyView(true);
                 isLocalClientReady = false;
-                LobbyManager.Instance?.SendClientUpdate(selectedCarVariant, false, "Bạn");
+                LobbyManager.Instance?.SendClientUpdate(selectedCarVariant, false, LobbyManager.GetLocalPlayerDisplayName());
             }
             UpdateAllLobbyUIElements();
         }
@@ -1732,22 +2070,20 @@ namespace Worlzz.UI
             if (trackTitleText != null) trackTitleText.text = trackName;
             if (trackTitleLegacyText != null) trackTitleLegacyText.text = trackName;
 
-            string btnLabel = $"6. ĐỔI BẢN ĐỒ ({selectedTrack + 1}/10: {meta.displayName.ToUpper()})";
+            string btnLabel = $"BẢN ĐỒ: {meta.displayName.ToUpper()} ({selectedTrack + 1}/10)";
 
             UpdateButtonLabel(trackButton, btnLabel);
         }
 
         private void UpdateBotsDisplay()
         {
-            string botText = isBotsEnabled
-                ? "7. AI BOTS: BẬT (TỰ ĐIỀN ĐỦ 8 XE)"
-                : "7. AI BOTS: TẮT (CHỈ NGƯỜI CHƠI)";
+            string botText = isBotsEnabled ? "AI BOTS: BẬT" : "AI BOTS: TẮT";
 
-            Color botColor = isBotsEnabled
-                ? new Color(0.15f, 0.82f, 0.85f)
-                : new Color(0.45f, 0.48f, 0.55f);
+            Color accent = isBotsEnabled
+                ? ModernUITheme.AccentCyan
+                : new Color(0.45f, 0.50f, 0.60f);
 
-            UpdateButtonFull(botToggleButton, botText, botColor);
+            UpdateButtonGlassAccent(botToggleButton, botText, accent, isBotsEnabled);
         }
 
         private void UpdateButtonLabel(Button btn, string label)
@@ -1755,20 +2091,29 @@ namespace Worlzz.UI
             if (btn == null) return;
             var txt = btn.GetComponentInChildren<UnityEngine.UI.Text>();
             if (txt != null) txt.text = label;
+            Transform labelT = btn.transform.Find("Text");
+            if (labelT != null && labelT.TryGetComponent<TextMeshProUGUI>(out var exactTmp))
+            {
+                exactTmp.text = label;
+                return;
+            }
             var tmp = btn.GetComponentInChildren<TextMeshProUGUI>();
             if (tmp != null) tmp.text = label;
         }
 
-        private void UpdateButtonFull(Button btn, string label, Color color)
+        private void UpdateButtonGlassAccent(Button btn, string label, Color accentColor, bool isEnabledState)
         {
             if (btn == null) return;
-            var img = btn.GetComponent<Image>();
-            if (img != null) img.color = color;
+            UpdateButtonLabel(btn, label);
 
-            var txt = btn.GetComponentInChildren<UnityEngine.UI.Text>();
-            if (txt != null) txt.text = label;
-            var tmp = btn.GetComponentInChildren<TextMeshProUGUI>();
-            if (tmp != null) tmp.text = label;
+            var img = btn.GetComponent<Image>();
+            if (img != null)
+            {
+                img.color = isEnabledState
+                    ? new Color(0.08f, 0.14f, 0.24f, 0.96f)
+                    : new Color(0.06f, 0.08f, 0.14f, 0.90f);
+            }
+            ModernUITheme.SetGlassBorderColor(btn.gameObject, new Color(accentColor.r, accentColor.g, accentColor.b, isEnabledState ? 0.65f : 0.30f));
         }
 
         private void ApplyTransportSettings()

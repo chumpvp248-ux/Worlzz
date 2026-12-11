@@ -72,11 +72,14 @@ namespace Worlzz.GameModes
         {
             if (IsArenaActive && !IsMatchFinished)
             {
-                TimeRemaining -= Time.deltaTime;
-                if (TimeRemaining <= 0f)
+                if (Worlzz.Race.RaceManager.Instance == null || Worlzz.Race.RaceManager.Instance.CanDrive)
                 {
-                    TimeRemaining = 0f;
-                    FinishArenaMatch();
+                    TimeRemaining -= Time.deltaTime;
+                    if (TimeRemaining <= 0f)
+                    {
+                        TimeRemaining = 0f;
+                        FinishArenaMatch();
+                    }
                 }
             }
         }
@@ -96,7 +99,7 @@ namespace Worlzz.GameModes
             }
 
             // Tăng tốc độ hồi sinh ItemBox lên 3 giây
-            var spawners = UnityEngine.Object.FindObjectsByType<ItemBoxSpawner>(FindObjectsSortMode.None);
+            var spawners = UnityEngine.Object.FindObjectsByType<ItemBoxSpawner>();
             foreach (var spawner in spawners)
             {
                 spawner.RespawnDuration = 3.0f;
@@ -145,6 +148,17 @@ namespace Worlzz.GameModes
                 }
             }
 
+            // Nếu tất cả người chơi thật (không tính AI) đều đã bị loại trong trận đánh đơn với Bot -> kết thúc ngay tránh kẹt chờ
+            bool anyHumanAlive = false;
+            foreach (var c in combatants)
+            {
+                if (c.clientId < 100UL && !c.isEliminated)
+                {
+                    anyHumanAlive = true;
+                    break;
+                }
+            }
+
             // Kiểm tra xem chỉ còn 1 người sống sót không
             int aliveCount = 0;
             ArenaCombatant lastSurvivor = null;
@@ -157,7 +171,7 @@ namespace Worlzz.GameModes
                 }
             }
 
-            if (aliveCount <= 1 && lastSurvivor != null)
+            if ((aliveCount <= 1 && lastSurvivor != null) || !anyHumanAlive)
             {
                 FinishArenaMatch(lastSurvivor);
             }

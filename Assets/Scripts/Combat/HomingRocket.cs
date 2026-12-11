@@ -60,6 +60,12 @@ namespace Worlzz.Combat
             launcherGameObject = launcherObj;
         }
 
+        public void SetTargetForTest(ulong targetId, Transform targetTransform)
+        {
+            offlineTargetId = targetId;
+            currentTarget = targetTransform;
+        }
+
         public void EnsureComponents()
         {
             SetupRocketTrail();

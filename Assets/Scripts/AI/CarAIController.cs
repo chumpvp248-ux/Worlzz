@@ -132,6 +132,30 @@ namespace Worlzz.AI
             carHealth = GetComponent<CarHealthAndCombat>();
             progressTracker = GetComponent<RaceProgressTracker>();
             netObject = GetComponent<NetworkObject>();
+            if (carHealth != null)
+            {
+                carHealth.OnRespawned -= HandleBotRespawned;
+                carHealth.OnRespawned += HandleBotRespawned;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (carHealth != null)
+            {
+                carHealth.OnRespawned -= HandleBotRespawned;
+            }
+        }
+
+        private void HandleBotRespawned()
+        {
+            FindTrackWaypointsIfNeeded();
+            if (trackWaypoints != null && trackWaypoints.WaypointCount > 0)
+            {
+                currentWaypointIndex = trackWaypoints.GetClosestWaypointIndex(transform.position);
+            }
+            isUnstuckActive = false;
+            stuckTimer = 0f;
         }
 
         private void OnEnable()
@@ -150,6 +174,12 @@ namespace Worlzz.AI
             {
                 currentWaypointIndex = trackWaypoints.GetClosestWaypointIndex(transform.position);
             }
+
+            // Tạo cá tính lái riêng cho từng Bot dựa trên EffectiveRacerId (tránh đoàn AI chạy giống hệt nhau)
+            ulong id = carHealth != null ? carHealth.EffectiveRacerId : 101UL;
+            int seed = (int)(id % 7);
+            skillFactor = Mathf.Clamp(0.88f + seed * 0.02f, 0.85f, 1.0f);
+            lookaheadRatio = Mathf.Clamp(0.20f + seed * 0.015f, 0.18f, 0.34f);
         }
 
         private void Update()
@@ -451,13 +481,18 @@ namespace Worlzz.AI
                 // Bỏ qua các collider thuộc chính xe này
                 if (hit.collider.transform.IsChildOf(transform)) continue;
 
-                // Bỏ qua Checkpoint đường đua (Trigger kiểm tra vòng đua)
-                if (hit.collider.GetComponent<TrackCheckpoint>() != null) continue;
+                // Bỏ qua các trigger không phải chướng ngại vật (Checkpoint, ItemBox, SpeedBoostPad, Coin, OffRoad) để Bot chủ động ăn Boost & Xu
+                if (hit.collider.isTrigger)
+                {
+                    bool isDangerTrigger = hit.collider.GetComponent<OilSlick>() != null
+                        || hit.collider.GetComponent<Worlzz.Environment.ToxicChemicalPuddle>() != null
+                        || hit.collider.GetComponent<Worlzz.Environment.MovingHazard>() != null
+                        || hit.collider.GetComponent<Worlzz.Environment.TrainTriggerProxy>() != null
+                        || hit.collider.GetComponent<Worlzz.Environment.TrainCrossingHazard>() != null;
+                    if (!isDangerTrigger) continue;
+                }
 
-                // Bỏ qua Hộp quà (Xe bot muốn nhặt quà chứ không cần né)
-                if (hit.collider.GetComponent<ItemBoxSpawner>() != null) continue;
-
-                // Đây là vật cản hợp lệ (Tường, xe khác, bẫy dầu, chướng ngại vật)
+                // Đây là vật cản hợp lệ (Tường, xe khác, bẫy dầu, hóa chất, tàu hỏa)
                 return hit;
             }
 
@@ -481,9 +516,9 @@ namespace Worlzz.AI
             // 1. Phản xạ phòng thủ khẩn cấp khi có tên lửa tầm nhiệt địch bám sát phía sau
             if (IsIncomingMissileThreat())
             {
-                if (currentItem == ItemType.OilSlick)
+                if (currentItem == ItemType.Shield || currentItem == ItemType.EmpShockwave || currentItem == ItemType.OilSlick)
                 {
-                    weaponController.TriggerUseItem(); // Thả dầu chặn nổ tên lửa ngay sau đuôi
+                    weaponController.TriggerUseItem(); // Kích hoạt Khiên / EMP phá tên lửa hoặc Thả dầu đánh chặn
                     return;
                 }
                 else if (currentItem == ItemType.Nitro || currentItem == ItemType.Star)
@@ -524,7 +559,36 @@ namespace Worlzz.AI
                         weaponController.TriggerUseItem();
                     }
                     break;
+
+                case ItemType.Shield:
+                    // Bật Khiên phòng thủ khi có xe áp sát hoặc máu dưới 65%
+                    if ((carHealth != null && carHealth.CurrentHealth < 65) || IsEnemyCarTailgating())
+                    {
+                        weaponController.TriggerUseItem();
+                    }
+                    break;
+
+                case ItemType.EmpShockwave:
+                    if (CountNearbyRivalCars(13.5f) >= 1)
+                    {
+                        weaponController.TriggerUseItem();
+                    }
+                    break;
             }
+        }
+
+        private int CountNearbyRivalCars(float radius)
+        {
+            int count = 0;
+            var allCars = CarHealthAndCombat.AllCars;
+            Vector2 myPos = transform.position;
+            for (int i = 0; i < allCars.Count; i++)
+            {
+                var c = allCars[i];
+                if (c == null || c.gameObject == gameObject || c.IsDead) continue;
+                if (Vector2.Distance(myPos, c.transform.position) <= radius) count++;
+            }
+            return count;
         }
 
         /// <summary>

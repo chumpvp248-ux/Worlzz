@@ -66,6 +66,8 @@ namespace Worlzz.Network
 
         private bool isDead;
         private float respawnTimer;
+        private float clientRespawnFallbackElapsed = 0f;
+        private bool isBattleArenaEliminated = false;
         private bool isInvulnerable = false;
         private Vector3 lastDeathPosition;
         private Coroutine invulnerabilityCoroutine;
@@ -84,6 +86,20 @@ namespace Worlzz.Network
 
         private int offlineHealth = 100;
         private ulong offlineRacerId = ulong.MaxValue;
+
+        [Tooltip("Khiên năng lượng chặn 1 phát sát thương hoặc tên lửa.")]
+        public NetworkVariable<bool> networkShieldActive = new NetworkVariable<bool>(
+            false,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server
+        );
+        private bool offlineShieldActive = false;
+        private float shieldTimer = 0f;
+        private SpriteRenderer shieldHaloRenderer;
+        private static Sprite s_SharedShieldHaloSprite;
+
+        public bool IsShieldActive => (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? networkShieldActive.Value : offlineShieldActive;
+        public float ShieldTimeRemaining => IsShieldActive ? Mathf.Max(0f, shieldTimer) : 0f;
 
         [Tooltip("ID Tay đua đồng bộ mạng (0..99 cho Người chơi, 101+ cho AI Bots).")]
         public NetworkVariable<ulong> networkRacerId = new NetworkVariable<ulong>(
@@ -218,6 +234,114 @@ namespace Worlzz.Network
                 }
                 ClearAllTrailsSafe();
             }
+
+            UpdateShieldVisualAndTimer(Time.fixedDeltaTime);
+        }
+
+        public void ActivateShield(float duration = 8.0f)
+        {
+            shieldTimer = Mathf.Max(shieldTimer, duration);
+            bool isNet = IsSpawned && NetworkManager != null && NetworkManager.IsListening;
+            if (isNet)
+            {
+                if (IsServer) networkShieldActive.Value = true;
+            }
+            else
+            {
+                offlineShieldActive = true;
+            }
+            EnsureShieldHaloVisual();
+            if (shieldHaloRenderer != null) shieldHaloRenderer.gameObject.SetActive(true);
+            Worlzz.Audio.AudioManager.Instance?.PlayShieldActivate(transform.position);
+        }
+
+        private void ConsumeShield()
+        {
+            shieldTimer = 0f;
+            bool isNet = IsSpawned && NetworkManager != null && NetworkManager.IsListening;
+            if (isNet)
+            {
+                if (IsServer) networkShieldActive.Value = false;
+            }
+            else
+            {
+                offlineShieldActive = false;
+            }
+            if (shieldHaloRenderer != null) shieldHaloRenderer.gameObject.SetActive(false);
+            Worlzz.Audio.AudioManager.Instance?.PlayShieldBlock(transform.position);
+            Worlzz.Gameplay.RaceStyleAndComboSystem.SpawnWorldPopup(transform.position + Vector3.up * 0.8f, "SHIELD CHẶN ĐÒN!", new Color(0.2f, 0.92f, 1f), 1.15f);
+        }
+
+        private void UpdateShieldVisualAndTimer(float dt)
+        {
+            bool active = IsShieldActive;
+            if (active && shieldTimer > 0f)
+            {
+                bool isServerAuth = !(IsSpawned && NetworkManager != null && NetworkManager.IsListening) || IsServer;
+                if (isServerAuth)
+                {
+                    shieldTimer -= dt;
+                    if (shieldTimer <= 0f)
+                    {
+                        shieldTimer = 0f;
+                        if (IsSpawned && NetworkManager != null && NetworkManager.IsListening) networkShieldActive.Value = false;
+                        else offlineShieldActive = false;
+                        active = false;
+                    }
+                }
+            }
+
+            if (active)
+            {
+                EnsureShieldHaloVisual();
+                if (shieldHaloRenderer != null)
+                {
+                    if (!shieldHaloRenderer.gameObject.activeSelf) shieldHaloRenderer.gameObject.SetActive(true);
+                    float pulse = 1.0f + Mathf.Sin(Time.time * 8f) * 0.08f;
+                    shieldHaloRenderer.transform.localScale = new Vector3(pulse * 1.45f, pulse * 1.45f, 1f);
+                    shieldHaloRenderer.color = new Color(0.15f, 0.90f, 1f, 0.45f + Mathf.Sin(Time.time * 10f) * 0.15f);
+                }
+            }
+            else if (shieldHaloRenderer != null && shieldHaloRenderer.gameObject.activeSelf)
+            {
+                shieldHaloRenderer.gameObject.SetActive(false);
+            }
+        }
+
+        private void EnsureShieldHaloVisual()
+        {
+            if (shieldHaloRenderer != null) return;
+            GameObject halo = new GameObject("Shield_Halo");
+            halo.transform.SetParent(transform, false);
+            halo.transform.localPosition = Vector3.zero;
+            shieldHaloRenderer = halo.AddComponent<SpriteRenderer>();
+            shieldHaloRenderer.sprite = GetSharedShieldHaloSprite();
+            shieldHaloRenderer.sortingOrder = 12;
+            halo.SetActive(false);
+        }
+
+        private static Sprite GetSharedShieldHaloSprite()
+        {
+            if (s_SharedShieldHaloSprite != null) return s_SharedShieldHaloSprite;
+            int size = 64;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            float r = size * 0.44f;
+            Vector2 c = new Vector2((size - 1) * 0.5f, (size - 1) * 0.5f);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dist = Vector2.Distance(new Vector2(x, y), c);
+                    float rim = Mathf.Clamp01(1f - Mathf.Abs(dist - r) / 4.5f);
+                    float fill = dist < r ? 0.25f * (dist / r) : 0f;
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(rim + fill)));
+                }
+            }
+            tex.Apply(false, false);
+            tex.hideFlags = HideFlags.DontSave;
+            s_SharedShieldHaloSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+            s_SharedShieldHaloSprite.hideFlags = HideFlags.DontSave;
+            return s_SharedShieldHaloSprite;
         }
 
         public void EnsureComponents()
@@ -225,15 +349,20 @@ namespace Worlzz.Network
             if (carController == null) carController = GetComponent<TopDownCarController>();
             if (rb == null) rb = GetComponent<Rigidbody2D>();
             if (carColliders == null) carColliders = GetComponentsInChildren<Collider2D>();
-            if (carRenderers == null) carRenderers = GetComponentsInChildren<SpriteRenderer>();
+            if (carRenderers == null) carRenderers = Worlzz.Car.CarVisuals.GetCarBodyRenderers(gameObject);
         }
 
         public void ResetHealthOffline()
         {
             EnsureComponents();
+            if (!AllCars.Contains(this)) AllCars.Add(this);
             StopInvulnerability();
             offlineHealth = maxHealth;
             isDead = false;
+            isBattleArenaEliminated = false;
+            shieldTimer = 0f;
+            offlineShieldActive = false;
+            if (shieldHaloRenderer != null) shieldHaloRenderer.gameObject.SetActive(false);
             if (carController != null)
             {
                 carController.ResetPhysics();
@@ -374,9 +503,13 @@ namespace Worlzz.Network
                     finalDamage = Mathf.RoundToInt(baseDamage * flankVictimDamageRatio);
                 }
             }
-            // Va chạm với tường hoặc chướng ngại vật tĩnh
+            // Va chạm với tường hoặc chướng ngại vật tĩnh (không tự gây sát thương khi tông vỡ thùng gỗ)
             else
             {
+                if (collision.gameObject.GetComponentInParent<Worlzz.Environment.DestructibleCrate>() != null)
+                {
+                    return;
+                }
                 finalDamage = Mathf.RoundToInt(baseDamage * obstacleDamageRatio);
             }
 
@@ -423,6 +556,21 @@ namespace Worlzz.Network
                         return;
                     }
                 }
+            }
+
+            // Nếu đang bật Khiên năng lượng (Shield): Chặn đứng 100% sát thương!
+            if (IsShieldActive && damage > 0)
+            {
+                ConsumeShield();
+                if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+                {
+                    PlayDamageFeedbackClientRpc(10);
+                }
+                else
+                {
+                    Worlzz.Camera.SmoothFollowCamera2D.TriggerShake(0.35f);
+                }
+                return;
             }
 
             // Áp dụng giảm sát thương từ Giáp bọc thép
@@ -479,7 +627,19 @@ namespace Worlzz.Network
 
             lastDeathPosition = transform.position;
             respawnTimer = hasOverrideRespawnPose ? 1.25f : respawnDelay;
+            clientRespawnFallbackElapsed = 0f;
+            isBattleArenaEliminated = false;
+
             StopInvulnerability();
+
+            bool isNet = IsSpawned && NetworkManager != null && NetworkManager.IsListening;
+            bool isServerAuth = isNet ? IsServer : true;
+
+            // Tắt Khiên năng lượng khi xe phát nổ
+            shieldTimer = 0f;
+            if (isNet && isServerAuth) networkShieldActive.Value = false;
+            else offlineShieldActive = false;
+            if (shieldHaloRenderer != null) shieldHaloRenderer.gameObject.SetActive(false);
 
             EnsureComponents();
             ClearAllTrailsSafe();
@@ -500,51 +660,66 @@ namespace Worlzz.Network
             SetRenderersActive(false);
 
             ulong victimRacerId = EffectiveRacerId;
-            bool isNet = IsSpawned && NetworkManager != null && NetworkManager.IsListening;
-            bool isServerAuth = isNet ? IsServer : true;
 
             if (isServerAuth && Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
             {
-                Worlzz.GameModes.BattleArenaManager.Instance.OnCarDestroyed(victimRacerId, killerClientId);
-            }
-
-            if (isNet)
-            {
-                // Thông báo Client phát hiệu ứng nổ và ẩn xe
-                ExplodeClientRpc(transform.position, killerClientId);
-
-                if (killerClientId != ulong.MaxValue && killerClientId != victimRacerId)
+                try
                 {
-                    OnPlayerKilledPlayer?.Invoke(victimRacerId, killerClientId);
+                    Worlzz.GameModes.BattleArenaManager.Instance.OnCarDestroyed(victimRacerId, killerClientId);
                 }
+                catch (Exception ex) { Debug.LogWarning($"[Combat] Arena OnCarDestroyed error: {ex.Message}"); }
             }
-            else
+
+            // Rớt 3 Đồng Xu thưởng trên đường đua tại vị trí nổ xe
+            if (Application.isPlaying)
             {
-                if (explosionPrefab != null)
+                try
                 {
-                    Instantiate(explosionPrefab, transform.position, Quaternion.identity);
+                    Worlzz.Gameplay.RaceStyleAndComboSystem.SpawnBurstCoins(transform.position, 3);
+                }
+                catch (Exception ex) { Debug.LogWarning($"[Combat] SpawnBurstCoins error: {ex.Message}"); }
+            }
+
+            try
+            {
+                if (isNet)
+                {
+                    ExplodeClientRpc(transform.position, killerClientId);
+                    if (killerClientId != ulong.MaxValue && killerClientId != victimRacerId)
+                    {
+                        OnPlayerKilledPlayer?.Invoke(victimRacerId, killerClientId);
+                    }
                 }
                 else
                 {
-                    GameObject defaultExplosion = new GameObject("VehicleExplosionVFX");
-                    defaultExplosion.transform.position = transform.position;
-                    defaultExplosion.AddComponent<Worlzz.VFX.VehicleExplosionVFX>();
-                }
+                    SpawnLocalExplosionVisual(transform.position);
+                    OnDied?.Invoke(killerClientId);
 
-                Worlzz.Audio.AudioManager.Instance?.PlayExplosion(transform.position);
-                OnDied?.Invoke(killerClientId);
-
-                if (killerClientId != ulong.MaxValue && killerClientId != victimRacerId)
-                {
-                    OnPlayerKilledPlayer?.Invoke(victimRacerId, killerClientId);
+                    if (killerClientId != ulong.MaxValue && killerClientId != victimRacerId)
+                    {
+                        OnPlayerKilledPlayer?.Invoke(victimRacerId, killerClientId);
+                    }
                 }
             }
-
-            // Bắt đầu đếm ngược hồi sinh (trừ khi đã bị loại khỏi Đấu trường Battle Arena)
-            if (Application.isPlaying && isActiveAndEnabled)
+            catch (Exception ex)
             {
-                StartCoroutine(RespawnRoutine());
+                Debug.LogWarning($"[Combat] Non-fatal VFX/Event error during Die: {ex.Message}");
             }
+        }
+
+        private void SpawnLocalExplosionVisual(Vector3 pos)
+        {
+            if (explosionPrefab != null)
+            {
+                Instantiate(explosionPrefab, pos, Quaternion.identity);
+            }
+            else if (Application.isPlaying)
+            {
+                GameObject defaultExplosion = new GameObject("VehicleExplosionVFX");
+                defaultExplosion.transform.position = pos;
+                defaultExplosion.AddComponent<Worlzz.VFX.VehicleExplosionVFX>();
+            }
+            Worlzz.Audio.AudioManager.Instance?.PlayExplosion(pos);
         }
 
         [ClientRpc]
@@ -552,27 +727,22 @@ namespace Worlzz.Network
         {
             isDead = true;
             respawnTimer = hasOverrideRespawnPose ? 1.25f : respawnDelay;
+            clientRespawnFallbackElapsed = 0f;
             ClearAllTrailsSafe();
 
             // Ẩn hiển thị thân xe
             SetRenderersActive(false);
+            if (shieldHaloRenderer != null) shieldHaloRenderer.gameObject.SetActive(false);
 
-            // Sinh hiệu ứng nổ và âm thanh vụn nổ
-            if (explosionPrefab != null)
+            try
             {
-                Instantiate(explosionPrefab, explosionPos, Quaternion.identity);
+                SpawnLocalExplosionVisual(explosionPos);
+                OnDied?.Invoke(killerClientId);
             }
-            else
+            catch (Exception ex)
             {
-                // Fallback: Tự động khởi tạo VehicleExplosionVFX nếu chưa kéo prefab trong Inspector
-                GameObject defaultExplosion = new GameObject("VehicleExplosionVFX");
-                defaultExplosion.transform.position = explosionPos;
-                defaultExplosion.AddComponent<Worlzz.VFX.VehicleExplosionVFX>();
+                Debug.LogWarning($"[Combat] ExplodeClientRpc error: {ex.Message}");
             }
-
-            Worlzz.Audio.AudioManager.Instance?.PlayExplosion(explosionPos);
-
-            OnDied?.Invoke(killerClientId);
         }
 
         /// <summary>
@@ -613,21 +783,8 @@ namespace Worlzz.Network
             ResetHealthOffline();
         }
 
-        private IEnumerator RespawnRoutine()
+        private void CompleteRespawnInternal()
         {
-            float waitDuration = hasOverrideRespawnPose ? 1.25f : respawnDelay;
-            yield return new WaitForSeconds(waitDuration);
-
-            // Trong Đấu Trường Sinh Tử (Battle Arena): Nếu xe đã hết 3 mạng hoặc trận đã kết thúc -> không hồi sinh
-            if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
-            {
-                if (Worlzz.GameModes.BattleArenaManager.Instance.IsCombatantEliminated(EffectiveRacerId) ||
-                    Worlzz.GameModes.BattleArenaManager.Instance.IsMatchFinished)
-                {
-                    yield break;
-                }
-            }
-
             // Tìm vị trí hồi sinh: ưu tiên đoạn đường cũ hợp lệ (nếu bị nổ do đi ra khỏi đường đua)
             Vector3 respawnPos;
             Quaternion respawnRot;
@@ -655,14 +812,16 @@ namespace Worlzz.Network
                 respawnRot = transform.rotation;
             }
 
-            // Đặt lại máu đầy
+            // Đặt lại máu đầy và trạng thái sống trước khi teleport để tránh HUD kẹt 0.0s
             offlineHealth = maxHealth;
-            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening && IsServer)
             {
                 currentHealth.Value = maxHealth;
             }
-            OnHealthChanged?.Invoke(maxHealth, maxHealth);
             isDead = false;
+            respawnTimer = 0f;
+            clientRespawnFallbackElapsed = 0f;
+            OnHealthChanged?.Invoke(maxHealth, maxHealth);
 
             // Kích hoạt lại vật lý và dịch chuyển tức thời cả Transform + Rigidbody2D + NetworkTransform
             EnsureComponents();
@@ -677,12 +836,11 @@ namespace Worlzz.Network
             SetRenderersActive(true);
             RestoreRenderersAlpha();
 
-            // Bắt đầu 2 giây nhấp nháy bất tử trên Server
+            // Bắt đầu 2 giây nhấp nháy bất tử trên Server/Offline
             StartInvulnerability(invulnerabilityDuration);
 
             if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
             {
-                // Đồng bộ phục hồi lại trên tất cả Client
                 RespawnClientRpc(respawnPos, respawnRot);
             }
             else
@@ -723,7 +881,7 @@ namespace Worlzz.Network
         public void StartInvulnerability(float duration)
         {
             StopInvulnerability();
-            if (gameObject.activeInHierarchy)
+            if (Application.isPlaying && gameObject.activeInHierarchy)
             {
                 invulnerabilityCoroutine = StartCoroutine(InvulnerabilityRoutine(duration));
             }
@@ -811,61 +969,65 @@ namespace Worlzz.Network
 
         private void Update()
         {
-            if (isDead && respawnTimer > 0f)
-            {
-                respawnTimer -= Time.deltaTime;
-            }
+            TickDeadRespawn(Time.deltaTime);
         }
 
-        #region HUD Hiển Thị Máu Trực Quan
-        [Header("Debug IMGUI Overlay")]
-        [SerializeField] private bool showDebugGUI = false;
-
-        private void OnGUI()
+        public void AdvanceRespawnTimerForTest(float deltaSeconds)
         {
-            if (!showDebugGUI) return;
+            TickDeadRespawn(deltaSeconds);
+        }
 
-            // Chỉ vẽ thanh máu nổi trên màn hình của người sở hữu xe này
-            if (!IsSpawned || !IsOwner) return;
+        private void TickDeadRespawn(float dt)
+        {
+            if (!isDead) return;
 
-            float width = 220f;
-            float height = 24f;
-            float x = (Screen.width - width) / 2f;
-            float y = Screen.height - 70f;
-
-            // Nền thanh máu
-            GUI.Box(new Rect(x - 5, y - 25, width + 10, height + 40), string.Empty);
-
-            if (!isDead)
+            if (respawnTimer > 0f)
             {
-                float healthRatio = Mathf.Clamp01((float)currentHealth.Value / maxHealth);
+                respawnTimer = Mathf.Max(0f, respawnTimer - dt);
+            }
 
-                if (isInvulnerable)
+            if (respawnTimer > 0f) return;
+
+            bool isNet = IsSpawned && NetworkManager != null && NetworkManager.IsListening;
+            bool isServerAuth = isNet ? IsServer : true;
+
+            if (isServerAuth)
+            {
+                if (isBattleArenaEliminated) return;
+
+                if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
                 {
-                    GUI.color = Color.cyan;
-                    GUI.DrawTexture(new Rect(x, y, width * healthRatio, height), Texture2D.whiteTexture);
-                    GUI.color = Color.white;
-                    GUI.Label(new Rect(x, y - 22, width, 20), $"<b>🛡️ BẤT TỬ (SHIELD 2S) | HP: {currentHealth.Value} / {maxHealth}</b>");
+                    if (Worlzz.GameModes.BattleArenaManager.Instance.IsCombatantEliminated(EffectiveRacerId) ||
+                        Worlzz.GameModes.BattleArenaManager.Instance.IsMatchFinished)
+                    {
+                        isBattleArenaEliminated = true;
+                        return;
+                    }
                 }
-                else
-                {
-                    // Màu máu đổi từ Xanh lá -> Vàng -> Đỏ
-                    Color hpColor = Color.Lerp(Color.red, Color.green, healthRatio);
-                    GUI.color = hpColor;
 
-                    GUI.DrawTexture(new Rect(x, y, width * healthRatio, height), Texture2D.whiteTexture);
-                    GUI.color = Color.white;
-
-                    GUI.Label(new Rect(x, y - 22, width, 20), $"<b>GIÁP XE (HP): {currentHealth.Value} / {maxHealth}</b>");
-                }
+                CompleteRespawnInternal();
             }
             else
             {
-                GUI.color = Color.red;
-                GUI.Label(new Rect(x, y - 10, width, 30), $"<size=15><b>XE ĐÃ BỊ HỦY! HỒI SINH TRONG {Mathf.CeilToInt(respawnTimer)}s...</b></size>");
-                GUI.color = Color.white;
+                // Watchdog bảo vệ Client trong trường hợp gói RPC hồi sinh từ Host/Server bị trễ hoặc rớt kết nối
+                clientRespawnFallbackElapsed += dt;
+                if (clientRespawnFallbackElapsed >= 2.0f)
+                {
+                    clientRespawnFallbackElapsed = 0f;
+                    isDead = false;
+                    offlineHealth = maxHealth;
+                    EnsureComponents();
+                    SetCollidersActive(true);
+                    SetRenderersActive(true);
+                    RestoreRenderersAlpha();
+                    if (carController != null)
+                    {
+                        carController.ResetPhysics();
+                        carController.enabled = true;
+                    }
+                    OnRespawned?.Invoke();
+                }
             }
         }
-        #endregion
     }
 }

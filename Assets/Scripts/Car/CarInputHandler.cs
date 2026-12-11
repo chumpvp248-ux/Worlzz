@@ -6,8 +6,8 @@ using UnityEngine.InputSystem;
 namespace Worlzz.Car
 {
     /// <summary>
-    /// Component thu thập input từ người chơi cục bộ (Bàn phím + Tay cầm Gamepad) và chuyển cho TopDownCarController.
-    /// Khi chạy trong Multiplayer NGO, tự động phối hợp với NetworkCarController để tránh đè input và đồng bộ kỹ năng Zing Speed lên Server.
+    /// Component thu thập input từ người chơi cục bộ (Bàn phím + Tay cầm Gamepad + Cảm ứng Touch UI) và chuyển cho TopDownCarController.
+    /// Khi chạy trong Multiplayer NGO, tự động phối hợp với NetworkCarController để tránh đè input và đồng bộ kỹ năng lên Server.
     /// </summary>
     [RequireComponent(typeof(TopDownCarController))]
     public class CarInputHandler : MonoBehaviour
@@ -18,6 +18,33 @@ namespace Worlzz.Car
         private Worlzz.Network.NetworkCarController networkCar;
 
         private bool prevGamepadThrottleHeld = false;
+
+        // Virtual Touch / On-Screen Arcade Controls (cập nhật bởi PlayerHUDController mỗi frame nếu Touch Mode bật)
+        public static float VirtualSteerX { get; set; }
+        public static float VirtualThrottleY { get; set; }
+        public static bool VirtualHandbrake { get; set; }
+        private static bool pendingVirtualJetTap = false;
+        private static bool pendingVirtualN2O = false;
+        private static bool pendingVirtualWeapon = false;
+
+        public static void QueueVirtualJetTap() => pendingVirtualJetTap = true;
+        public static void QueueVirtualN2O() => pendingVirtualN2O = true;
+        public static void QueueVirtualWeaponUse() => pendingVirtualWeapon = true;
+        public static bool ConsumeVirtualWeaponUse()
+        {
+            if (!pendingVirtualWeapon) return false;
+            pendingVirtualWeapon = false;
+            return true;
+        }
+        public static void ResetVirtualInputs()
+        {
+            VirtualSteerX = 0f;
+            VirtualThrottleY = 0f;
+            VirtualHandbrake = false;
+            pendingVirtualJetTap = false;
+            pendingVirtualN2O = false;
+            pendingVirtualWeapon = false;
+        }
 
         private void Awake()
         {
@@ -78,7 +105,7 @@ namespace Worlzz.Car
                 carController.SetInput(input, handbrake);
             }
 
-            // Zing Speed: Nhấp W / F / Trigger để kích hoạt Tiểu Phun & Double Jet (W-W)
+            // Nhấp W / F / Trigger để kích hoạt Tiểu Phun & Double Jet (W-W)
             if (jetTapPressed && carController.IsDoubleJetWindowOpen)
             {
                 if (isNetworked && networkCar != null)
@@ -91,7 +118,7 @@ namespace Worlzz.Car
                 }
             }
 
-            // Zing Speed: Bấm E / Ctrl / N / Gamepad Y/RB để bung Bình Khí N2O Đỏ
+            // Bấm E / Ctrl / N / Gamepad Y/RB để bung Bình Khí N2O Đỏ
             if (n2oActivatePressed)
             {
                 if (isNetworked && networkCar != null)
@@ -106,6 +133,14 @@ namespace Worlzz.Car
         }
 
         public void ReadCombinedControls(out Vector2 input, out bool handbrake, out bool jetTapPressed, out bool n2oActivatePressed)
+        {
+            SampleCombinedControls(out input, out handbrake, out jetTapPressed, out n2oActivatePressed, ref prevGamepadThrottleHeld);
+        }
+
+        /// <summary>
+        /// Thu thập input Bàn phím + Tay cầm + Cảm ứng dùng chung cho Offline và Multiplayer (NetworkCarController).
+        /// </summary>
+        public static void SampleCombinedControls(out Vector2 input, out bool handbrake, out bool jetTapPressed, out bool n2oActivatePressed, ref bool prevGamepadThrottleHeld, bool consumeTransientTriggers = true)
         {
             input = Vector2.zero;
             handbrake = false;
@@ -150,7 +185,7 @@ namespace Worlzz.Car
                 float lt = Gamepad.current.leftTrigger.ReadValue();
                 if (rt > 0.1f) input.y = Mathf.Clamp(input.y + rt, -1f, 1f);
                 if (lt > 0.1f) input.y = Mathf.Clamp(input.y - lt, -1f, 1f);
-                if (Gamepad.current.buttonSouth.isPressed) input.y = 1f; // A/Cross cũng hỗ trợ ga kiểu Mario Kart
+                if (Gamepad.current.buttonSouth.isPressed) input.y = 1f; // A/Cross cũng hỗ trợ ga
 
                 if (Gamepad.current.buttonWest.isPressed || Gamepad.current.leftShoulder.isPressed)
                 {
@@ -174,7 +209,8 @@ namespace Worlzz.Car
                 prevGamepadThrottleHeld = false;
             }
 #endif
-            // Fallback đọc Legacy Input nếu InputSystem chưa nhận phím (khi Game View chưa bấm lấy focus)
+#if !ENABLE_INPUT_SYSTEM || ENABLE_LEGACY_INPUT_MANAGER
+            // Fallback đọc Legacy Input chỉ khi Legacy Input Manager được bật trong Player Settings
             if (input == Vector2.zero && !handbrake && !jetTapPressed && !n2oActivatePressed)
             {
                 try
@@ -200,6 +236,20 @@ namespace Worlzz.Car
                     }
                 }
                 catch { }
+            }
+#endif
+            if (Mathf.Abs(VirtualSteerX) > 0.01f) input.x = Mathf.Clamp(input.x + VirtualSteerX, -1f, 1f);
+            if (Mathf.Abs(VirtualThrottleY) > 0.01f) input.y = Mathf.Clamp(input.y + VirtualThrottleY, -1f, 1f);
+            if (VirtualHandbrake) handbrake = true;
+            if (pendingVirtualJetTap)
+            {
+                jetTapPressed = true;
+                if (consumeTransientTriggers) pendingVirtualJetTap = false;
+            }
+            if (pendingVirtualN2O)
+            {
+                n2oActivatePressed = true;
+                if (consumeTransientTriggers) pendingVirtualN2O = false;
             }
         }
     }

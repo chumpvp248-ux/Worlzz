@@ -3,7 +3,6 @@ using UnityEngine.UI;
 using Worlzz.Car;
 using Worlzz.Network;
 using Worlzz.Race;
-using Worlzz.VFX;
 
 namespace Worlzz.Camera
 {
@@ -17,8 +16,7 @@ namespace Worlzz.Camera
     ///   1. Dynamic Dutch Tilt: Nghiêng góc máy theo lực quán tính khi bẻ lái và drift (-2.4° đến +2.4°).
     ///   2. Nitro Zoom Punch: Giật lùi camera đàn hồi khi kích hoạt Nitro, tạo cảm giác xe xé gió lao đi.
     ///   3. Screen Vignette & Glow: Viền tối điện ảnh khi chạy nhanh, viền sáng xanh Cyan khi Nitro, chớp đỏ khi mất máu/nguy cấp.
-    ///   4. Tự động liên kết hiệu ứng SpeedLinesVFX.
-    ///   5. Cinematic Intro Dolly: Lướt sà camera xuống xe khi đếm ngược xuất phát 3-2-1.
+    ///   4. Cinematic Intro Dolly: Lướt sà camera xuống xe khi đếm ngược xuất phát 3-2-1.
     /// </summary>
     public enum CameraRotationMode
     {
@@ -80,7 +78,6 @@ namespace Worlzz.Camera
         [SerializeField] private float punchRecoverySpeed = 2.8f;
 
         [Header("5. Camera Shake (Trauma System)")]
-        [SerializeField] private float maxShakeAngle = 4.0f;
         [SerializeField] private float maxShakeOffset = 0.6f;
         [SerializeField] private float traumaDecayRate = 1.4f;
 
@@ -96,7 +93,6 @@ namespace Worlzz.Camera
         private UnityEngine.Camera cam;
         private TopDownCarController carController;
         private CarHealthAndCombat carHealth;
-        private SpeedLinesVFX speedLines;
         private Vector3 currentVelocity;
         private float currentTrauma = 0f;
         private float noiseTime = 0f;
@@ -106,6 +102,55 @@ namespace Worlzz.Camera
         private float currentFollowAngleZ = 0f;
         private float followAngleVelocity = 0f;
         private Rigidbody2D targetRb;
+        private Coroutine hitstopCoroutine;
+
+        /// <summary>
+        /// Hiệu ứng dừng khung hình chớp nhoáng (Micro-Hitstop) kiểu Mini Motor Racing / Smashy Road khi va chạm mạnh hoặc nổ xe.
+        /// Chỉ kích hoạt khi chạy đơn Offline để đảm bảo đồng bộ mạng Netcode tuyệt đối.
+        /// </summary>
+        public static void TriggerHitstop(float unscaledDuration = 0.036f, float slowTimeScale = 0.25f)
+        {
+            if (Instance == null || !Application.isPlaying) return;
+            bool isNet = Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening;
+            if (isNet) return;
+
+            // Không can thiệp nếu người chơi đang mở Pause Menu (timeScale == 0)
+            if (Worlzz.UI.PlayerHUDController.Instance != null && Worlzz.UI.PlayerHUDController.Instance.IsPaused) return;
+            if (Time.timeScale < 0.5f) return;
+
+            Instance.StartHitstopInternal(unscaledDuration, slowTimeScale);
+        }
+
+        private void StartHitstopInternal(float unscaledDuration, float slowTimeScale)
+        {
+            if (hitstopCoroutine != null) StopCoroutine(hitstopCoroutine);
+            hitstopCoroutine = StartCoroutine(HitstopRoutine(unscaledDuration, slowTimeScale));
+        }
+
+        private System.Collections.IEnumerator HitstopRoutine(float unscaledDuration, float slowTimeScale)
+        {
+            Time.timeScale = Mathf.Clamp(slowTimeScale, 0.1f, 0.8f);
+            yield return new WaitForSecondsRealtime(Mathf.Clamp(unscaledDuration, 0.01f, 0.12f));
+
+            if (Worlzz.UI.PlayerHUDController.Instance == null || !Worlzz.UI.PlayerHUDController.Instance.IsPaused)
+            {
+                Time.timeScale = 1.0f;
+            }
+            hitstopCoroutine = null;
+        }
+
+        private void OnDisable()
+        {
+            if (hitstopCoroutine != null)
+            {
+                StopCoroutine(hitstopCoroutine);
+                hitstopCoroutine = null;
+                if (Worlzz.UI.PlayerHUDController.Instance == null || !Worlzz.UI.PlayerHUDController.Instance.IsPaused)
+                {
+                    Time.timeScale = 1.0f;
+                }
+            }
+        }
 
         public CameraRotationMode RotationMode => rotationMode;
 
@@ -173,12 +218,6 @@ namespace Worlzz.Camera
                 rotateWithCar = (rotationMode != CameraRotationMode.FixedTopDown);
             }
 
-            // Gỡ bỏ hoàn toàn hiệu ứng tia gió (SpeedLinesVFX) chạy trên màn hình để tránh gây rối mắt
-            var existingSpeedLines = GetComponent<SpeedLinesVFX>();
-            if (existingSpeedLines != null)
-            {
-                Destroy(existingSpeedLines);
-            }
             SetupCinematicVignetteOverlay();
         }
 
@@ -269,48 +308,10 @@ namespace Worlzz.Camera
         public void FindLocalPlayerCar()
         {
             if (target != null) return;
-
-            // TH1: Tìm trong mạng Netcode for GameObjects
-            if (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
+            TopDownCarController foundCar = TopDownCarController.FindLocalPlayerCar();
+            if (foundCar != null)
             {
-                ulong localId = Unity.Netcode.NetworkManager.Singleton.LocalClientId;
-                NetworkCarController[] cars = FindObjectsByType<NetworkCarController>(FindObjectsSortMode.None);
-                for (int i = 0; i < cars.Length; i++)
-                {
-                    NetworkCarController carNet = cars[i];
-                    if (carNet == null) continue;
-
-                    if (!carNet.IsOwner && carNet.OwnerClientId != localId) continue;
-                    if (carNet.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) continue;
-
-                    SetTarget(
-                        carNet.transform,
-                        carNet.GetComponent<TopDownCarController>(),
-                        carNet.GetComponent<CarHealthAndCombat>()
-                    );
-                    return;
-                }
-            }
-
-            // TH2: Fallback khi test chế độ Singleplayer hoặc test nhanh không bật Netcode
-            TopDownCarController[] offlineCars = FindObjectsByType<TopDownCarController>(FindObjectsSortMode.None);
-            for (int i = 0; i < offlineCars.Length; i++)
-            {
-                TopDownCarController offlineCar = offlineCars[i];
-                if (offlineCar == null) continue;
-                if (offlineCar.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) continue;
-
-                if (offlineCar.TryGetComponent<Unity.Netcode.NetworkObject>(out var netObj) && netObj.IsSpawned)
-                {
-                    if (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening && !netObj.IsOwner) continue;
-                }
-
-                SetTarget(
-                    offlineCar.transform,
-                    offlineCar,
-                    offlineCar.GetComponent<CarHealthAndCombat>()
-                );
-                return;
+                SetTarget(foundCar.transform, foundCar, foundCar.GetComponent<CarHealthAndCombat>());
             }
         }
 
@@ -330,11 +331,6 @@ namespace Worlzz.Camera
             {
                 lastHealth = carHealth.CurrentHealth;
                 carHealth.OnHealthChanged += HandleHealthChanged;
-            }
-
-            if (speedLines != null && carController != null)
-            {
-                speedLines.BindCar(carController);
             }
 
             // Lập tức nhảy tới vị trí và góc hướng của xe để tránh giật camera khi mới spawn
@@ -404,10 +400,10 @@ namespace Worlzz.Camera
             float speedRatio = Mathf.Clamp01(carController.CurrentSpeed / 22f);
             float baseTargetOrtho = Mathf.Lerp(minOrthoSize, maxOrthoSize, speedRatio) + currentPunchOffset;
 
-            // 3. Xử lý Cinematic Intro Dolly khi đếm ngược 3-2-1
-            if (RaceManager.Instance != null && RaceManager.Instance.currentMatchState.Value == MatchState.Countdown)
+            // 3. Xử lý Cinematic Intro Dolly khi đếm ngược 3-2-1 (cả Offline & Netcode)
+            if (RaceManager.Instance != null && RaceManager.Instance.CurrentState == MatchState.Countdown)
             {
-                float cd = Mathf.Clamp01(RaceManager.Instance.countdownTimer.Value / 3.0f);
+                float cd = Mathf.Clamp01(RaceManager.Instance.CountdownTimer / 3.0f);
                 // Lúc bắt đầu (cd = 1): cam mở rộng 15.0f. Đến GO! (cd = 0): cam sà xuống 8.5f
                 float dollySize = Mathf.Lerp(minOrthoSize, introDollyStartSize, cd);
                 baseTargetOrtho = Mathf.Max(baseTargetOrtho, dollySize);
@@ -557,7 +553,7 @@ namespace Worlzz.Camera
         {
             if (target == null) return;
 
-            if (carHealth != null && carHealth.OwnerClientId == victimId)
+            if (carHealth != null && carHealth.EffectiveRacerId == victimId)
             {
                 damageFlashTimer = 0.9f;
                 AddTrauma(0.85f);

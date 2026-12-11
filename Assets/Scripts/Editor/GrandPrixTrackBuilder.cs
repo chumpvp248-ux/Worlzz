@@ -59,9 +59,9 @@ namespace Worlzz.Editor
 
         private static void CheckAndBuild()
         {
-            if (!SessionState.GetBool("GrandPrixTrackBuilt_V5", false) && !EditorApplication.isPlayingOrWillChangePlaymode)
+            if (!SessionState.GetBool("GrandPrixTrackBuilt_V7", false) && !EditorApplication.isPlayingOrWillChangePlaymode)
             {
-                SessionState.SetBool("GrandPrixTrackBuilt_V5", true);
+                SessionState.SetBool("GrandPrixTrackBuilt_V7", true);
                 BuildGrandPrixScene();
             }
         }
@@ -100,7 +100,6 @@ namespace Worlzz.Editor
         }
         #endregion
 
-        [MenuItem("Worlzz/🏎️ Build Grand Prix Map (Main Sprites Pack)")]
         public static void BuildGrandPrixScene()
         {
             Debug.Log("[GrandPrixTrackBuilder] Bắt đầu khởi dựng Bản đồ Grand Prix Circuit từ Sprites chính Mini Pixel Pack 2...");
@@ -166,18 +165,21 @@ namespace Worlzz.Editor
             // 6. Nhóm Môi trường
             GameObject envRoot = new GameObject("TrackEnvironment");
 
-            // Mặt sân cỏ nền (Grass Turf Backdrop)
+            // Mặt sân cỏ nền (Grass Turf Backdrop - Tiled crisp texture, no blurry pixel stretch)
             GameObject bgObj = new GameObject("Background_Grass");
             bgObj.transform.SetParent(envRoot.transform, false);
             var bgSr = bgObj.AddComponent<SpriteRenderer>();
             bgSr.sprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_GrassBackdrop.png");
+            bgSr.drawMode = SpriteDrawMode.Tiled;
+            bgSr.tileMode = SpriteTileMode.Continuous;
+            bgSr.size = new Vector2(360f, 260f);
             bgSr.sortingOrder = -30;
             bgObj.transform.position = new Vector3(0f, 6f, 1f);
-            bgObj.transform.localScale = new Vector3(255f, 165f, 1f);
+            bgObj.transform.localScale = Vector3.one;
 
             // 7. Tọa độ Tim đường đua & Tạo đường đua (Road, Curbs, Sand)
             Vector3[] controlPoints = GetGrandPrixControlPoints();
-            Vector3[] splinePoints = GenerateSmoothCatmullRomLoop(controlPoints, 4);
+            Vector3[] splinePoints = GenerateSmoothCatmullRomLoop(controlPoints, 8);
 
             CreateGrandPrixRoadVisuals(envRoot.transform, splinePoints);
 
@@ -282,6 +284,14 @@ namespace Worlzz.Editor
             // 15. Tường bao chống văng xe khỏi bản đồ (Map Boundaries)
             CreateMapBoundaries(envRoot.transform);
 
+            // 16. Gắn HUD & Màn hình Tổng kết PostRace Canvas chuẩn (đồng bộ nút Chơi lại / Tiếp tục / Thoát ra Menu)
+            GameObject rowPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PREFABS_DIR}/PostRaceRow.prefab");
+            GameObject kfPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PREFABS_DIR}/KillFeedItem.prefab");
+            if (rowPrefab != null)
+            {
+                WorlzzAutoSetup.CreateInGameHUDAndPostRaceCanvas(raceMgrObj, rowPrefab, kfPrefab);
+            }
+
             // Lưu Scene
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -293,38 +303,93 @@ namespace Worlzz.Editor
         #region 1. Procedural Texture Generation for Track Surfaces
         public static void GenerateProceduralGrandPrixSprites()
         {
-            // A. Nền cỏ xanh lá phong cách pixel art tự nhiên (#5C7C1E)
-            CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_GrassBackdrop.png", 64, 64, (x, y) =>
+            // A. Nền cỏ sân vận động 2 tông cắt sọc mịn (128x128 Tiled)
+            CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_GrassBackdrop.png", 128, 128, (x, y) =>
             {
-                int noise = ((x * 17 + y * 31) ^ (x * y * 7)) % 100;
-                float r = 0.36f + (noise * 0.0004f);
-                float g = 0.49f + (noise * 0.0006f);
-                float b = 0.12f + (noise * 0.0003f);
-                return new Color(r, g, b, 1f);
-            });
+                bool mowedStripe = ((x / 32) % 2) == 0;
+                int hash = ((x * 73 + y * 139) ^ (x * y * 17)) & 255;
+                float n = (hash / 255f - 0.5f) * 0.045f;
+                float r = (mowedStripe ? 0.25f : 0.29f) + n * 0.6f;
+                float g = (mowedStripe ? 0.48f : 0.54f) + n;
+                float b = (mowedStripe ? 0.13f : 0.15f) + n * 0.4f;
+                if ((hash % 47) == 0 && (x % 7 == 0))
+                {
+                    g += 0.06f;
+                }
+                return new Color(Mathf.Clamp01(r), Mathf.Clamp01(g), Mathf.Clamp01(b), 1f);
+            }, FilterMode.Bilinear, TextureWrapMode.Repeat);
 
-            // B. Mặt đường nhựa Asphalt hạt mịn pixel art (#303338)
-            CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_AsphaltTile.png", 32, 32, (x, y) =>
+            // B. Mặt đường nhựa Asphalt hạt mịn chất lượng cao (128x128)
+            CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_AsphaltTile.png", 128, 128, (x, y) =>
             {
-                int n = ((x * 13 + y * 29) ^ (x * 7)) % 40;
-                float val = 0.20f + (n * 0.001f);
-                return new Color(val, val + 0.01f, val + 0.02f, 1f);
-            });
+                int hash = ((x * 37 + y * 91) ^ (x * y * 13)) & 255;
+                float grain = (hash / 255f - 0.5f) * 0.045f;
+                // Dải vệt lốp mờ tự nhiên ở 2 làn xe (y ~ 32 & 96)
+                float laneDist = Mathf.Min(Mathf.Abs(y - 34f), Mathf.Abs(y - 94f));
+                float rubberWear = Mathf.Clamp01(1f - laneDist / 20f) * 0.03f;
+                float val = 0.21f + grain - rubberWear;
+                return new Color(val, val + 0.008f, val + 0.018f, 1f);
+            }, FilterMode.Bilinear, TextureWrapMode.Repeat);
 
-            // C. Gờ giảm tốc sọc đỏ trắng (Red/White Curbs) 32x16
-            CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_CurbStriped.png", 32, 16, (x, y) =>
+            // C. Gờ giảm tốc FIA sọc đỏ trắng có viền bóng sắc nét (64x16)
+            CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_CurbStriped.png", 64, 16, (x, y) =>
             {
-                bool isRed = (x / 8) % 2 == 0;
-                return isRed ? new Color(0.86f, 0.16f, 0.16f, 1f) : new Color(0.96f, 0.96f, 0.96f, 1f);
-            });
+                if (y == 0 || y == 15) return new Color(0.14f, 0.15f, 0.18f, 1f);
+                bool isRed = (x / 16) % 2 == 0;
+                Color c = isRed ? new Color(0.88f, 0.16f, 0.16f, 1f) : new Color(0.95f, 0.96f, 0.97f, 1f);
+                if (y <= 2) c *= 0.86f;
+                c.a = 1f;
+                return c;
+            }, FilterMode.Point, TextureWrapMode.Repeat);
 
-            // D. Vạch tim đường đứt đoạn (White Dashed Line) 64x8
+            // D. Vạch tim đường đứt đoạn sắc nét (64x8)
             CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_RoadDashed.png", 64, 8, (x, y) =>
             {
                 if (y < 2 || y > 5) return Color.clear;
-                bool isDash = (x >= 8 && x <= 48);
-                return isDash ? new Color(0.95f, 0.95f, 0.95f, 0.95f) : Color.clear;
-            });
+                bool isDash = (x >= 10 && x <= 48);
+                return isDash ? new Color(0.96f, 0.96f, 0.96f, 0.92f) : Color.clear;
+            }, FilterMode.Bilinear, TextureWrapMode.Repeat);
+
+            // D2. Khán đài khán giả F1 có mái che & hàng ghế màu sắc (128x64) thay cho khối đen
+            CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_Grandstand.png", 128, 64, (x, y) =>
+            {
+                // Viền khung thép ngoài
+                if (x < 3 || x >= 125 || y < 3 || y >= 61)
+                    return new Color(0.18f, 0.21f, 0.26f, 1f);
+
+                // Mái che khán đài phía sau (y >= 46) kẻ sọc đỏ-trắng thể thao
+                if (y >= 46)
+                {
+                    if (y == 46) return new Color(0.12f, 0.14f, 0.18f, 1f);
+                    bool stripe = ((x / 12) % 2) == 0;
+                    return stripe ? new Color(0.86f, 0.18f, 0.20f, 1f) : new Color(0.94f, 0.95f, 0.97f, 1f);
+                }
+
+                // Lối đi bê tông phía trước (y < 10)
+                if (y < 10)
+                    return new Color(0.45f, 0.48f, 0.52f, 1f);
+
+                // Các bậc thang khán đài (3 tầng ghế)
+                int tier = (y - 10) / 12;
+                int localY = (y - 10) % 12;
+                if (localY == 0) return new Color(0.24f, 0.26f, 0.31f, 1f);
+
+                // Chấm người xem & màu ghế theo đội đua
+                int seatSeed = ((x * 29 + y * 53) ^ (tier * 19)) & 31;
+                if ((x % 5) != 0 && localY >= 3 && localY <= 9)
+                {
+                    if (seatSeed < 6) return new Color(0.96f, 0.80f, 0.22f, 1f); // Áo vàng cổ động viên
+                    if (seatSeed < 12) return new Color(0.94f, 0.28f, 0.24f, 1f); // Áo đỏ
+                    if (seatSeed < 18) return new Color(0.22f, 0.72f, 0.96f, 1f); // Áo xanh
+                    return new Color(0.90f, 0.92f, 0.95f, 1f);
+                }
+                return tier switch
+                {
+                    0 => new Color(0.20f, 0.42f, 0.74f, 1f),
+                    1 => new Color(0.24f, 0.48f, 0.80f, 1f),
+                    _ => new Color(0.28f, 0.54f, 0.86f, 1f)
+                };
+            }, FilterMode.Point, TextureWrapMode.Clamp);
 
             // E. Biển báo mũi tên chỉ hướng góc cua (Chevron Turn Sign) 32x32
             CreateProceduralTexture($"{SPRITES_DIR}/GrandPrix_ChevronSign.png", 32, 32, (x, y) =>
@@ -371,7 +436,13 @@ namespace Worlzz.Editor
             });
         }
 
-        private static void CreateProceduralTexture(string path, int width, int height, Func<int, int, Color> colorFunc)
+        private static void CreateProceduralTexture(
+            string path,
+            int width,
+            int height,
+            Func<int, int, Color> colorFunc,
+            FilterMode filterMode = FilterMode.Point,
+            TextureWrapMode wrapMode = TextureWrapMode.Repeat)
         {
             Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
             for (int y = 0; y < height; y++)
@@ -391,8 +462,8 @@ namespace Worlzz.Editor
             {
                 importer.textureType = TextureImporterType.Sprite;
                 importer.spritePixelsPerUnit = 16f;
-                importer.filterMode = FilterMode.Point; // Crisp Pixel Art
-                importer.wrapMode = TextureWrapMode.Repeat;
+                importer.filterMode = filterMode;
+                importer.wrapMode = wrapMode;
                 importer.SaveAndReimport();
             }
         }
@@ -518,45 +589,46 @@ namespace Worlzz.Editor
             Shader unlit2D = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default");
             if (unlit2D == null) unlit2D = Shader.Find("Sprites/Default");
 
-            // A. Dải cát ven đường (Sand Run-off Shoulder - Rộng 19m, Tầng -22)
+            // A. Dải cát sỏi run-off ven đường (Rộng 19.4m, Tầng -22)
             GameObject sandObj = new GameObject("Racetrack_SandShoulder");
             sandObj.transform.SetParent(parent, false);
             var slr = sandObj.AddComponent<LineRenderer>();
             slr.useWorldSpace = true;
             slr.loop = true;
-            slr.numCornerVertices = 6;
-            slr.numCapVertices = 6;
-            slr.startWidth = 19f;
-            slr.endWidth = 19f;
+            slr.numCornerVertices = 8;
+            slr.numCapVertices = 8;
+            slr.startWidth = 19.4f;
+            slr.endWidth = 19.4f;
             slr.sortingOrder = -22;
             Material sandMat = new Material(unlit2D);
-            sandMat.color = new Color(0.90f, 0.83f, 0.65f, 1f); // Cát vàng sa mạc MiniPixelPack2 (#E6D3A7)
+            sandMat.color = new Color(0.86f, 0.79f, 0.62f, 1f);
             slr.material = sandMat;
             slr.positionCount = spline.Length;
             for (int i = 0; i < spline.Length; i++) slr.SetPosition(i, spline[i] + new Vector3(0, 0, 0.05f));
 
-            // B. Mặt đường nhựa Asphalt cao cấp (Rộng 14m, Tầng -15)
+            // B. Mặt đường nhựa Asphalt cao cấp (Rộng 14m, Tầng -15, nằm TRÊN gờ curb -17 để mép không đè xấu)
             GameObject roadObj = new GameObject("Racetrack_Asphalt");
             roadObj.transform.SetParent(parent, false);
             var rlr = roadObj.AddComponent<LineRenderer>();
             rlr.useWorldSpace = true;
             rlr.loop = true;
-            rlr.numCornerVertices = 6;
-            rlr.numCapVertices = 6;
+            rlr.numCornerVertices = 8;
+            rlr.numCapVertices = 8;
             rlr.startWidth = 14f;
             rlr.endWidth = 14f;
             rlr.sortingOrder = -15;
             Material roadMat = new Material(unlit2D);
             roadMat.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_AsphaltTile.png");
-            roadMat.color = new Color(0.95f, 0.95f, 0.95f, 1f);
+            roadMat.mainTextureScale = new Vector2(2f, 2f);
+            roadMat.color = new Color(0.95f, 0.96f, 0.98f, 1f);
             rlr.material = roadMat;
             rlr.textureMode = LineTextureMode.Tile;
             rlr.positionCount = spline.Length;
             for (int i = 0; i < spline.Length; i++) rlr.SetPosition(i, spline[i] + new Vector3(0, 0, 0.03f));
 
-            // C. Vạch kẻ mép đường trắng 2 bên (White Edge Lines)
-            CreateRoadEdgeLine(parent, spline, 6.7f, unlit2D, "Road_Edge_Outer");
-            CreateRoadEdgeLine(parent, spline, -6.7f, unlit2D, "Road_Edge_Inner");
+            // C. Vạch kẻ mép đường trắng 2 bên sắc nét (White Edge Lines)
+            CreateRoadEdgeLine(parent, spline, 6.68f, unlit2D, "Road_Edge_Outer");
+            CreateRoadEdgeLine(parent, spline, -6.68f, unlit2D, "Road_Edge_Inner");
 
             // D. Vạch kẻ tim đường đứt đoạn (White Dashed Centerline)
             GameObject centerObj = new GameObject("Racetrack_DashedCenter");
@@ -564,10 +636,10 @@ namespace Worlzz.Editor
             var clr = centerObj.AddComponent<LineRenderer>();
             clr.useWorldSpace = true;
             clr.loop = true;
-            clr.numCornerVertices = 3;
-            clr.numCapVertices = 3;
-            clr.startWidth = 0.5f;
-            clr.endWidth = 0.5f;
+            clr.numCornerVertices = 4;
+            clr.numCapVertices = 4;
+            clr.startWidth = 0.38f;
+            clr.endWidth = 0.38f;
             clr.sortingOrder = -11;
             Material dashedMat = new Material(unlit2D);
             dashedMat.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_RoadDashed.png");
@@ -576,8 +648,23 @@ namespace Worlzz.Editor
             clr.positionCount = spline.Length;
             for (int i = 0; i < spline.Length; i++) clr.SetPosition(i, spline[i] + new Vector3(0, 0, 0.01f));
 
-            // E. Gờ giảm tốc sọc đỏ trắng (Curbs) tại 9 góc cua đặc trưng
+            // E. Gờ giảm tốc sọc đỏ trắng (Curbs) nằm sát mép ngoài Asphalt
             CreateAllTrackCurbs(parent, spline, unlit2D);
+        }
+
+        private static Vector3 ComputeSmoothedNormal(Vector3[] spline, int index)
+        {
+            int n = spline.Length;
+            Vector3 tangentSum = Vector3.zero;
+            for (int offset = 1; offset <= 2; offset++)
+            {
+                Vector3 pPrev = spline[(index - offset + n) % n];
+                Vector3 pNext = spline[(index + offset) % n];
+                tangentSum += (pNext - pPrev).normalized;
+            }
+            if (tangentSum.sqrMagnitude < 0.0001f) tangentSum = Vector3.right;
+            Vector3 forward = tangentSum.normalized;
+            return new Vector3(-forward.y, forward.x, 0f);
         }
 
         private static void CreateRoadEdgeLine(Transform parent, Vector3[] spline, float offsetDist, Shader shader, string name)
@@ -587,48 +674,36 @@ namespace Worlzz.Editor
             var elr = edgeObj.AddComponent<LineRenderer>();
             elr.useWorldSpace = true;
             elr.loop = true;
-            elr.numCornerVertices = 4;
-            elr.numCapVertices = 4;
-            elr.startWidth = 0.35f;
-            elr.endWidth = 0.35f;
+            elr.numCornerVertices = 6;
+            elr.numCapVertices = 6;
+            elr.startWidth = 0.28f;
+            elr.endWidth = 0.28f;
             elr.sortingOrder = -12;
             Material lineMat = new Material(shader);
-            lineMat.color = new Color(0.96f, 0.96f, 0.96f, 0.92f);
+            lineMat.color = new Color(0.95f, 0.96f, 0.98f, 0.90f);
             elr.material = lineMat;
             elr.positionCount = spline.Length;
 
             int n = spline.Length;
             for (int i = 0; i < n; i++)
             {
-                Vector3 pPrev = spline[(i - 1 + n) % n];
-                Vector3 pNext = spline[(i + 1) % n];
-                Vector3 forward = (pNext - pPrev).normalized;
-                Vector3 normal = new Vector3(-forward.y, forward.x, 0f); // Pháp tuyến vuông góc
-
+                Vector3 normal = ComputeSmoothedNormal(spline, i);
                 elr.SetPosition(i, spline[i] + normal * offsetDist + new Vector3(0, 0, 0.02f));
             }
         }
 
         private static void CreateAllTrackCurbs(Transform parent, Vector3[] spline, Shader shader)
         {
-            // 1. Góc cua 1 ngoài (Đông Nam)
-            CreateCurbSegment(parent, spline, 0.04f, 0.12f, 7.8f, shader, "Curb_Turn1_Outer");
-            // 2. Góc cua 2 Hairpin nội đồng ngoài
-            CreateCurbSegment(parent, spline, 0.18f, 0.25f, 7.8f, shader, "Curb_Turn2_Outer");
-            // 3. Góc cua 2 Hairpin nội đồng đỉnh trong
-            CreateCurbSegment(parent, spline, 0.20f, 0.24f, -7.8f, shader, "Curb_Turn2_Inner");
-            // 4. Góc cua 3 Sweeper Đông Bắc ngoài (Vòng cung lớn đỏ trắng)
-            CreateCurbSegment(parent, spline, 0.33f, 0.44f, 7.8f, shader, "Curb_Turn3_Outer");
-            // 5. Chicane trung tâm cua trong
-            CreateCurbSegment(parent, spline, 0.48f, 0.55f, -7.8f, shader, "Curb_Chicane_Inner");
-            // 6. Hairpin Tây ngoài
-            CreateCurbSegment(parent, spline, 0.58f, 0.67f, 7.8f, shader, "Curb_Turn4_Outer");
-            // 7. Hairpin Tây đỉnh trong
-            CreateCurbSegment(parent, spline, 0.60f, 0.65f, -7.8f, shader, "Curb_Turn4_Inner");
-            // 8. Góc cua Tây Bắc ngoài
-            CreateCurbSegment(parent, spline, 0.72f, 0.81f, 7.8f, shader, "Curb_Turn5_Outer");
-            // 9. Đoạn S bờ Tây ngoài
-            CreateCurbSegment(parent, spline, 0.86f, 0.94f, 7.8f, shader, "Curb_Turn6_Outer");
+            // Gờ curb nằm gọn rìa ngoài (-17) nên không bị lem lên giữa làn đường Asphalt (-15)
+            CreateCurbSegment(parent, spline, 0.04f, 0.12f, 7.35f, shader, "Curb_Turn1_Outer");
+            CreateCurbSegment(parent, spline, 0.18f, 0.25f, 7.35f, shader, "Curb_Turn2_Outer");
+            CreateCurbSegment(parent, spline, 0.20f, 0.24f, -7.35f, shader, "Curb_Turn2_Inner");
+            CreateCurbSegment(parent, spline, 0.33f, 0.44f, 7.35f, shader, "Curb_Turn3_Outer");
+            CreateCurbSegment(parent, spline, 0.48f, 0.55f, -7.35f, shader, "Curb_Chicane_Inner");
+            CreateCurbSegment(parent, spline, 0.58f, 0.67f, 7.35f, shader, "Curb_Turn4_Outer");
+            CreateCurbSegment(parent, spline, 0.60f, 0.65f, -7.35f, shader, "Curb_Turn4_Inner");
+            CreateCurbSegment(parent, spline, 0.72f, 0.81f, 7.35f, shader, "Curb_Turn5_Outer");
+            CreateCurbSegment(parent, spline, 0.86f, 0.94f, 7.35f, shader, "Curb_Turn6_Outer");
         }
 
         private static void CreateCurbSegment(Transform parent, Vector3[] spline, float startFrac, float endFrac, float offsetDist, Shader shader, string name)
@@ -644,11 +719,11 @@ namespace Worlzz.Editor
             var clr = curbObj.AddComponent<LineRenderer>();
             clr.useWorldSpace = true;
             clr.loop = false;
-            clr.numCornerVertices = 4;
-            clr.numCapVertices = 4;
-            clr.startWidth = 2.4f;
-            clr.endWidth = 2.4f;
-            clr.sortingOrder = -13;
+            clr.numCornerVertices = 6;
+            clr.numCapVertices = 6;
+            clr.startWidth = 2.2f;
+            clr.endWidth = 2.2f;
+            clr.sortingOrder = -17; // Đặt dưới Asphalt (-15) để mép đường luôn thẳng tắp sắc nét
 
             Material curbMat = new Material(shader);
             curbMat.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_CurbStriped.png");
@@ -659,12 +734,8 @@ namespace Worlzz.Editor
             for (int i = 0; i < count; i++)
             {
                 int idx = startIdx + i;
-                Vector3 pPrev = spline[(idx - 1 + n) % n];
-                Vector3 pNext = spline[(idx + 1) % n];
-                Vector3 forward = (pNext - pPrev).normalized;
-                Vector3 normal = new Vector3(-forward.y, forward.x, 0f);
-
-                clr.SetPosition(i, spline[idx] + normal * offsetDist + new Vector3(0, 0, 0.02f));
+                Vector3 normal = ComputeSmoothedNormal(spline, idx);
+                clr.SetPosition(i, spline[idx] + normal * offsetDist + new Vector3(0, 0, 0.04f));
             }
         }
 
@@ -714,137 +785,43 @@ namespace Worlzz.Editor
             Sprite arrowTurn = GetMiniPixelSprite("Props/Road_markings", "Marking_ArrowTurn");
             Sprite arrowStraight = GetMiniPixelSprite("Props/Road_markings", "Marking_ArrowStraight");
 
-            // 1. Phủ đều mũi tên định hướng dọc toàn bộ 18 phân đoạn của đường đua (cách mỗi ~18m một mũi tên)
-            int stepStride = 5;
-            for (int i = 0; i < spline.Length; i += stepStride)
+            // Đặt mũi tên định hướng đều theo mét thực (~22m một mũi tên), tránh chồng đè rối mắt
+            float accumDist = 14f;
+            int countPlaced = 0;
+            for (int i = 1; i < spline.Length; i++)
             {
-                Vector3 pPrev = spline[(i - 2 + spline.Length) % spline.Length];
-                Vector3 pNext = spline[(i + 2) % spline.Length];
+                accumDist += Vector3.Distance(spline[i - 1], spline[i]);
+                if (accumDist < 22f) continue;
+                accumDist = 0f;
+
+                // Tránh đè lên vạch xuất phát (gần i == 0 hoặc cuối vòng)
+                if (i < 8 || i > spline.Length - 8) continue;
+
+                Vector3 pPrev = spline[(i - 4 + spline.Length) % spline.Length];
+                Vector3 pNext = spline[(i + 4) % spline.Length];
                 Vector3 fwd = (pNext - pPrev).normalized;
                 float angleDeg = Mathf.Atan2(fwd.y, fwd.x) * Mathf.Rad2Deg;
                 float rotZ = angleDeg - 90f;
 
-                // Đo độ uốn cong đường đua phía trước 25m
-                Vector3 pAhead = spline[(i + 7) % spline.Length];
+                // Đo độ uốn cong phía trước ~18m
+                Vector3 pAhead = spline[(i + 10) % spline.Length];
                 Vector3 fwdAhead = (pAhead - spline[i]).normalized;
                 float crossZ = fwd.x * fwdAhead.y - fwd.y * fwdAhead.x;
 
-                if (crossZ > 0.15f && arrowTurn != null)
+                if (crossZ > 0.16f && arrowTurn != null)
                 {
-                    // Rẽ trái (Arrow Turn lật gương trục X)
-                    CreateMarking(arrowsRoot.transform, $"Arrow_TurnL_{i:D3}", arrowTurn, spline[i] + new Vector3(0, 0, -0.02f), rotZ, new Vector2(-2.4f, 2.4f));
+                    CreateMarking(arrowsRoot.transform, $"Arrow_TurnL_{countPlaced:D2}", arrowTurn, spline[i] + new Vector3(0, 0, -0.02f), rotZ, new Vector2(-2.2f, 2.2f));
                 }
-                else if (crossZ < -0.15f && arrowTurn != null)
+                else if (crossZ < -0.16f && arrowTurn != null)
                 {
-                    // Rẽ phải (Arrow Turn chuẩn)
-                    CreateMarking(arrowsRoot.transform, $"Arrow_TurnR_{i:D3}", arrowTurn, spline[i] + new Vector3(0, 0, -0.02f), rotZ, new Vector2(2.4f, 2.4f));
+                    CreateMarking(arrowsRoot.transform, $"Arrow_TurnR_{countPlaced:D2}", arrowTurn, spline[i] + new Vector3(0, 0, -0.02f), rotZ, new Vector2(2.2f, 2.2f));
                 }
                 else if (arrowStraight != null)
                 {
-                    // Đi thẳng bứt tốc
-                    CreateMarking(arrowsRoot.transform, $"Arrow_Straight_{i:D3}", arrowStraight, spline[i] + new Vector3(0, 0, -0.02f), rotZ, new Vector2(2.2f, 2.2f));
+                    CreateMarking(arrowsRoot.transform, $"Arrow_Straight_{countPlaced:D2}", arrowStraight, spline[i] + new Vector3(0, 0, -0.02f), rotZ, new Vector2(2.0f, 2.0f));
                 }
+                countPlaced++;
             }
-
-            // 2. Mũi tên chỉ đường cọc mốc chi tiết sau mỗi góc cua và trước cửa vào cua:
-            // Phân đoạn 1: Đoạn thẳng xuất phát về đích phía Nam (Main Straight - Y = -52)
-            float[] straightX = new float[] { -70f, -50f, -30f, -10f, 25f, 45f };
-            foreach (var x in straightX)
-            {
-                CreateMarking(arrowsRoot.transform, $"MainStraight_Fwd_{x:0}", arrowStraight, new Vector3(x, -52f, -0.02f), -90f, new Vector2(2.4f, 2.4f));
-            }
-
-            // Phân đoạn 2: Tiếp cận Góc cua 1 (Turn 1 - Đông Nam)
-            if (arrowTurn != null)
-            {
-                CreateMarking(arrowsRoot.transform, "T1_Approach_1", arrowTurn, new Vector3(64f, -52f, -0.02f), -90f, new Vector2(-2.5f, 2.5f));
-                CreateMarking(arrowsRoot.transform, "T1_Approach_2", arrowTurn, new Vector3(76f, -51f, -0.02f), -80f, new Vector2(-2.5f, 2.5f));
-                CreateMarking(arrowsRoot.transform, "T1_Apex", arrowTurn, new Vector3(104f, -30f, -0.02f), 15f, new Vector2(-2.5f, 2.5f));
-            }
-
-            // Phân đoạn 3: Mũi tên chỉ đường SAU GÓC CUA 1 (Thoát cua 1 hướng vào Infield)
-            CreateMarking(arrowsRoot.transform, "Post_T1_Exit", arrowStraight, new Vector3(88f, 2f, -0.02f), 45f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "Infield_Straight_1", arrowStraight, new Vector3(72f, 12f, -0.02f), 40f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "Infield_Straight_2", arrowStraight, new Vector3(56f, 20f, -0.02f), 35f, new Vector2(2.4f, 2.4f));
-
-            // Phân đoạn 4: Tiếp cận Góc cua 2 (Turn 2 - Hairpin nội đồng 180 độ)
-            if (arrowTurn != null)
-            {
-                CreateMarking(arrowsRoot.transform, "T2_Hairpin_Entry1", arrowTurn, new Vector3(45f, 25f, -0.02f), 30f, new Vector2(-2.6f, 2.6f));
-                CreateMarking(arrowsRoot.transform, "T2_Hairpin_Entry2", arrowTurn, new Vector3(34f, 25f, -0.02f), 20f, new Vector2(-2.6f, 2.6f));
-                CreateMarking(arrowsRoot.transform, "T2_Hairpin_Apex", arrowTurn, new Vector3(25f, 15f, -0.02f), -90f, new Vector2(-2.6f, 2.6f));
-            }
-
-            // Phân đoạn 5: Mũi tên chỉ đường SAU GÓC CUA 2 (Tăng tốc thoát cua Hairpin)
-            CreateMarking(arrowsRoot.transform, "Post_T2_Exit", arrowStraight, new Vector3(35f, 2f, -0.02f), -115f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "BackStraight_1", arrowStraight, new Vector3(52f, 2f, -0.02f), -105f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "BackStraight_2", arrowStraight, new Vector3(72f, 10f, -0.02f), -115f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "BackStraight_3", arrowStraight, new Vector3(90f, 22f, -0.02f), -125f, new Vector2(2.4f, 2.4f));
-
-            // Phân đoạn 6: Tiếp cận Góc cua 3 (Turn 3 - Vòng cung lớn Đông Bắc)
-            if (arrowTurn != null)
-            {
-                CreateMarking(arrowsRoot.transform, "T3_Entry", arrowTurn, new Vector3(104f, 38f, -0.02f), -135f, new Vector2(-2.5f, 2.5f));
-                CreateMarking(arrowsRoot.transform, "T3_Apex", arrowTurn, new Vector3(104f, 54f, -0.02f), -175f, new Vector2(-2.5f, 2.5f));
-            }
-
-            // Phân đoạn 7: Mũi tên chỉ đường SAU GÓC CUA 3 (Thoát cua 3 vào đoạn thẳng phía Bắc)
-            CreateMarking(arrowsRoot.transform, "Post_T3_Exit", arrowStraight, new Vector3(80f, 68f, -0.02f), 90f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "NorthStraight_1", arrowStraight, new Vector3(62f, 67f, -0.02f), 85f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "NorthStraight_2", arrowStraight, new Vector3(44f, 59f, -0.02f), 70f, new Vector2(2.4f, 2.4f));
-
-            // Phân đoạn 8: Đoạn Chicane trung tâm (S-Bends qua Paddock)
-            if (arrowTurn != null)
-            {
-                CreateMarking(arrowsRoot.transform, "Chicane_Flick_1", arrowTurn, new Vector3(25f, 46f, -0.02f), 60f, new Vector2(-2.4f, 2.4f));
-                CreateMarking(arrowsRoot.transform, "Chicane_Flick_2", arrowTurn, new Vector3(14f, 32f, -0.02f), 45f, new Vector2(2.4f, 2.4f));
-                CreateMarking(arrowsRoot.transform, "Chicane_Descent", arrowStraight, new Vector3(4f, 15f, -0.02f), 35f, new Vector2(2.4f, 2.4f));
-            }
-
-            // Phân đoạn 9: Mũi tên chỉ đường SAU CHICANE (Đổ dốc về phía Turn 4)
-            CreateMarking(arrowsRoot.transform, "Post_Chicane_Exit", arrowStraight, new Vector3(-8f, 1f, -0.02f), 40f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "Slope_To_T4", arrowStraight, new Vector3(-18f, -12f, -0.02f), 45f, new Vector2(2.4f, 2.4f));
-
-            // Phân đoạn 10: Tiếp cận Góc cua 4 (Turn 4 - Hairpin Tây Nam)
-            if (arrowTurn != null)
-            {
-                CreateMarking(arrowsRoot.transform, "T4_Entry_1", arrowTurn, new Vector3(-30f, -16f, -0.02f), 45f, new Vector2(2.5f, 2.5f));
-                CreateMarking(arrowsRoot.transform, "T4_Entry_2", arrowTurn, new Vector3(-44f, -12f, -0.02f), 65f, new Vector2(2.5f, 2.5f));
-                CreateMarking(arrowsRoot.transform, "T4_Apex", arrowTurn, new Vector3(-51f, 0f, -0.02f), 150f, new Vector2(2.5f, 2.5f));
-            }
-
-            // Phân đoạn 11: Mũi tên chỉ đường SAU GÓC CUA 4 (Tăng tốc leo dốc Tây Bắc)
-            CreateMarking(arrowsRoot.transform, "Post_T4_Exit", arrowStraight, new Vector3(-42f, 18f, -0.02f), -45f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "HillClimb_1", arrowStraight, new Vector3(-32f, 30f, -0.02f), -45f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "HillClimb_2", arrowStraight, new Vector3(-35f, 45f, -0.02f), -35f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "HillClimb_3", arrowStraight, new Vector3(-50f, 58f, -0.02f), 15f, new Vector2(2.4f, 2.4f));
-
-            // Phân đoạn 12: Tiếp cận Góc cua 5 (Turn 5 - Sweeper Tây Bắc)
-            if (arrowTurn != null)
-            {
-                CreateMarking(arrowsRoot.transform, "T5_Entry", arrowTurn, new Vector3(-68f, 65f, -0.02f), 30f, new Vector2(-2.5f, 2.5f));
-                CreateMarking(arrowsRoot.transform, "T5_Apex", arrowTurn, new Vector3(-88f, 60f, -0.02f), 65f, new Vector2(-2.5f, 2.5f));
-            }
-
-            // Phân đoạn 13: Mũi tên chỉ đường SAU GÓC CUA 5 (Lối vào cung đường uốn lượn bờ Tây)
-            CreateMarking(arrowsRoot.transform, "Post_T5_Exit", arrowStraight, new Vector3(-102f, 44f, -0.02f), 140f, new Vector2(2.4f, 2.4f));
-
-            // Phân đoạn 14: Chuỗi mũi tên định hướng đoạn uốn lượn S bờ Tây (West Snake)
-            CreateMarking(arrowsRoot.transform, "Snake_Bend_1", arrowStraight, new Vector3(-104f, 26f, -0.02f), 170f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "Snake_Bend_2", arrowStraight, new Vector3(-96f, 10f, -0.02f), 150f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "Snake_Bend_3", arrowStraight, new Vector3(-86f, -3f, -0.02f), 180f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "Snake_Bend_4", arrowStraight, new Vector3(-86f, -16f, -0.02f), -160f, new Vector2(2.4f, 2.4f));
-            CreateMarking(arrowsRoot.transform, "Snake_Bend_5", arrowStraight, new Vector3(-96f, -30f, -0.02f), -135f, new Vector2(2.4f, 2.4f));
-
-            // Phân đoạn 15: Tiếp cận Góc cua 6 (Turn 6 - Cua nhập thẳng đích)
-            if (arrowTurn != null)
-            {
-                CreateMarking(arrowsRoot.transform, "T6_Entry", arrowTurn, new Vector3(-100f, -40f, -0.02f), -145f, new Vector2(-2.5f, 2.5f));
-                CreateMarking(arrowsRoot.transform, "T6_Apex", arrowTurn, new Vector3(-92f, -50f, -0.02f), -115f, new Vector2(-2.5f, 2.5f));
-            }
-
-            // Phân đoạn 16: Mũi tên chỉ đường SAU GÓC CUA 6 (Nhập thẳng vào vạch xuất phát)
-            CreateMarking(arrowsRoot.transform, "Post_T6_Exit", arrowStraight, new Vector3(-78f, -52f, -0.02f), -90f, new Vector2(2.4f, 2.4f));
         }
 
         private static void CreateChevronTurnSigns(Transform parent, Vector3[] spline)
@@ -1054,36 +1031,39 @@ namespace Worlzz.Editor
             // Đậu 4 xe NPC trưng bày trong các ô bãi đỗ xe
             ParkShowcaseCarsInPaddock(sceneryRoot.transform, new Vector3(15f, -20f, 0f));
 
-            // E. 3 Khối chữ L đen góc Bắc trung tâm, Tây Bắc và Đông Bắc (Đã dời an toàn lên phía Bắc > 18m)
-            CreateBuilding(
+            // E. 3 Khán đài khán giả F1 có mái che sọc đỏ-trắng & cổ động viên thay cho khối đen vô hồn
+            var gsMid = CreateBuilding(
                 sceneryRoot.transform,
-                "BlackStructure_MidNorth",
-                $"{SPRITES_DIR}/GrandPrix_BlackStructure_Mid.png",
-                new Vector3(-4f, 56f, 0f),
-                new Vector2(20f, 14f),
+                "Grandstand_MidNorth",
+                $"{SPRITES_DIR}/GrandPrix_Grandstand.png",
+                new Vector3(-6f, 62f, 0f),
+                new Vector2(22f, 10f),
                 true,
                 spline
             );
+            gsMid.transform.rotation = Quaternion.identity;
 
-            CreateBuilding(
+            var gsNW = CreateBuilding(
                 sceneryRoot.transform,
-                "BlackStructure_NorthWest",
-                $"{SPRITES_DIR}/GrandPrix_BlackStructure_Left.png",
-                new Vector3(-82f, 84f, 0f),
-                new Vector2(24f, 12f),
+                "Grandstand_NorthWest",
+                $"{SPRITES_DIR}/GrandPrix_Grandstand.png",
+                new Vector3(-84f, 84f, 0f),
+                new Vector2(22f, 10f),
                 true,
                 spline
             );
+            gsNW.transform.rotation = Quaternion.Euler(0f, 0f, 18f);
 
-            CreateBuilding(
+            var gsNE = CreateBuilding(
                 sceneryRoot.transform,
-                "BlackStructure_NorthEast",
-                $"{SPRITES_DIR}/GrandPrix_BlackStructure_Right.png",
-                new Vector3(75f, 86f, 0f),
-                new Vector2(24f, 14f),
+                "Grandstand_NorthEast",
+                $"{SPRITES_DIR}/GrandPrix_Grandstand.png",
+                new Vector3(76f, 86f, 0f),
+                new Vector2(22f, 10f),
                 true,
                 spline
             );
+            gsNE.transform.rotation = Quaternion.Euler(0f, 0f, -18f);
 
             // F. 2 Nhà bạt/Container tím rìa Tây và Đông Nam
             CreateBuilding(
@@ -1273,6 +1253,20 @@ namespace Worlzz.Editor
             var sr = obj.AddComponent<SpriteRenderer>();
             sr.sprite = LoadSpriteSafe(spritePath);
             sr.sortingOrder = 6;
+            if (sr.sprite != null && name.StartsWith("Grandstand_"))
+            {
+                Vector2 spriteSize = sr.sprite.bounds.size;
+                float sx = spriteSize.x > 0.01f ? size.x / spriteSize.x : 1f;
+                float sy = spriteSize.y > 0.01f ? size.y / spriteSize.y : 1f;
+                obj.transform.localScale = new Vector3(sx, sy, 1f);
+                if (addCollider)
+                {
+                    var bc = obj.AddComponent<BoxCollider2D>();
+                    bc.size = spriteSize;
+                }
+                return obj;
+            }
+
             obj.transform.localScale = Vector3.one;
 
             if (addCollider)

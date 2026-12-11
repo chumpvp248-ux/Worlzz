@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
+using Worlzz.AI;
+using Worlzz.Progression;
 using Worlzz.Sprites;
+using Worlzz.UI;
 
 namespace Worlzz.Car
 {
@@ -41,6 +44,11 @@ namespace Worlzz.Car
 
         private int offlineVariantIndex = 0;
         private Sprite[] currentDirectionalSprites;
+        private SpriteRenderer underglowRenderer;
+        private Transform underglowTransform;
+        private Worlzz.Network.CarHealthAndCombat cachedHealth;
+        private int cachedUnderglowId = 1;
+        private bool isHumanPlayerCar = false;
 
         public float CarScale => carScale;
 
@@ -54,6 +62,7 @@ namespace Worlzz.Car
         {
             if (spriteRenderer == null) spriteRenderer = GetComponent<SpriteRenderer>();
             if (boxCollider == null) boxCollider = GetComponent<BoxCollider2D>();
+            cachedHealth = GetComponent<Worlzz.Network.CarHealthAndCombat>();
 
             if (spriteRenderer != null)
             {
@@ -108,6 +117,9 @@ namespace Worlzz.Car
             base.OnNetworkSpawn();
 
             currentVariantIndex.OnValueChanged += OnVariantChanged;
+            ProgressionManager.OnUnderglowChanged -= HandleUnderglowChanged;
+            ProgressionManager.OnUnderglowChanged += HandleUnderglowChanged;
+            cachedUnderglowId = ProgressionManager.Instance != null ? ProgressionManager.Instance.SelectedUnderglowId : PlayerPrefs.GetInt("SelectedUnderglowId", 1);
 
             if (IsServer)
             {
@@ -115,6 +127,7 @@ namespace Worlzz.Car
             }
             else
             {
+                isHumanPlayerCar = !gameObject.name.Contains("Bot") && IsOwner;
                 if (currentVariantIndex.Value >= 0)
                 {
                     ApplyVariant(currentVariantIndex.Value);
@@ -126,10 +139,21 @@ namespace Worlzz.Car
         {
             base.OnNetworkDespawn();
             currentVariantIndex.OnValueChanged -= OnVariantChanged;
+            ProgressionManager.OnUnderglowChanged -= HandleUnderglowChanged;
+        }
+
+        public override void OnDestroy()
+        {
+            ProgressionManager.OnUnderglowChanged -= HandleUnderglowChanged;
+            base.OnDestroy();
         }
 
         private void Start()
         {
+            ProgressionManager.OnUnderglowChanged -= HandleUnderglowChanged;
+            ProgressionManager.OnUnderglowChanged += HandleUnderglowChanged;
+            cachedUnderglowId = ProgressionManager.Instance != null ? ProgressionManager.Instance.SelectedUnderglowId : PlayerPrefs.GetInt("SelectedUnderglowId", 1);
+
             if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
             {
                 DetermineInitialVariant();
@@ -143,6 +167,8 @@ namespace Worlzz.Car
             {
                 UpdateDirectionalSprite();
             }
+
+            UpdateUnderglowAnimation();
         }
 
         private void UpdateDirectionalSprite()
@@ -181,8 +207,10 @@ namespace Worlzz.Car
             EnsureSpritesLoaded();
             int total = (carVariants != null && carVariants.Length > 0) ? carVariants.Length : 9;
 
-            if (objName.Contains("Bot"))
+            bool looksLikeBot = objName.Contains("Bot") || (TryGetComponent<CarAIController>(out var ai) && ai.enabled);
+            if (looksLikeBot)
             {
+                isHumanPlayerCar = false;
                 int botNum = 1;
                 string[] parts = objName.Split('_');
                 if (parts.Length > 0 && int.TryParse(parts[parts.Length - 1], out int parsedNum))
@@ -195,10 +223,12 @@ namespace Worlzz.Car
             {
                 if (Worlzz.Network.LobbyManager.Instance != null && NetworkManager != null && NetworkManager.IsListening)
                 {
+                    isHumanPlayerCar = !IsSpawned || IsOwner;
                     chosenIndex = Worlzz.Network.LobbyManager.Instance.GetPlayerCarVariant(OwnerClientId) % total;
                 }
                 else
                 {
+                    isHumanPlayerCar = true;
                     chosenIndex = PlayerPrefs.GetInt("SelectedCarVariant", 0) % total;
                 }
             }
@@ -285,6 +315,96 @@ namespace Worlzz.Car
             NormalizeCarScale(selectedSprite);
 
             AlignVfxPositions();
+            RefreshUnderglowVisual();
+        }
+
+        private void HandleUnderglowChanged(int underglowId)
+        {
+            cachedUnderglowId = underglowId;
+            RefreshUnderglowVisual();
+        }
+
+        private void RefreshUnderglowVisual()
+        {
+            if (underglowTransform == null)
+            {
+                Transform existing = transform.Find("Underglow_Aura");
+                if (existing != null)
+                {
+                    underglowTransform = existing;
+                    underglowRenderer = existing.GetComponent<SpriteRenderer>();
+                }
+                else
+                {
+                    GameObject glowObj = new GameObject("Underglow_Aura");
+                    glowObj.transform.SetParent(transform, false);
+                    glowObj.transform.localPosition = Vector3.zero;
+                    underglowTransform = glowObj.transform;
+                    underglowRenderer = glowObj.AddComponent<SpriteRenderer>();
+                    underglowRenderer.sprite = ModernUITheme.SoftGlowSprite;
+                    underglowRenderer.sortingOrder = 2;
+                }
+            }
+
+            if (underglowRenderer == null) return;
+
+            if (!isHumanPlayerCar)
+            {
+                underglowRenderer.enabled = false;
+                return;
+            }
+
+            int id = ProgressionManager.Instance != null ? ProgressionManager.Instance.SelectedUnderglowId : cachedUnderglowId;
+            cachedUnderglowId = id;
+
+            if (id <= 0 || id >= ProgressionManager.UnderglowColors.Length)
+            {
+                underglowRenderer.enabled = false;
+                return;
+            }
+
+            underglowRenderer.enabled = true;
+            float localW = (spriteRenderer != null && spriteRenderer.sprite != null && spriteRenderer.sprite.pixelsPerUnit > 0f)
+                ? (spriteRenderer.sprite.rect.width / spriteRenderer.sprite.pixelsPerUnit) : 0.35f;
+            float localH = (spriteRenderer != null && spriteRenderer.sprite != null && spriteRenderer.sprite.pixelsPerUnit > 0f)
+                ? (spriteRenderer.sprite.rect.height / spriteRenderer.sprite.pixelsPerUnit) : 0.55f;
+
+            Sprite glowSp = ModernUITheme.SoftGlowSprite;
+            float glowBaseW = (glowSp != null && glowSp.pixelsPerUnit > 0f) ? (glowSp.rect.width / glowSp.pixelsPerUnit) : 1.28f;
+            underglowTransform.localScale = new Vector3(
+                (localW * 2.0f) / Mathf.Max(0.1f, glowBaseW),
+                (localH * 1.75f) / Mathf.Max(0.1f, glowBaseW),
+                1f);
+
+            UpdateUnderglowAnimation();
+        }
+
+        private void UpdateUnderglowAnimation()
+        {
+            if (underglowRenderer == null) return;
+            if (cachedHealth == null) cachedHealth = GetComponent<Worlzz.Network.CarHealthAndCombat>();
+
+            bool shouldShow = isHumanPlayerCar && cachedUnderglowId > 0 && cachedUnderglowId < ProgressionManager.UnderglowColors.Length
+                              && (cachedHealth == null || !cachedHealth.IsDead);
+            if (!shouldShow)
+            {
+                if (underglowRenderer.enabled) underglowRenderer.enabled = false;
+                return;
+            }
+            if (!underglowRenderer.enabled) underglowRenderer.enabled = true;
+
+            Color c;
+            if (cachedUnderglowId == 6) // Rainbow Prism
+            {
+                c = Color.HSVToRGB(Mathf.Repeat(Time.time * 0.45f, 1f), 0.9f, 1f);
+            }
+            else
+            {
+                c = ProgressionManager.UnderglowColors[cachedUnderglowId];
+            }
+
+            c.a = 0.68f + 0.14f * Mathf.Sin(Time.time * 4.5f);
+            underglowRenderer.color = c;
         }
 
         /// <summary>
@@ -303,6 +423,26 @@ namespace Worlzz.Car
             {
                 exhaust.SetExhaustOffset(new Vector3(0f, -0.38f, 0f));
             }
+        }
+
+        /// <summary>
+        /// Lọc lấy SpriteRenderer thân/bánh xe, loại bỏ các lớp hào quang hiệu ứng (Underglow_Aura, Shield_Halo)
+        /// để tránh bị nhấp nháy hồi sinh hay hiệu ứng Starman ghi đè màu/alpha.
+        /// </summary>
+        public static SpriteRenderer[] GetCarBodyRenderers(GameObject root)
+        {
+            if (root == null) return Array.Empty<SpriteRenderer>();
+            var all = root.GetComponentsInChildren<SpriteRenderer>(true);
+            var filtered = new List<SpriteRenderer>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                var r = all[i];
+                if (r == null) continue;
+                string n = r.gameObject.name;
+                if (n == "Underglow_Aura" || n == "Shield_Halo") continue;
+                filtered.Add(r);
+            }
+            return filtered.ToArray();
         }
 
         /// <summary>

@@ -40,6 +40,15 @@ namespace Worlzz.UI
         // Caching kết quả nhận được
         private readonly List<RaceManager.FinalResultEntry> cachedResults = new List<RaceManager.FinalResultEntry>();
         private bool isResultsShown = false;
+        public bool IsResultsShown => isResultsShown;
+        private Worlzz.Progression.ProgressionManager.PostRaceRewardResult lastRewardResult;
+        private int lastStyleBonusCoins = 0;
+        private int lastStyleScore = 0;
+        private int lastMaxCombo = 0;
+        private bool hasRewardSummary = false;
+        private TextMeshProUGUI canvasRewardBannerText;
+        private Vector2 resultsScrollPos = Vector2.zero;
+        private float resultsShownTime = -10f;
 
         private void Awake()
         {
@@ -67,6 +76,38 @@ namespace Worlzz.UI
             if (backToLobbyButton != null) backToLobbyButton.onClick.AddListener(OnBackToLobbyClicked);
         }
 
+        private void Update()
+        {
+            if (!isResultsShown) return;
+
+            if (Time.unscaledTime - resultsShownTime < 0.6f) return;
+
+            bool escapePressed = false;
+            bool continuePressed = false;
+#if ENABLE_INPUT_SYSTEM
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null)
+            {
+                escapePressed = kb.escapeKey.wasPressedThisFrame;
+                continuePressed = kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame;
+            }
+#else
+            escapePressed = Input.GetKeyDown(KeyCode.Escape);
+            continuePressed = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+#endif
+            if (escapePressed)
+            {
+                OnBackToLobbyClicked();
+                return;
+            }
+
+            bool isHost = (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening) || NetworkManager.Singleton.IsHost;
+            if (continuePressed && isHost)
+            {
+                OnRematchClicked();
+            }
+        }
+
         private void OnDestroy()
         {
             RaceManager.OnMatchResultsReceived -= HandleResultsReceived;
@@ -88,6 +129,7 @@ namespace Worlzz.UI
         public void HideResults()
         {
             isResultsShown = false;
+            hasRewardSummary = false;
             if (resultsPanel != null) resultsPanel.SetActive(false);
         }
 
@@ -96,6 +138,10 @@ namespace Worlzz.UI
             cachedResults.Clear();
             cachedResults.AddRange(results);
             isResultsShown = true;
+            resultsShownTime = Time.unscaledTime;
+            resultsScrollPos = Vector2.zero;
+            Cursor.visible = true;
+            Cursor.lockState = CursorLockMode.None;
 
             // 0. Trao thưởng Tiền (Coins) & Kinh nghiệm (XP) cho người chơi
             if (Worlzz.Progression.ProgressionManager.Instance != null)
@@ -124,13 +170,20 @@ namespace Worlzz.UI
                 string trackName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
 
                 var rewards = Worlzz.Progression.ProgressionManager.Instance.AwardPostRace(finalRank, kills, clean, time, trackName);
-                Debug.Log($"[PostRaceUI] 🎁 PHẦN THƯỞNG CUỘC ĐUA: +{rewards.totalCoins} Coins • +{rewards.xpGained} XP!");
+                var styleSys = Worlzz.Gameplay.RaceStyleAndComboSystem.Instance;
+                lastStyleScore = styleSys != null ? styleSys.StyleScore : 0;
+                lastMaxCombo = styleSys != null ? styleSys.MaxComboReached : 0;
+                lastStyleBonusCoins = styleSys != null ? styleSys.GrantPostRaceStyleBonus() : 0;
+                lastRewardResult = rewards;
+                hasRewardSummary = true;
+                Debug.Log($"[PostRaceUI] 🎁 PHẦN THƯỞNG CUỘC ĐUA: +{rewards.totalCoins + lastStyleBonusCoins} Coins • +{rewards.xpGained} XP!");
             }
 
             // 1. Mở Panel kết quả
             if (resultsPanel != null)
             {
                 resultsPanel.SetActive(true);
+                UpdateCanvasRewardBanner();
             }
 
             // 2. Thiết lập quyền bấm nút cho Host và Client
@@ -140,29 +193,81 @@ namespace Worlzz.UI
             PopulateResultsTable();
         }
 
+        private void UpdateCanvasRewardBanner()
+        {
+            if (resultsPanel == null || !hasRewardSummary) return;
+
+            if (canvasRewardBannerText == null)
+            {
+                Transform existing = resultsPanel.transform.Find("RewardSummaryBanner");
+                if (existing != null)
+                {
+                    canvasRewardBannerText = existing.GetComponentInChildren<TextMeshProUGUI>();
+                }
+                else
+                {
+                    GameObject banner = new GameObject("RewardSummaryBanner", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                    banner.transform.SetParent(resultsPanel.transform, false);
+                    RectTransform rt = banner.GetComponent<RectTransform>();
+                    rt.anchorMin = new Vector2(0.5f, 0f);
+                    rt.anchorMax = new Vector2(0.5f, 0f);
+                    rt.pivot = new Vector2(0.5f, 0f);
+                    rt.anchoredPosition = new Vector2(0f, 74f);
+                    rt.sizeDelta = new Vector2(820f, 34f);
+                    ModernUITheme.ApplyGlassCard(banner, ModernUITheme.GlassInputBg, new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.55f), true, false);
+                    canvasRewardBannerText = ModernUITheme.CreateTMP(banner.transform, "RewardText", "", Vector2.zero, new Vector2(790f, 30f), 14, ModernUITheme.AccentGold, ModernUITheme.ResolveFont(resultsPanel.transform));
+                }
+            }
+
+            if (canvasRewardBannerText != null)
+            {
+                int totalCoins = lastRewardResult.totalCoins + lastStyleBonusCoins;
+                string lvlTag = lastRewardResult.isLevelUp ? $" • THĂNG CẤP {lastRewardResult.newLevel}!" : "";
+                string styleTag = lastStyleScore > 0 ? $" • Style {lastStyleScore} (Combo x{Mathf.Max(1, lastMaxCombo)})" : "";
+                int achDone = Worlzz.Progression.ProgressionManager.Instance != null && Worlzz.Progression.ProgressionManager.Instance.UnlockedAchievements != null
+                    ? Worlzz.Progression.ProgressionManager.Instance.UnlockedAchievements.Count : 0;
+                int achTotal = Worlzz.Progression.ProgressionManager.CareerMilestones.Length;
+                canvasRewardBannerText.text = $"THƯỞNG: +{totalCoins} COINS  •  +{lastRewardResult.xpGained} XP{styleTag}{lvlTag}  •  Thành tựu {achDone}/{achTotal}";
+            }
+        }
+
         private void SetupNavigationButtons()
         {
-            // Nếu chạy offline (Singleplayer) hoặc là Host mạng thì được phép chọn Đua lại / Đổi Map
+            // Nếu chạy offline (Singleplayer) hoặc là Host mạng thì được phép chọn Tiếp tục / Đua lại / Đổi Map
             bool isHost = (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening) || NetworkManager.Singleton.IsHost;
+            var champ = Worlzz.GameModes.ChampionshipManager.Instance;
+            bool hasNextRound = champ != null && champ.IsChampionshipActive && champ.CurrentRound < champ.TotalRounds;
 
-            // Nút "Đua lại" và "Đổi map" dành cho Host hoặc người chơi đơn
             if (rematchButton != null)
             {
                 rematchButton.interactable = isHost;
                 rematchButton.gameObject.SetActive(isHost);
+                var label = rematchButtonText != null ? rematchButtonText : rematchButton.GetComponentInChildren<TextMeshProUGUI>();
+                if (label != null)
+                {
+                    label.text = hasNextRound
+                        ? $"CHẶNG TIẾP ({champ.CurrentRound + 1}/{champ.TotalRounds})"
+                        : "CHƠI LẠI (TIẾP TỤC)";
+                }
             }
 
             if (changeTrackButton != null)
             {
-                changeTrackButton.interactable = isHost;
-                changeTrackButton.gameObject.SetActive(isHost);
+                bool showChange = isHost && !hasNextRound;
+                changeTrackButton.interactable = showChange;
+                changeTrackButton.gameObject.SetActive(showChange);
             }
 
-            // Nút "Rời phòng" hiển thị cho tất cả mọi người
+            // Nút "Thoát ra Menu" luôn hiển thị rõ ràng cho tất cả mọi người
             if (backToLobbyButton != null)
             {
                 backToLobbyButton.interactable = true;
                 backToLobbyButton.gameObject.SetActive(true);
+                var backLabel = backToLobbyButton.GetComponentInChildren<TextMeshProUGUI>();
+                if (backLabel != null)
+                {
+                    backLabel.text = "THOÁT RA MENU";
+                }
             }
         }
 
@@ -202,9 +307,20 @@ namespace Worlzz.UI
 
         private static string FormatRacerName(ulong clientId, int rank, bool isMe, bool isOffline)
         {
-            if (isMe) return "Bạn (Người chơi)";
+            if (isMe)
+            {
+                string nick = Worlzz.Progression.ProgressionManager.Instance != null
+                    ? Worlzz.Progression.ProgressionManager.Instance.PlayerName
+                    : "Bạn";
+                return $"{nick} (Bạn)";
+            }
             if (clientId >= 100UL) return $"AI Bot #{clientId - 100UL}";
             if (isOffline) return $"AI Bot #{rank}";
+            if (Worlzz.Network.LobbyManager.Instance != null)
+            {
+                string lobbyName = Worlzz.Network.LobbyManager.Instance.GetPlayerName(clientId);
+                if (!string.IsNullOrEmpty(lobbyName)) return lobbyName;
+            }
             return $"Player {clientId}";
         }
 
@@ -221,6 +337,14 @@ namespace Worlzz.UI
         /// </summary>
         public void OnRematchClicked()
         {
+            var champ = Worlzz.GameModes.ChampionshipManager.Instance;
+            if (champ != null && champ.IsChampionshipActive && champ.CurrentRound < champ.TotalRounds)
+            {
+                HideResults();
+                champ.ProceedToNextRound();
+                return;
+            }
+
             if (Worlzz.GameModes.BattleArenaManager.Instance != null && Worlzz.GameModes.BattleArenaManager.Instance.IsArenaActive)
             {
                 Worlzz.GameModes.BattleArenaManager.Instance.StartArenaMatch();
@@ -264,6 +388,13 @@ namespace Worlzz.UI
                 _ => GameSceneLoader.SCENE_CITY_CIRCUIT
             };
 
+            Worlzz.GameModes.TrackDatabase.ActiveTrackId = targetTrack switch
+            {
+                GameSceneLoader.SCENE_INDUSTRIAL => "track_02_industrial",
+                GameSceneLoader.SCENE_GRAND_PRIX => "track_03_grand_prix",
+                _ => "track_01_city"
+            };
+
             bool isNet = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
             if (isNet)
             {
@@ -296,25 +427,22 @@ namespace Worlzz.UI
             Worlzz.GameModes.BattleArenaManager.Instance?.StopArena();
             Worlzz.GameModes.TimeTrialManager.Instance?.EndTimeTrial();
             Worlzz.GameModes.ChampionshipManager.Instance?.AbandonChampionship();
+            if (Worlzz.Network.LobbyManager.Instance != null)
+            {
+                Worlzz.Network.LobbyManager.Instance.isMatchStarted = false;
+            }
 
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
             {
-                if (NetworkManager.Singleton.IsHost)
+                bool hasRemoteClients = NetworkManager.Singleton.ConnectedClientsIds != null && NetworkManager.Singleton.ConnectedClientsIds.Count > 1;
+                if (NetworkManager.Singleton.IsHost && hasRemoteClients && RaceManager.Instance != null)
                 {
                     Debug.Log("[PostRaceUI] Host đưa tất cả người chơi về lại Main Menu...");
-                    if (RaceManager.Instance != null)
-                    {
-                        RaceManager.Instance.RequestReturnToLobbyServerRpc();
-                    }
-                    else
-                    {
-                        NetworkManager.Singleton.Shutdown();
-                        UnityEngine.SceneManagement.SceneManager.LoadScene(GameSceneLoader.SCENE_MAIN_MENU);
-                    }
+                    RaceManager.Instance.RequestReturnToLobbyServerRpc();
                 }
                 else
                 {
-                    Debug.Log("[PostRaceUI] Client rời phòng...");
+                    Debug.Log("[PostRaceUI] Đóng phiên kết nối và quay về Main Menu...");
                     NetworkManager.Singleton.Shutdown();
                     UnityEngine.SceneManagement.SceneManager.LoadScene(GameSceneLoader.SCENE_MAIN_MENU);
                 }
@@ -334,41 +462,63 @@ namespace Worlzz.UI
             if (!isResultsShown) return;
             if (resultsPanel != null && rowsContainer != null && rowPrefab != null) return;
 
-            float width = 640f;
-            float height = 500f;
-            float x = (Screen.width - width) / 2f;
-            float y = (Screen.height - height) / 2f;
+            const float margin = 12f;
+            float width = Mathf.Min(680f, Mathf.Max(360f, Screen.width - margin * 2f));
+            float height = Mathf.Min(540f, Mathf.Max(260f, Screen.height - margin * 2f));
+            float x = Mathf.Clamp((Screen.width - width) * 0.5f, margin, Mathf.Max(margin, Screen.width - width - margin));
+            float y = Mathf.Clamp((Screen.height - height) * 0.5f, margin, Mathf.Max(margin, Screen.height - height - margin));
 
-            GUI.Box(new Rect(x, y, width, height), string.Empty);
-            GUILayout.BeginArea(new Rect(x + 20, y + 15, width - 40, height - 30));
+            GUI.color = ModernUITheme.BackdropScrim;
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            ModernUITheme.DrawGlassCardGUI(
+                new Rect(x, y, width, height),
+                ModernUITheme.GlassPanelBg,
+                new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.65f),
+                16f, 2.0f, ModernUITheme.AccentGold);
+
+            bool compact = height < 470f;
+            float padX = 18f;
+            float padY = compact ? 10f : 16f;
+            GUILayout.BeginArea(new Rect(x + padX, y + padY, width - padX * 2f, height - padY * 2f));
 
             if (Worlzz.Network.LobbyManager.Instance != null && Worlzz.Network.LobbyManager.Instance.isCoopMode)
             {
                 bool humanWon = cachedResults.Count > 0 && cachedResults[0].ClientId < 100 && cachedResults[0].IsFinished;
                 if (humanWon)
                 {
-                    GUILayout.Label("<size=20><color=cyan><b>🎉 CHIẾN THẮNG ĐỒNG ĐỘI (CO-OP VICTORY)!</b></color></size>",
+                    GUILayout.Label("<size=18><color=cyan><b>🎉 CHIẾN THẮNG ĐỒNG ĐỘI (CO-OP VICTORY)!</b></color></size>",
                         new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
                 }
                 else
                 {
-                    GUILayout.Label("<size=20><color=orange><b>🤖 ĐỘI AI BOTS THẮNG - HÃY THỬ LẠI!</b></color></size>",
+                    GUILayout.Label("<size=18><color=orange><b>🤖 ĐỘI AI BOTS THẮNG - HÃY THỬ LẠI!</b></color></size>",
                         new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
                 }
             }
             else
             {
-                GUILayout.Label("<size=22><b>BẢNG TỔNG KẾT KẾT QUẢ VÁN ĐẤU</b></size>",
+                string titleSize = compact ? "17" : "21";
+                GUILayout.Label($"<size={titleSize}><b>KẾT QUẢ CHẶNG ĐUA</b></size>",
                     new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
             }
-            GUILayout.Space(8);
+            GUILayout.Space(compact ? 4f : 8f);
 
-            // Bảng cột
+            // Vùng danh sách cuộn được ở giữa -> luôn giữ nguyên thanh nút bấm cố định phía dưới mọi độ phân giải
+            float innerW = width - padX * 2f - 22f;
+            float wRank = Mathf.Round(innerW * 0.13f);
+            float wName = Mathf.Round(innerW * 0.40f);
+            float wKills = Mathf.Round(innerW * 0.22f);
+            float wTime = Mathf.Max(80f, innerW - wRank - wName - wKills - 24f);
+
+            resultsScrollPos = GUILayout.BeginScrollView(resultsScrollPos, false, false, GUILayout.ExpandHeight(true));
+
             GUILayout.BeginHorizontal("box");
-            GUILayout.Label("<b>HẠNG</b>", GUILayout.Width(75));
-            GUILayout.Label("<b>NGƯỜI CHƠI</b>", GUILayout.Width(220));
-            GUILayout.Label("<b>HẠ GỤC (KILLS)</b>", GUILayout.Width(120));
-            GUILayout.Label("<b>THỜI GIAN ĐÍCH</b>", GUILayout.Width(140));
+            GUILayout.Label("<b>HẠNG</b>", GUILayout.Width(wRank));
+            GUILayout.Label("<b>NGƯỜI CHƠI</b>", GUILayout.Width(wName));
+            GUILayout.Label("<b>HẠ GỤC</b>", GUILayout.Width(wKills));
+            GUILayout.Label("<b>THỜI GIAN</b>", GUILayout.Width(wTime));
             GUILayout.EndHorizontal();
 
             bool isOfflineGUI = (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening);
@@ -389,14 +539,14 @@ namespace Worlzz.UI
                     _ => $"{res.FinalRank}TH"
                 };
 
-                string nameStr = isMe ? "<color=yellow><b>Bạn (Người chơi)</b></color>" : FormatRacerName(res.ClientId, res.FinalRank, false, isOfflineGUI);
+                string nameStr = isMe ? $"<color=yellow><b>{FormatRacerName(res.ClientId, res.FinalRank, true, isOfflineGUI)}</b></color>" : FormatRacerName(res.ClientId, res.FinalRank, false, isOfflineGUI);
                 string timeStr = res.IsFinished ? FormatRaceTime(res.FinishTime) : "<color=red>DNF</color>";
 
                 GUILayout.BeginHorizontal("box");
-                GUILayout.Label($"<b>{rankStr}</b>", GUILayout.Width(75));
-                GUILayout.Label(nameStr, GUILayout.Width(220));
-                GUILayout.Label($"{res.Kills} KILLS", GUILayout.Width(120));
-                GUILayout.Label(timeStr, GUILayout.Width(140));
+                GUILayout.Label($"<b>{rankStr}</b>", GUILayout.Width(wRank));
+                GUILayout.Label(nameStr, GUILayout.Width(wName));
+                GUILayout.Label($"{res.Kills} KILLS", GUILayout.Width(wKills));
+                GUILayout.Label(timeStr, GUILayout.Width(wTime));
                 GUILayout.EndHorizontal();
             }
 
@@ -404,24 +554,42 @@ namespace Worlzz.UI
             bool hasNextRound = champ != null && champ.IsChampionshipActive && champ.CurrentRound < champ.TotalRounds;
             if (hasNextRound)
             {
-                GUILayout.Space(6);
+                GUILayout.Space(4f);
                 var standings = champ.Standings;
                 var me = System.Linq.Enumerable.FirstOrDefault(standings, s => s.isPlayer);
                 int myPts = me != null ? me.totalPoints : 0;
-                GUILayout.Label($"<color=yellow><b>🏆 GIẢI ĐẤU {champ.CurrentCup}: Đã xong chặng {champ.CurrentRound}/{champ.TotalRounds} • Tổng điểm của bạn: {myPts}đ</b></color>");
+                string cupDisplay = champ.CurrentCup switch
+                {
+                    Worlzz.GameModes.CupType.MushroomCup => "CÚP KHỞI ĐỘNG",
+                    Worlzz.GameModes.CupType.FlowerCup => "CÚP THỬ THÁCH",
+                    Worlzz.GameModes.CupType.StarCup => "CÚP VÔ ĐỊCH",
+                    _ => "GIẢI ĐẤU"
+                };
+                GUILayout.Label($"<color=yellow><b>🏆 {cupDisplay}: Chặng {champ.CurrentRound}/{champ.TotalRounds} • Điểm: {myPts}đ</b></color>");
             }
 
-            GUILayout.FlexibleSpace();
+            if (hasRewardSummary)
+            {
+                GUILayout.Space(4f);
+                int totalCoins = lastRewardResult.totalCoins + lastStyleBonusCoins;
+                string lvlStr = lastRewardResult.isLevelUp ? $" • <b>LÊN CẤP {lastRewardResult.newLevel}!</b>" : "";
+                int achDone = Worlzz.Progression.ProgressionManager.Instance != null && Worlzz.Progression.ProgressionManager.Instance.UnlockedAchievements != null
+                    ? Worlzz.Progression.ProgressionManager.Instance.UnlockedAchievements.Count : 0;
+                GUILayout.Label($"<color=#FFD700><b>PHẦN THƯỞNG: +{totalCoins} COINS</b></color> (Đua: {lastRewardResult.totalCoins} + Style: {lastStyleBonusCoins}) • <color=#55EEFF>+{lastRewardResult.xpGained} XP</color> • Combo x{Mathf.Max(1, lastMaxCombo)}{lvlStr} • Thành tựu {achDone}/{Worlzz.Progression.ProgressionManager.CareerMilestones.Length}");
+            }
 
-            // Nút điều hướng (Bao gồm Offline Singleplayer & Host mạng)
+            GUILayout.EndScrollView();
+            GUILayout.Space(compact ? 4f : 8f);
+
+            // Thanh nút điều hướng cố định dưới cùng (LUÔN hiển thị rõ ràng, không bao giờ bị đẩy ra khỏi màn hình)
             GUILayout.BeginHorizontal();
-
+            float btnH = compact ? 34f : 42f;
             bool isHost = (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening) || NetworkManager.Singleton.IsHost;
 
             if (hasNextRound && isHost)
             {
                 GUI.backgroundColor = new Color(1f, 0.72f, 0.12f);
-                if (GUILayout.Button($"<b>CHẶNG TIẾP THEO ({champ.CurrentRound + 1}/{champ.TotalRounds}) >></b>", GUILayout.Height(42)))
+                if (GUILayout.Button($"<b>CHẶNG TIẾP THEO ({champ.CurrentRound + 1}/{champ.TotalRounds}) >> [Enter]</b>", GUILayout.Height(btnH)))
                 {
                     HideResults();
                     champ.ProceedToNextRound();
@@ -429,21 +597,21 @@ namespace Worlzz.UI
             }
             else if (isHost)
             {
-                GUI.backgroundColor = new Color(0.3f, 0.9f, 0.4f);
-                if (GUILayout.Button("<b>ĐUA LẠI (REMATCH)</b>", GUILayout.Height(42)))
+                GUI.backgroundColor = new Color(0.28f, 0.88f, 0.44f);
+                if (GUILayout.Button("<b>CHƠI LẠI / TIẾP TỤC [Enter]</b>", GUILayout.Height(btnH)))
                 {
                     OnRematchClicked();
                 }
 
                 GUI.backgroundColor = new Color(0.2f, 0.7f, 1f);
-                if (GUILayout.Button("<b>ĐỔI MAP (CHANGE TRACK)</b>", GUILayout.Height(42)))
+                if (GUILayout.Button("<b>ĐỔI BẢN ĐỒ</b>", GUILayout.Height(btnH)))
                 {
                     OnChangeTrackClicked();
                 }
             }
 
-            GUI.backgroundColor = new Color(1f, 0.4f, 0.4f);
-            if (GUILayout.Button("<b>RỜI PHÒNG (LOBBY)</b>", GUILayout.Height(42)))
+            GUI.backgroundColor = new Color(1f, 0.38f, 0.42f);
+            if (GUILayout.Button("<b>THOÁT RA MENU [Esc]</b>", GUILayout.Height(btnH)))
             {
                 OnBackToLobbyClicked();
             }

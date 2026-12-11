@@ -48,21 +48,11 @@ namespace Worlzz.Editor
 
         private static void CheckAndBuild()
         {
-            if (!SessionState.GetBool("WorlzzAutoSetupV10", false) && !EditorApplication.isPlayingOrWillChangePlaymode)
+            if (!SessionState.GetBool("WorlzzAutoSetupV15", false) && !EditorApplication.isPlayingOrWillChangePlaymode)
             {
-                SessionState.SetBool("WorlzzAutoSetupV10", true);
+                SessionState.SetBool("WorlzzAutoSetupV15", true);
                 BuildEverythingAndSaveScenes();
             }
-        }
-
-        [MenuItem("Worlzz/🔄 Rebuild Main Menu (Fix UI Text)")]
-        public static void RebuildMainMenuOnly()
-        {
-            GameObject carPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/CarPrefab.prefab");
-            SetupMainMenuScene(carPrefab);
-            EditorSceneManager.OpenScene($"{SCENES_DIR}/MainMenu_Scene.unity", OpenSceneMode.Single);
-            AssetDatabase.SaveAssets();
-            Debug.Log("[WorlzzAutoSetup] ✅ Đã làm mới MainMenu_Scene hoàn toàn với TextMeshPro!");
         }
 
         [MenuItem("Worlzz/🚀 Auto Setup All Prefabs and Scenes")]
@@ -139,7 +129,7 @@ namespace Worlzz.Editor
 
             try
             {
-                SetupTrack02Scene(itemBoxPrefab, postRaceRowPrefab, killFeedPrefab);
+                SetupTrack02Scene(itemBoxPrefab, cratePrefab, postRaceRowPrefab, killFeedPrefab);
                 Debug.Log("[WorlzzAutoSetup] 5/5: Thiết lập hoàn tất Track02_Industrial!");
             }
             catch (Exception ex)
@@ -192,11 +182,13 @@ namespace Worlzz.Editor
             if (!Directory.Exists(PREFABS_DIR)) Directory.CreateDirectory(PREFABS_DIR);
             if (!Directory.Exists(SPRITES_DIR)) Directory.CreateDirectory(SPRITES_DIR);
             if (!Directory.Exists(SCENES_DIR)) Directory.CreateDirectory(SCENES_DIR);
+            if (!Directory.Exists("Assets/Resources/UI")) Directory.CreateDirectory("Assets/Resources/UI");
         }
 
         #region 1. Procedural Sprite Generation
         private static void GenerateAllProceduralSprites()
         {
+            GenerateModernUISprites();
             CreateProceduralTexture($"{SPRITES_DIR}/Car_Chassis.png", 64, 128, (x, y) =>
             {
                 // Thân xe đua Top-down
@@ -350,20 +342,148 @@ namespace Worlzz.Editor
                 return new Color(1f, 0.25f, 0.1f, 0.9f);
             });
 
-            CreateProceduralTexture($"{SPRITES_DIR}/Track_Asphalt.png", 64, 64, (x, y) =>
+            CreateProceduralTexture($"{SPRITES_DIR}/Track_Asphalt.png", 128, 128, (x, y) =>
             {
-                float noise = Mathf.PerlinNoise(x * 0.15f, y * 0.15f) * 0.08f;
-                return new Color(0.18f + noise, 0.20f + noise, 0.22f + noise, 1f);
-            });
+                int hash = ((x * 37 + y * 91) ^ (x * y * 13)) & 255;
+                float noise = (hash / 255f - 0.5f) * 0.04f;
+                return new Color(0.19f + noise, 0.21f + noise, 0.24f + noise, 1f);
+            }, FilterMode.Bilinear, TextureWrapMode.Repeat);
 
             CreateProceduralTexture($"{SPRITES_DIR}/Track_Curb.png", 64, 16, (x, y) =>
             {
+                if (y == 0 || y == 15) return new Color(0.12f, 0.13f, 0.16f, 1f);
                 bool isRed = (x / 16) % 2 == 0;
                 return isRed ? new Color(0.9f, 0.15f, 0.15f, 1f) : new Color(0.95f, 0.95f, 0.95f, 1f);
-            });
+            }, FilterMode.Point, TextureWrapMode.Repeat);
+
+            // Nền quảng trường bê tông đô thị cho Track01_CityCircuit (128x128 Tiled)
+            CreateProceduralTexture($"{SPRITES_DIR}/Track_CityPlaza.png", 128, 128, (x, y) =>
+            {
+                bool isSeam = (x % 32 == 0) || (y % 32 == 0);
+                int tileId = (x / 32) + (y / 32) * 3;
+                int hash = ((x * 41 + y * 83) ^ (tileId * 19)) & 255;
+                float grain = (hash / 255f - 0.5f) * 0.03f;
+                float tileTone = ((tileId % 2) == 0 ? 0.26f : 0.28f) + grain;
+                if (isSeam) tileTone -= 0.055f;
+                return new Color(tileTone * 0.94f, tileTone * 0.98f, tileTone * 1.08f, 1f);
+            }, FilterMode.Bilinear, TextureWrapMode.Repeat);
+
+            // Nền bê tông nhà máy công nghiệp cho Track02_Industrial (128x128 Tiled)
+            CreateProceduralTexture($"{SPRITES_DIR}/Track_IndustrialConcrete.png", 128, 128, (x, y) =>
+            {
+                bool isJoint = (x % 64 < 2) || (y % 64 < 2);
+                int hash = ((x * 59 + y * 97) ^ (x * y * 7)) & 255;
+                float grain = (hash / 255f - 0.5f) * 0.045f;
+                float wear = Mathf.Sin(x * 0.08f) * Mathf.Cos(y * 0.07f) * 0.025f;
+                float val = 0.27f + grain + wear;
+                if (isJoint) val -= 0.07f;
+                return new Color(Mathf.Clamp01(val * 1.04f), Mathf.Clamp01(val * 0.96f), Mathf.Clamp01(val * 0.84f), 1f);
+            }, FilterMode.Bilinear, TextureWrapMode.Repeat);
+
+            // Gờ curb xanh-trắng đường phố đô thị (64x16)
+            CreateProceduralTexture($"{SPRITES_DIR}/Track_UrbanCurb.png", 64, 16, (x, y) =>
+            {
+                if (y == 0 || y == 15) return new Color(0.11f, 0.14f, 0.20f, 1f);
+                bool isBlue = (x / 16) % 2 == 0;
+                Color c = isBlue ? new Color(0.14f, 0.48f, 0.92f, 1f) : new Color(0.93f, 0.95f, 0.98f, 1f);
+                if (y <= 2) c *= 0.85f;
+                c.a = 1f;
+                return c;
+            }, FilterMode.Point, TextureWrapMode.Repeat);
+
+            // Gờ curb đen-vàng cảnh báo khu công nghiệp (64x16)
+            CreateProceduralTexture($"{SPRITES_DIR}/Track_HazardCurb.png", 64, 16, (x, y) =>
+            {
+                if (y == 0 || y == 15) return new Color(0.10f, 0.09f, 0.08f, 1f);
+                bool isYellow = (((x + y) / 16) % 2) == 0;
+                Color c = isYellow ? new Color(0.95f, 0.72f, 0.10f, 1f) : new Color(0.18f, 0.17f, 0.16f, 1f);
+                c.a = 1f;
+                return c;
+            }, FilterMode.Point, TextureWrapMode.Repeat);
+
+            // Đường ray xe lửa cắt ngang (64x32 Tiled ngang trục X)
+            CreateProceduralTexture($"{SPRITES_DIR}/Track_RailTrack.png", 64, 32, (x, y) =>
+            {
+                // Hai thanh ray thép song song
+                if ((y >= 7 && y <= 9) || (y >= 22 && y <= 24))
+                {
+                    bool highlight = (y == 8 || y == 23);
+                    return highlight ? new Color(0.78f, 0.81f, 0.85f, 1f) : new Color(0.32f, 0.34f, 0.38f, 1f);
+                }
+                // Tà vẹt gỗ / bê tông dọc trục Y
+                bool isSleeper = (x % 16) >= 3 && (x % 16) <= 8;
+                if (isSleeper && y >= 2 && y <= 29)
+                {
+                    return new Color(0.28f, 0.21f, 0.15f, 0.96f);
+                }
+                // Đá dăm đường ray bán trong suốt để hòa nền Asphalt
+                int gravelHash = ((x * 23 + y * 57) ^ (x * y * 11)) & 15;
+                if (y >= 3 && y <= 28 && gravelHash < 4)
+                    return new Color(0.35f, 0.33f, 0.30f, 0.45f);
+                return Color.clear;
+            }, FilterMode.Point, TextureWrapMode.Repeat);
+
+            // Mái tòa nhà cao tầng hiện đại từ trên xuống cho CityCircuit (128x128)
+            CreateProceduralTexture($"{SPRITES_DIR}/Track_CityTower.png", 128, 128, (x, y) =>
+            {
+                if (x < 3 || x >= 125 || y < 3 || y >= 125)
+                    return new Color(0.10f, 0.14f, 0.20f, 1f);
+                // Viền kính mặt tiền
+                if (x < 12 || x >= 116 || y < 12 || y >= 116)
+                {
+                    bool pane = ((x / 8) + (y / 8)) % 2 == 0;
+                    return pane ? new Color(0.18f, 0.42f, 0.64f, 1f) : new Color(0.24f, 0.52f, 0.76f, 1f);
+                }
+                // Gờ mái bê tông sáng
+                if (x < 17 || x >= 111 || y < 17 || y >= 111)
+                    return new Color(0.62f, 0.66f, 0.72f, 1f);
+                // Bãi đáp trực thăng 'H' ở chính giữa mái
+                float dx = x - 64f;
+                float dy = y - 64f;
+                float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                if (dist >= 22f && dist <= 25f) return new Color(0.95f, 0.78f, 0.18f, 1f);
+                bool inH = (Mathf.Abs(dx) >= 8f && Mathf.Abs(dx) <= 13f && Mathf.Abs(dy) <= 14f) ||
+                           (Mathf.Abs(dx) <= 10f && Mathf.Abs(dy) <= 3f);
+                if (dist < 22f && inH) return new Color(0.94f, 0.96f, 0.98f, 1f);
+                // Cụm điều hòa mái góc trên phải
+                if (x >= 84 && x <= 102 && y >= 84 && y <= 102)
+                    return ((x + y) % 4 == 0) ? new Color(0.26f, 0.30f, 0.35f, 1f) : new Color(0.46f, 0.50f, 0.56f, 1f);
+                return new Color(0.32f, 0.36f, 0.42f, 1f);
+            }, FilterMode.Point, TextureWrapMode.Clamp);
+
+            // Mái nhà xưởng công nghiệp cho Track02_Industrial (128x64)
+            CreateProceduralTexture($"{SPRITES_DIR}/Track_IndustrialWarehouse.png", 128, 64, (x, y) =>
+            {
+                if (x < 3 || x >= 125 || y < 3 || y >= 61)
+                    return new Color(0.14f, 0.13f, 0.12f, 1f);
+                if (y <= 7 || y >= 57)
+                {
+                    bool stripe = ((x + y) / 8) % 2 == 0;
+                    return stripe ? new Color(0.88f, 0.64f, 0.10f, 1f) : new Color(0.20f, 0.19f, 0.18f, 1f);
+                }
+                // Cửa sổ kính mái nhà xưởng
+                if ((x % 32 >= 8 && x % 32 <= 22) && (y >= 16 && y <= 24))
+                    return new Color(0.32f, 0.52f, 0.62f, 1f);
+                // Quạt thông gió công nghiệp
+                float d1 = Vector2.Distance(new Vector2(x, y), new Vector2(32f, 40f));
+                float d2 = Vector2.Distance(new Vector2(x, y), new Vector2(96f, 40f));
+                if ((d1 >= 6f && d1 <= 9f) || (d2 >= 6f && d2 <= 9f))
+                    return new Color(0.20f, 0.22f, 0.24f, 1f);
+                if (d1 < 6f || d2 < 6f)
+                    return new Color(0.45f, 0.42f, 0.38f, 1f);
+                // Tôn lợp sóng dọc
+                bool rib = (x % 4) == 0;
+                return rib ? new Color(0.32f, 0.30f, 0.28f, 1f) : new Color(0.40f, 0.38f, 0.35f, 1f);
+            }, FilterMode.Point, TextureWrapMode.Clamp);
         }
 
-        private static void CreateProceduralTexture(string path, int width, int height, Func<int, int, Color> colorFunc)
+        private static void CreateProceduralTexture(
+            string path,
+            int width,
+            int height,
+            Func<int, int, Color> colorFunc,
+            FilterMode filterMode = FilterMode.Bilinear,
+            TextureWrapMode wrapMode = TextureWrapMode.Clamp)
         {
             Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
             for (int y = 0; y < height; y++)
@@ -384,8 +504,52 @@ namespace Worlzz.Editor
             {
                 importer.textureType = TextureImporterType.Sprite;
                 importer.spritePixelsPerUnit = 32f;
-                importer.filterMode = FilterMode.Bilinear;
+                importer.filterMode = filterMode;
+                importer.wrapMode = wrapMode;
                 importer.alphaIsTransparency = true;
+                importer.SaveAndReimport();
+            }
+            UnityEngine.Object.DestroyImmediate(tex);
+        }
+
+        private static void GenerateModernUISprites()
+        {
+            const string uiDir = "Assets/Resources/UI";
+            if (!Directory.Exists(uiDir)) Directory.CreateDirectory(uiDir);
+
+            SaveModernUISpriteAsset($"{uiDir}/UI_GlassCard.png", ModernUITheme.GenerateRoundedTexture(64, 14f, true), new Vector4(16, 16, 16, 16), TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_GlassBorder.png", ModernUITheme.GenerateRoundedBorderTexture(64, 14f, 2.2f), new Vector4(16, 16, 16, 16), TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_Pill.png", ModernUITheme.GenerateRoundedTexture(64, 28f, true), new Vector4(30, 30, 30, 30), TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_PillBorder.png", ModernUITheme.GenerateRoundedBorderTexture(64, 28f, 2.0f), new Vector4(30, 30, 30, 30), TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_Circle.png", ModernUITheme.GenerateCircleTexture(64), Vector4.zero, TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_SoftGlow.png", ModernUITheme.GenerateSoftGlowTexture(128), Vector4.zero, TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_TopHighlight.png", ModernUITheme.GenerateTopHighlightTexture(64, 14f), new Vector4(16, 16, 16, 16), TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_Checkmark.png", ModernUITheme.GenerateCheckmarkTexture(48), Vector4.zero, TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_CloseX.png", ModernUITheme.GenerateCloseXTexture(48), Vector4.zero, TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_ChevronDown.png", ModernUITheme.GenerateChevronDownTexture(48), Vector4.zero, TextureWrapMode.Clamp);
+            SaveModernUISpriteAsset($"{uiDir}/UI_GridTile.png", ModernUITheme.GenerateGridTileTexture(64), Vector4.zero, TextureWrapMode.Repeat);
+        }
+
+        private static void SaveModernUISpriteAsset(string path, Texture2D tex, Vector4 border, TextureWrapMode wrapMode)
+        {
+            if (tex == null) return;
+            byte[] bytes = tex.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(tex);
+            File.WriteAllBytes(path, bytes);
+
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer != null)
+            {
+                importer.textureType = TextureImporterType.Sprite;
+                importer.spriteImportMode = SpriteImportMode.Single;
+                importer.spriteBorder = border;
+                importer.spritePixelsPerUnit = 100f;
+                importer.mipmapEnabled = false;
+                importer.filterMode = FilterMode.Bilinear;
+                importer.wrapMode = wrapMode;
+                importer.alphaIsTransparency = true;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
                 importer.SaveAndReimport();
             }
         }
@@ -634,7 +798,7 @@ namespace Worlzz.Editor
             cam.orthographic = true;
             cam.orthographicSize = 7f;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.04f, 0.06f, 0.12f, 1f);
+            cam.backgroundColor = new Color(0.02f, 0.032f, 0.07f, 1f);
             camObj.AddComponent<AudioListener>();
             camObj.transform.position = new Vector3(0, 0, -10);
 
@@ -642,7 +806,7 @@ namespace Worlzz.Editor
             GameObject lightObj = new GameObject("Global Light 2D");
             Light2D light = lightObj.AddComponent<Light2D>();
             light.lightType = Light2D.LightType.Global;
-            light.intensity = 1.1f;
+            light.intensity = 1.15f;
 
             // 3. EventSystem
             GameObject eventSystemObj = new GameObject("EventSystem");
@@ -721,38 +885,19 @@ namespace Worlzz.Editor
             netManagerObj.AddComponent<Worlzz.GameModes.TimeTrialManager>();
             netManagerObj.AddComponent<Worlzz.GameModes.BattleArenaManager>();
 
-            // 5. Showroom Xe Trưng bày trực quan với Bệ xoay Neon
+            // 5. Showroom Transform Reference (giữ Showcase_Car ẩn phía sau Showroom UI Card để tương thích & xoay xe trong Card)
             GameObject showroom = new GameObject("Showroom_Display");
-            GameObject pedestal = new GameObject("Showcase_Platform");
-            pedestal.transform.SetParent(showroom.transform);
-            pedestal.transform.position = new Vector3(3.6f, -0.6f, 0f);
-            pedestal.transform.localScale = new Vector3(6.2f, 2.2f, 1f);
-            SpriteRenderer pedSr = pedestal.AddComponent<SpriteRenderer>();
-            pedSr.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
-            pedSr.color = new Color(0.06f, 0.16f, 0.28f, 0.95f);
-            pedSr.sortingOrder = 2;
-
             GameObject carShow = new GameObject("Showcase_Car");
             carShow.transform.SetParent(showroom.transform);
-            carShow.transform.position = new Vector3(3.6f, 0.2f, 0f);
+            carShow.transform.position = new Vector3(4.5f, 0.2f, 2f);
             carShow.transform.localScale = new Vector3(3.2f, 3.2f, 1f);
-            carShow.transform.rotation = Quaternion.Euler(0, 0, -20f);
             SpriteRenderer carSr = carShow.AddComponent<SpriteRenderer>();
-            Sprite[] allRedSpritesShowcase = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<Sprite>(AssetDatabase.LoadAllAssetsAtPath("Assets/MiniPixelPack2/Cars/Player_red.png")));
-            carSr.sprite = System.Linq.Enumerable.FirstOrDefault(allRedSpritesShowcase, s => s.name.EndsWith("_Up")) 
-                ?? AssetDatabase.LoadAssetAtPath<Sprite>("Assets/MiniPixelPack2/Cars/Player_red.png") 
-                ?? LoadSpriteSafe($"{SPRITES_DIR}/Cars_SpriteSheet.png");
-            carSr.sortingOrder = 5;
+            Sprite redCarSpr = Worlzz.Sprites.SpriteDatabase.GetCarSprite(0) ?? LoadSpriteSafe($"{SPRITES_DIR}/Car_Chassis.png");
+            carSr.sprite = redCarSpr;
+            carSr.color = new Color(1f, 1f, 1f, 0f); // Hero UI Card sẽ vẽ sắc nét ở mọi tỷ lệ khung hình
+            carSr.sortingOrder = -50;
 
-            GameObject carLight = new GameObject("Showcase_Light");
-            carLight.transform.SetParent(carShow.transform);
-            Light2D cl = carLight.AddComponent<Light2D>();
-            cl.lightType = Light2D.LightType.Point;
-            cl.pointLightOuterRadius = 7f;
-            cl.intensity = 2.5f;
-            cl.color = new Color(0.1f, 0.85f, 1f, 1f);
-
-            // 6. Giao diện uGUI Canvas cho Main Menu (Hiển thị ngay trên Scene & Game view)
+            // 6. Giao diện Neo-Arcade Glass uGUI Canvas cho Main Menu
             GameObject canvasObj = new GameObject("MainMenu_Canvas");
             Canvas canvas = canvasObj.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -763,97 +908,257 @@ namespace Worlzz.Editor
             MainMenuUI menuUI = canvasObj.AddComponent<MainMenuUI>();
             GarageUI garageUI = canvasObj.AddComponent<GarageUI>();
             GameModeSelectUI modeSelectUI = canvasObj.AddComponent<GameModeSelectUI>();
+            ProfileAndLeaderboardUI profileUI = canvasObj.AddComponent<ProfileAndLeaderboardUI>();
+            TMP_FontAsset font = ModernUITheme.ResolveFont(canvasObj.transform);
 
-            // Header Tiêu đề Game
-            CreateUIText(canvasObj.transform, "GameTitle", "WORLZZ RACING 2D", new Vector2(-460, 390), new Vector2(750, 110), 64, new Color(1f, 0.85f, 0.2f), TextAnchor.MiddleLeft);
-            CreateUIText(canvasObj.transform, "GameSubtitle", "TOP-DOWN MULTIPLAYER CAR COMBAT 2D", new Vector2(-460, 320), new Vector2(750, 45), 22, new Color(0.25f, 0.85f, 1f, 0.95f), TextAnchor.MiddleLeft);
+            // 6a. Nền không gian Cyber-Motorsport có Grid & Ambient Spotlight Glow
+            GameObject bgLayer = new GameObject("MenuBackdropGroup", typeof(RectTransform));
+            bgLayer.transform.SetParent(canvasObj.transform, false);
+            RectTransform bglRt = bgLayer.GetComponent<RectTransform>();
+            bglRt.anchorMin = Vector2.zero;
+            bglRt.anchorMax = Vector2.one;
+            bglRt.offsetMin = Vector2.zero;
+            bglRt.offsetMax = Vector2.zero;
 
-            // Panel các nút bấm chức năng chính (Bên trái)
+            GameObject gridObj = new GameObject("CyberGrid", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            gridObj.transform.SetParent(bgLayer.transform, false);
+            RectTransform gridRt = gridObj.GetComponent<RectTransform>();
+            gridRt.anchorMin = Vector2.zero;
+            gridRt.anchorMax = Vector2.one;
+            gridRt.offsetMin = Vector2.zero;
+            gridRt.offsetMax = Vector2.zero;
+            Image gridImg = gridObj.GetComponent<Image>();
+            gridImg.sprite = ModernUITheme.GridTileSprite;
+            gridImg.type = Image.Type.Tiled;
+            gridImg.color = new Color(0.2f, 0.72f, 1f, 0.25f);
+            gridImg.raycastTarget = false;
+
+            Image glowRight = CreateUIImage(bgLayer.transform, "GlowRight", new Vector2(390, 20), new Vector2(980, 980), new Color(0.08f, 0.65f, 1f, 0.16f), ModernUITheme.SoftGlowSprite);
+            glowRight.raycastTarget = false;
+            Image glowLeft = CreateUIImage(bgLayer.transform, "GlowLeft", new Vector2(-560, 290), new Vector2(820, 620), new Color(1f, 0.68f, 0.12f, 0.09f), ModernUITheme.SoftGlowSprite);
+            glowLeft.raycastTarget = false;
+
+            // 6b. Top Header: Brand Title & Top-Right Economy Pill
+            ModernUITheme.CreateTMP(canvasObj.transform, "GameTitle", "<color=#FFFFFF>WORLZZ</color> <color=#FFCE2E>RACING 2D</color>",
+                new Vector2(-505, 435), new Vector2(720, 74), 56, Color.white, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreateTMP(canvasObj.transform, "GameSubtitle", "<color=#1EDBFF>TURBO COMBAT EDITION</color>  •  8-PLAYER MULTIPLAYER",
+                new Vector2(-505, 382), new Vector2(720, 32), 17, ModernUITheme.AccentCyan, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreateAccentDivider(canvasObj.transform, "TitleAccentLine", new Vector2(-695, 358), new Vector2(340, 4), new Color(0.12f, 0.86f, 1f, 0.85f));
+
+            // Top-right Profile & Economy Pill (Coins + Level)
+            GameObject btnProfile = ModernUITheme.CreateModernButton(canvasObj.transform, "ProfileBtn",
+                "HỒ SƠ & KỶ LỤC", new Vector2(275, 430), new Vector2(210, 52),
+                ModernUITheme.AccentPurple, font, 14f, false, true).gameObject;
+
+            GameObject topEcoPill = new GameObject("MenuEconomyPill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            topEcoPill.transform.SetParent(canvasObj.transform, false);
+            RectTransform ecoRt = topEcoPill.GetComponent<RectTransform>();
+            ecoRt.anchoredPosition = new Vector2(615, 430);
+            ecoRt.sizeDelta = new Vector2(440, 56);
+            ModernUITheme.ApplyGlassCard(topEcoPill, ModernUITheme.GlassCardBg, new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.55f), true, false);
+            TextMeshProUGUI menuCoinsTxt = ModernUITheme.CreateTMP(topEcoPill.transform, "MenuCoinsText", "1,500 COINS", new Vector2(-85, 0), new Vector2(210, 40), 18, ModernUITheme.AccentGold, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreateAccentDivider(topEcoPill.transform, "EcoSep", new Vector2(40, 0), new Vector2(2, 26), ModernUITheme.BorderSubtle);
+            TextMeshProUGUI menuLevelTxt = ModernUITheme.CreateTMP(topEcoPill.transform, "MenuLevelText", "CẤP ĐỘ 1", new Vector2(130, 0), new Vector2(140, 40), 17, ModernUITheme.AccentCyan, font, TextAlignmentOptions.MidlineRight);
+
+            // 6c. Panel các nút bấm chức năng chính (Bên trái - Structured Dark Glass Navigation Dock)
             GameObject buttonsPanel = new GameObject("ButtonsPanel", typeof(RectTransform));
             buttonsPanel.transform.SetParent(canvasObj.transform, false);
             RectTransform bpRt = buttonsPanel.GetComponent<RectTransform>();
-            bpRt.anchoredPosition = new Vector2(-550, -20);
-            bpRt.sizeDelta = new Vector2(460, 620);
+            bpRt.anchoredPosition = new Vector2(-545, -18);
+            bpRt.sizeDelta = new Vector2(640, 620);
 
-            GameObject btnHost = CreateUIButton(buttonsPanel.transform, "HostBtn", "1. TẠO PHÒNG (MÃ JOIN CODE)", new Vector2(0, 245), new Vector2(450, 48), new Color(0.18f, 0.78f, 0.42f));
-            GameObject btnJoin = CreateUIButton(buttonsPanel.transform, "JoinBtn", "2. NHẬP MÃ PHÒNG (JOIN CODE)", new Vector2(0, 192), new Vector2(450, 48), new Color(0.18f, 0.65f, 0.98f));
-            GameObject btnQuick = CreateUIButton(buttonsPanel.transform, "QuickRaceBtn", "3. CHƠI ĐƠN VỚI BOT (QUICK RACE)", new Vector2(0, 139), new Vector2(450, 48), new Color(0.98f, 0.72f, 0.12f));
-            GameObject btnMode = CreateUIButton(buttonsPanel.transform, "ModeSelectBtn", "4. CHỌN CHẾ ĐỘ & GIẢI CÚP (MODES)", new Vector2(0, 86), new Vector2(450, 48), new Color(1f, 0.55f, 0.1f));
-            GameObject btnGarage = CreateUIButton(buttonsPanel.transform, "GarageBtn", "5. XƯỞNG & NÂNG CẤP XE (GARAGE)", new Vector2(0, 33), new Vector2(450, 48), new Color(0.95f, 0.85f, 0.2f));
-            GameObject btnTrack = CreateUIButton(buttonsPanel.transform, "TrackBtn", "6. ĐỔI BẢN ĐỒ (1/10: GRAND PRIX F1)", new Vector2(0, -20), new Vector2(450, 48), new Color(0.6f, 0.32f, 0.85f));
-            GameObject btnBot = CreateUIButton(buttonsPanel.transform, "BotToggleBtn", "7. AI BOTS: BẬT (TỰ ĐIỀN ĐỦ 8 XE)", new Vector2(0, -73), new Vector2(450, 48), new Color(0.15f, 0.82f, 0.85f));
-            GameObject btnSettings = CreateUIButton(buttonsPanel.transform, "SettingsBtn", "8. CÀI ĐẶT (SETTINGS)", new Vector2(0, -126), new Vector2(450, 46), new Color(0.32f, 0.38f, 0.48f));
-            GameObject btnQuit = CreateUIButton(buttonsPanel.transform, "QuitBtn", "9. THOÁT GAME", new Vector2(0, -179), new Vector2(450, 46), new Color(0.85f, 0.25f, 0.25f));
+            GameObject btnQuick = ModernUITheme.CreateModernButton(buttonsPanel.transform, "QuickRaceBtn",
+                "ĐUA NHANH VỚI BOT (QUICK RACE)", new Vector2(0, 232), new Vector2(600, 84),
+                ModernUITheme.AccentEmerald, font, 20f, true, false,
+                "Khởi hành ngay trên đường đua • 8 tay đua tốc độ cao", true).gameObject;
 
-            // Showroom Car Selection Panel (Bên phải dưới xe)
+            GameObject btnMode = ModernUITheme.CreateModernButton(buttonsPanel.transform, "ModeSelectBtn",
+                "CHẾ ĐỘ THI ĐẤU & GIẢI CÚP (MODES)", new Vector2(0, 134), new Vector2(600, 78),
+                ModernUITheme.AccentOrange, font, 18f, false, false,
+                "Grand Prix Cups • Đua Tính Giờ • Đấu Trường Sinh Tử", true).gameObject;
+
+            GameObject btnHost = ModernUITheme.CreateModernButton(buttonsPanel.transform, "HostBtn",
+                "TẠO PHÒNG ĐẤU", new Vector2(-152, 42), new Vector2(294, 72),
+                ModernUITheme.AccentEmerald, font, 17f, false, false,
+                "Mã Join Code & Wi-Fi", true).gameObject;
+
+            GameObject btnJoin = ModernUITheme.CreateModernButton(buttonsPanel.transform, "JoinBtn",
+                "NHẬP MÃ PHÒNG", new Vector2(152, 42), new Vector2(294, 72),
+                ModernUITheme.AccentCyan, font, 17f, false, false,
+                "Internet & LAN 8 người", true).gameObject;
+
+            GameObject btnGarage = ModernUITheme.CreateModernButton(buttonsPanel.transform, "GarageBtn",
+                "XƯỞNG ĐỘ XE & NÂNG CẤP (GARAGE)", new Vector2(0, -48), new Vector2(600, 74),
+                ModernUITheme.AccentGold, font, 18f, false, false,
+                "Mở khóa 9 mẫu xe • Độ Động cơ, Turbo, Tay lái, Giáp", true).gameObject;
+
+            GameObject btnTrack = ModernUITheme.CreateModernButton(buttonsPanel.transform, "TrackBtn",
+                "BẢN ĐỒ: GRAND PRIX (1/10)", new Vector2(-98, -134), new Vector2(402, 62),
+                ModernUITheme.AccentPurple, font, 15f, false, false, null, true).gameObject;
+
+            GameObject btnBot = ModernUITheme.CreateModernButton(buttonsPanel.transform, "BotToggleBtn",
+                "AI BOTS: BẬT", new Vector2(204, -134), new Vector2(190, 62),
+                ModernUITheme.AccentCyan, font, 15f, false, false).gameObject;
+
+            GameObject btnSettings = ModernUITheme.CreateModernButton(buttonsPanel.transform, "SettingsBtn",
+                "CÀI ĐẶT (SETTINGS)", new Vector2(-152, -214), new Vector2(294, 54),
+                new Color(0.45f, 0.58f, 0.78f), font, 16f, false, false).gameObject;
+
+            GameObject btnQuit = ModernUITheme.CreateModernButton(buttonsPanel.transform, "QuitBtn",
+                "THOÁT GAME", new Vector2(152, -214), new Vector2(294, 54),
+                ModernUITheme.AccentCoral, font, 16f, false, false).gameObject;
+
+            // 6d. Right Hero Showroom Stage Card
             GameObject showroomPanel = new GameObject("ShowroomCarPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             showroomPanel.transform.SetParent(canvasObj.transform, false);
             RectTransform spRt = showroomPanel.GetComponent<RectTransform>();
-            spRt.anchoredPosition = new Vector2(360, -230);
-            spRt.sizeDelta = new Vector2(430, 95);
-            showroomPanel.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.16f, 0.94f);
+            spRt.anchoredPosition = new Vector2(365, -24);
+            spRt.sizeDelta = new Vector2(780, 690);
+            ModernUITheme.ApplyGlassCard(showroomPanel, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.45f), false, true);
 
-            GameObject btnPrevCar = CreateUIButton(showroomPanel.transform, "PrevCarBtn", "<", new Vector2(-165, 0), new Vector2(54, 52), new Color(0.12f, 0.35f, 0.5f));
-            GameObject btnNextCar = CreateUIButton(showroomPanel.transform, "NextCarBtn", ">", new Vector2(165, 0), new Vector2(54, 52), new Color(0.12f, 0.35f, 0.5f));
-            TextMeshProUGUI scName = CreateTMPText(showroomPanel.transform, "CarNameText", "RED TURBO", new Vector2(250, 36), 22, new Color(1f, 0.85f, 0.2f));
-            scName.rectTransform.anchoredPosition = new Vector2(0, 16);
-            TextMeshProUGUI scDriver = CreateTMPText(showroomPanel.transform, "DriverNameText", "Tài xế: Brian", new Vector2(250, 26), 15, new Color(0.2f, 0.85f, 1f));
-            scDriver.rectTransform.anchoredPosition = new Vector2(0, -18);
+            // Top badge row inside Showroom Card
+            ModernUITheme.CreatePillBadge(showroomPanel.transform, "ShowroomBadge", "SHOWROOM XE ĐUA", new Vector2(-240, 298), new Vector2(210, 32),
+                ModernUITheme.AccentCyan, ModernUITheme.AccentCyan, font, out _, 13f);
+            ModernUITheme.CreatePillBadge(showroomPanel.transform, "CarClassBadge", "DÒNG: SUPERCAR", new Vector2(225, 298), new Vector2(240, 32),
+                ModernUITheme.AccentGold, ModernUITheme.AccentGold, font, out TextMeshProUGUI scClassText, 13f);
+
+            // Spotlight Stage container
+            GameObject stageBox = new GameObject("ShowroomStageBox", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            stageBox.transform.SetParent(showroomPanel.transform, false);
+            RectTransform sbRt = stageBox.GetComponent<RectTransform>();
+            sbRt.anchoredPosition = new Vector2(0, 128);
+            sbRt.sizeDelta = new Vector2(700, 270);
+            ModernUITheme.ApplyGlassCard(stageBox, new Color(0.03f, 0.05f, 0.11f, 0.92f), ModernUITheme.BorderSubtle, false, false);
+
+            Image spotGlow = CreateUIImage(stageBox.transform, "StageSpotlight", Vector2.zero, new Vector2(340, 250), new Color(0.12f, 0.86f, 1f, 0.25f), ModernUITheme.SoftGlowSprite);
+            spotGlow.raycastTarget = false;
+            Image padRing = CreateUIImage(stageBox.transform, "StagePadRing", new Vector2(0, -14), new Vector2(230, 92), new Color(0.12f, 0.86f, 1f, 0.22f), ModernUITheme.PillSprite);
+            padRing.raycastTarget = false;
+
+            Image scCarPreview = CreateUIImage(stageBox.transform, "ShowroomCarPreview", new Vector2(0, 8), new Vector2(180, 180), Color.white, redCarSpr);
+            scCarPreview.raycastTarget = false;
+
+            // Corner Driver Avatar Portrait Card
+            GameObject drvCard = new GameObject("ShowroomDriverBadge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            drvCard.transform.SetParent(stageBox.transform, false);
+            RectTransform dcRt = drvCard.GetComponent<RectTransform>();
+            dcRt.anchoredPosition = new Vector2(-265, 68);
+            dcRt.sizeDelta = new Vector2(126, 98);
+            ModernUITheme.ApplyGlassCard(drvCard, ModernUITheme.GlassCardBg, new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.45f), false, false);
+            Sprite firstAvatar = Worlzz.Sprites.SpriteDatabase.GetAvatarSprite(0, Worlzz.Sprites.DriverMood.Idle);
+            Image scDriverImg = CreateUIImage(drvCard.transform, "ShowroomDriverAvatar", new Vector2(0, 10), new Vector2(56, 56), Color.white, firstAvatar);
+            scDriverImg.raycastTarget = false;
+            ModernUITheme.CreateTMP(drvCard.transform, "DriverLabel", "TÀI XẾ", new Vector2(0, -30), new Vector2(114, 22), 11, ModernUITheme.AccentGold, font);
+
+            GameObject btnPrevCar = ModernUITheme.CreateModernButton(stageBox.transform, "PrevCarBtn", "<", new Vector2(-285, -18), new Vector2(58, 58), ModernUITheme.AccentCyan, font, 24f, false, true).gameObject;
+            GameObject btnNextCar = ModernUITheme.CreateModernButton(stageBox.transform, "NextCarBtn", ">", new Vector2(285, -18), new Vector2(58, 58), ModernUITheme.AccentCyan, font, 24f, false, true).gameObject;
+
+            TextMeshProUGUI scIndexTxt = ModernUITheme.CreateTMP(stageBox.transform, "CarIndexBadge", "XE 1 / 9", new Vector2(265, 92), new Vector2(120, 26), 13, ModernUITheme.TextSecondary, font);
+
+            // Car Name & Driver subtitle
+            TextMeshProUGUI scName = ModernUITheme.CreateTMP(showroomPanel.transform, "CarNameText", "RED TURBO", new Vector2(0, -38), new Vector2(680, 44), 32, ModernUITheme.AccentGold, font);
+            TextMeshProUGUI scDriver = ModernUITheme.CreateTMP(showroomPanel.transform, "DriverNameText", "Tài xế: Lemon", new Vector2(0, -76), new Vector2(680, 28), 16, ModernUITheme.AccentCyan, font, TextAlignmentOptions.Center, FontStyles.Normal);
+
+            // 4 Spec Progress Bars Card
+            GameObject specsCard = new GameObject("ShowroomSpecsCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            specsCard.transform.SetParent(showroomPanel.transform, false);
+            RectTransform scSpecRt = specsCard.GetComponent<RectTransform>();
+            scSpecRt.anchoredPosition = new Vector2(0, -214);
+            scSpecRt.sizeDelta = new Vector2(700, 196);
+            ModernUITheme.ApplyGlassCard(specsCard, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, false, false);
+
+            CreateShowroomStatBarRow(specsCard.transform, "StatSpeed", "TỐC ĐỘ TỐI ĐA", 62f, ModernUITheme.AccentCyan, font);
+            CreateShowroomStatBarRow(specsCard.transform, "StatAccel", "GIA TỐC & N2O", 20f, ModernUITheme.AccentOrange, font);
+            CreateShowroomStatBarRow(specsCard.transform, "StatHandling", "KHẢ NĂNG VÀO CUA", -22f, ModernUITheme.AccentEmerald, font);
+            CreateShowroomStatBarRow(specsCard.transform, "StatArmor", "ĐỘ BỀN & GIÁP", -64f, ModernUITheme.AccentGold, font);
+
+            // 6e. Bottom Info Glass Card (tạo trước các Modal để luôn nằm phía sau ScrimBackdrop)
+            GameObject infoPanel = new GameObject("InfoPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            infoPanel.transform.SetParent(canvasObj.transform, false);
+            RectTransform ipRt = infoPanel.GetComponent<RectTransform>();
+            ipRt.anchoredPosition = new Vector2(-545, -354);
+            ipRt.sizeDelta = new Vector2(600, 86);
+            ModernUITheme.ApplyGlassCard(infoPanel, ModernUITheme.GlassCardBg, ModernUITheme.BorderSubtle, false, false);
+
+            TextMeshProUGUI trackText = ModernUITheme.CreateTMP(infoPanel.transform, "TrackTitleText", "BẢN ĐỒ 1/10: GRAND PRIX SPEEDWAY", new Vector2(0, 17), new Vector2(560, 32), 17, ModernUITheme.AccentGold, font, TextAlignmentOptions.MidlineLeft);
+            TextMeshProUGUI statusText = ModernUITheme.CreateTMP(infoPanel.transform, "StatusText", "SẴN SÀNG! CHỌN CHẾ ĐỘ ĐỂ BẮT ĐẦU ĐUA.", new Vector2(0, -17), new Vector2(560, 28), 14, ModernUITheme.TextSecondary, font, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
 
             // 7. Join Room Modal (Nhập mã Join Code / Wi-Fi)
-            GameObject joinRoomModal = new GameObject("JoinRoomPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            GameObject joinRoomModal = new GameObject("JoinRoomPanel", typeof(RectTransform));
             joinRoomModal.transform.SetParent(canvasObj.transform, false);
             RectTransform jmRt = joinRoomModal.GetComponent<RectTransform>();
             jmRt.anchoredPosition = Vector2.zero;
             jmRt.sizeDelta = new Vector2(880, 580);
-            joinRoomModal.GetComponent<Image>().color = new Color(0.04f, 0.07f, 0.15f, 0.98f);
+            ModernUITheme.CreateFullScreenScrim(joinRoomModal.transform, "ScrimBackdrop", 0.90f).GetComponent<RectTransform>().sizeDelta = new Vector2(5000, 5000);
+            GameObject joinFrame = new GameObject("DialogFrame", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            joinFrame.transform.SetParent(joinRoomModal.transform, false);
+            RectTransform jfRt = joinFrame.GetComponent<RectTransform>();
+            jfRt.anchorMin = Vector2.zero; jfRt.anchorMax = Vector2.one; jfRt.offsetMin = Vector2.zero; jfRt.offsetMax = Vector2.zero;
+            ModernUITheme.ApplyGlassCard(joinFrame, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.55f), false, true);
 
-            CreateUIText(joinRoomModal.transform, "JoinTitle", "THAM GIA PHÒNG ĐUA (INTERNET & WI-FI)", new Vector2(0, 240), new Vector2(800, 45), 24, new Color(0f, 0.9f, 1f));
-            CreateUIText(joinRoomModal.transform, "JoinSec1", "CÁCH 1: NHẬP MÃ PHÒNG (INTERNET JOIN CODE)", new Vector2(-80, 185), new Vector2(650, 32), 18, Color.white, TextAnchor.MiddleLeft);
-            CreateUIText(joinRoomModal.transform, "JoinSec1Sub", "Nhập mã 9 ký tự do chủ phòng gửi (Ví dụ: WZ-8G4P-2AK7M):", new Vector2(-80, 155), new Vector2(650, 26), 14, new Color(0.7f, 0.85f, 1f), TextAnchor.MiddleLeft);
+            ModernUITheme.CreateTMP(joinRoomModal.transform, "JoinTitle", "THAM GIA PHÒNG ĐUA (INTERNET & WI-FI)", new Vector2(-30, 240), new Vector2(760, 44), 24, ModernUITheme.AccentCyan, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreateAccentDivider(joinRoomModal.transform, "JoinDiv", new Vector2(0, 210), new Vector2(800, 2), ModernUITheme.BorderSubtle);
+            ModernUITheme.CreateTMP(joinRoomModal.transform, "JoinSec1", "CÁCH 1: NHẬP MÃ PHÒNG HOẶC IP:PORT", new Vector2(-40, 175), new Vector2(720, 30), 17, ModernUITheme.AccentGold, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreateTMP(joinRoomModal.transform, "JoinSec1Sub", "Nhập mã WZ-8G4P-2AK7M hoặc IP trực tiếp (ví dụ: 192.168.1.5:7777):", new Vector2(-40, 145), new Vector2(740, 24), 14, ModernUITheme.TextSecondary, font, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
 
-            TMP_InputField joinInput = CreateTMPInputField(joinRoomModal.transform, "JoinCodeInputField", "NHẬP MÃ PHÒNG TẠI ĐÂY...", new Vector2(-120, 100), new Vector2(420, 50));
-            GameObject btnPaste = CreateUIButton(joinRoomModal.transform, "PasteCodeBtn", "DÁN MÃ", new Vector2(145, 100), new Vector2(110, 50), new Color(0.2f, 0.7f, 1f));
-            GameObject btnEnter = CreateUIButton(joinRoomModal.transform, "EnterCodeBtn", "VÀO ĐUA", new Vector2(285, 100), new Vector2(130, 50), new Color(0.2f, 0.9f, 0.4f));
-            TextMeshProUGUI joinErr = CreateTMPText(joinRoomModal.transform, "JoinCodeErrorText", string.Empty, new Vector2(700, 30), 15, Color.red);
-            joinErr.rectTransform.anchoredPosition = new Vector2(0, 50);
+            TMP_InputField joinInput = ModernUITheme.CreateModernInputField(joinRoomModal.transform, "JoinCodeInputField", "NHẬP MÃ WZ-XXXX-XXXXX HOẶC IP:PORT...", new Vector2(-135, 92), new Vector2(450, 52), font);
+            GameObject btnPaste = ModernUITheme.CreateModernButton(joinRoomModal.transform, "PasteCodeBtn", "DÁN MÃ", new Vector2(155, 92), new Vector2(115, 52), ModernUITheme.AccentCyan, font, 15f).gameObject;
+            GameObject btnEnter = ModernUITheme.CreateModernButton(joinRoomModal.transform, "EnterCodeBtn", "VÀO ĐUA", new Vector2(295, 92), new Vector2(140, 52), ModernUITheme.AccentEmerald, font, 16f, true).gameObject;
+            TextMeshProUGUI joinErr = ModernUITheme.CreateTMP(joinRoomModal.transform, "JoinCodeErrorText", string.Empty, new Vector2(0, 44), new Vector2(780, 28), 14, ModernUITheme.AccentCoral, font);
 
-            CreateUIText(joinRoomModal.transform, "JoinSec2", "CÁCH 2: TÌM PHÒNG TỰ ĐỘNG TRÊN CÙNG MẠNG WI-FI / LAN", new Vector2(-80, 5), new Vector2(650, 32), 18, Color.white, TextAnchor.MiddleLeft);
-            TextMeshProUGUI wifiStatus = CreateTMPText(joinRoomModal.transform, "WifiStatusText", "Đang quét phòng tự động trên mạng Wi-Fi...", new Vector2(750, 50), 15, new Color(0.6f, 0.8f, 1f));
-            wifiStatus.rectTransform.anchoredPosition = new Vector2(0, -50);
+            GameObject wifiCard = new GameObject("WifiDiscoveryBox", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            wifiCard.transform.SetParent(joinRoomModal.transform, false);
+            RectTransform wcRt = wifiCard.GetComponent<RectTransform>();
+            wcRt.anchoredPosition = new Vector2(0, -68);
+            wcRt.sizeDelta = new Vector2(800, 150);
+            ModernUITheme.ApplyGlassCard(wifiCard, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, false, false);
 
-            GameObject btnRefreshWifi = CreateUIButton(joinRoomModal.transform, "RefreshWifiBtn", "QUÉT LẠI WI-FI", new Vector2(-160, -220), new Vector2(260, 48), new Color(1f, 0.8f, 0.2f));
-            GameObject btnCloseJoin = CreateUIButton(joinRoomModal.transform, "CloseJoinBtn", "ĐÓNG / QUAY LẠI", new Vector2(160, -220), new Vector2(260, 48), new Color(0.85f, 0.25f, 0.25f));
+            ModernUITheme.CreateTMP(joinRoomModal.transform, "JoinSec2", "CÁCH 2: TÌM PHÒNG TỰ ĐỘNG TRÊN CÙNG MẠNG WI-FI / LAN", new Vector2(-40, -18), new Vector2(720, 30), 17, ModernUITheme.TextPrimary, font, TextAlignmentOptions.MidlineLeft);
+            TextMeshProUGUI wifiStatus = ModernUITheme.CreateTMP(joinRoomModal.transform, "WifiStatusText", "Đang quét phòng tự động trên mạng Wi-Fi...", new Vector2(0, -76), new Vector2(740, 62), 15, ModernUITheme.TextSecondary, font, TextAlignmentOptions.Center, FontStyles.Normal);
+
+            GameObject btnRefreshWifi = ModernUITheme.CreateModernButton(joinRoomModal.transform, "RefreshWifiBtn", "QUÉT LẠI WI-FI", new Vector2(-150, -222), new Vector2(260, 50), ModernUITheme.AccentGold, font, 16f).gameObject;
+            GameObject btnCloseJoin = ModernUITheme.CreateModernButton(joinRoomModal.transform, "CloseJoinBtn", "ĐÓNG / QUAY LẠI", new Vector2(150, -222), new Vector2(260, 50), ModernUITheme.AccentCoral, font, 16f).gameObject;
 
             joinRoomModal.SetActive(false);
 
-            // 8. Two-Way Cyberpunk Lobby Panel (uGUI Modal 8 người chơi hoàn chỉnh)
-            GameObject lobbyModal = new GameObject("LobbyPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            // 8. Lobby Panel (uGUI Modal 8 người chơi hoàn chỉnh + Scrim Backdrop)
+            GameObject lobbyModal = new GameObject("LobbyPanel", typeof(RectTransform));
             lobbyModal.transform.SetParent(canvasObj.transform, false);
             RectTransform lmRt = lobbyModal.GetComponent<RectTransform>();
             lmRt.anchoredPosition = Vector2.zero;
-            lmRt.sizeDelta = new Vector2(1360, 750);
-            lobbyModal.GetComponent<Image>().color = new Color(0.04f, 0.07f, 0.14f, 0.98f);
+            lmRt.sizeDelta = new Vector2(1380, 780);
+            ModernUITheme.CreateFullScreenScrim(lobbyModal.transform, "ScrimBackdrop", 0.92f).GetComponent<RectTransform>().sizeDelta = new Vector2(5000, 5000);
+            GameObject lobbyFrame = new GameObject("DialogFrame", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            lobbyFrame.transform.SetParent(lobbyModal.transform, false);
+            RectTransform lfRt = lobbyFrame.GetComponent<RectTransform>();
+            lfRt.anchorMin = Vector2.zero; lfRt.anchorMax = Vector2.one; lfRt.offsetMin = Vector2.zero; lfRt.offsetMax = Vector2.zero;
+            ModernUITheme.ApplyGlassCard(lobbyFrame, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.55f), false, true);
 
-            CreateUIText(lobbyModal.transform, "LobbyTitle", "PHÒNG CHỜ THI ĐẤU (8 TAY ĐUA - MULTIPLAYER LOBBY)", new Vector2(0, 335), new Vector2(950, 45), 26, new Color(0f, 0.95f, 1f));
-            TextMeshProUGUI lobbyCode = CreateTMPText(lobbyModal.transform, "LobbyRoomCode", "MÃ PHÒNG (JOIN CODE): WZ-XXXX-XXXXX", new Vector2(550, 40), 20, new Color(1f, 0.95f, 0.2f), TextAlignmentOptions.Left);
-            lobbyCode.rectTransform.anchoredPosition = new Vector2(-280, 285);
-            GameObject btnCopy = CreateUIButton(lobbyModal.transform, "LobbyCopyCodeBtn", "SAO CHÉP MÃ", new Vector2(170, 285), new Vector2(170, 40), new Color(0.2f, 0.8f, 1f));
-            TextMeshProUGUI lobbyCount = CreateTMPText(lobbyModal.transform, "LobbyPlayerCount", "Sĩ số: 1 / 8 Người chơi", new Vector2(300, 30), 18, new Color(0.4f, 0.95f, 1f), TextAlignmentOptions.Left);
-            lobbyCount.rectTransform.anchoredPosition = new Vector2(460, 285);
+            ModernUITheme.CreateTMP(lobbyModal.transform, "LobbyTitle", "PHÒNG CHỜ THI ĐẤU  •  8 TAY ĐUA MULTIPLAYER", new Vector2(-240, 345), new Vector2(820, 42), 24, ModernUITheme.AccentCyan, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreatePillBadge(lobbyModal.transform, "LobbyCountBadge", "1 / 8 TAY ĐUA", new Vector2(510, 345), new Vector2(210, 36),
+                ModernUITheme.AccentCyan, ModernUITheme.AccentCyan, font, out TextMeshProUGUI lobbyCount, 15f);
+            lobbyCount.gameObject.name = "LobbyPlayerCount";
 
-            // Settings bar in Lobby
-            TextMeshProUGUI lobbyTrack = CreateTMPText(lobbyModal.transform, "LobbyTrackTitle", "Bản đồ thi đấu: Track 01 - Grand Prix Circuit (F1)", new Vector2(550, 35), 17, Color.yellow, TextAlignmentOptions.Left);
-            lobbyTrack.rectTransform.anchoredPosition = new Vector2(-280, 240);
-            GameObject btnLobbyTrack = CreateUIButton(lobbyModal.transform, "LobbyTrackBtn", "ĐỔI BẢN ĐỒ", new Vector2(170, 240), new Vector2(170, 36), new Color(0.55f, 0.28f, 0.75f));
+            // Top Control Strip inside Lobby
+            GameObject lobbyTopBar = new GameObject("LobbyControlStrip", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            lobbyTopBar.transform.SetParent(lobbyModal.transform, false);
+            RectTransform ltbRt = lobbyTopBar.GetComponent<RectTransform>();
+            ltbRt.anchoredPosition = new Vector2(0, 276);
+            ltbRt.sizeDelta = new Vector2(1290, 76);
+            ModernUITheme.ApplyGlassCard(lobbyTopBar, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, false, false);
 
-            TextMeshProUGUI lobbyBots = CreateTMPText(lobbyModal.transform, "LobbyBotsTitle", "AI Bots: BẬT (Tự điền đủ 8 xe)", new Vector2(300, 35), 17, new Color(0.2f, 0.85f, 1f), TextAlignmentOptions.Left);
-            lobbyBots.rectTransform.anchoredPosition = new Vector2(460, 240);
-            GameObject btnLobbyBots = CreateUIButton(lobbyModal.transform, "LobbyBotsBtn", "BẬT / TẮT BOT", new Vector2(460, 205), new Vector2(180, 32), new Color(0.18f, 0.75f, 0.95f));
+            TextMeshProUGUI lobbyCode = ModernUITheme.CreateTMP(lobbyModal.transform, "LobbyRoomCode", "MÃ PHÒNG: WZ-XXXX-XXXXX", new Vector2(-418, 293), new Vector2(435, 28), 18, ModernUITheme.AccentGold, font, TextAlignmentOptions.MidlineLeft);
+            GameObject btnCopy = ModernUITheme.CreateModernButton(lobbyModal.transform, "LobbyCopyCodeBtn", "SAO CHÉP", new Vector2(-130, 276), new Vector2(124, 42), ModernUITheme.AccentCyan, font, 14f, false, true).gameObject;
+
+            TextMeshProUGUI lobbyTrack = ModernUITheme.CreateTMP(lobbyModal.transform, "LobbyTrackTitle", "Đường đua: Grand Prix Speedway", new Vector2(-418, 259), new Vector2(435, 24), 14, ModernUITheme.TextSecondary, font, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            GameObject btnLobbyTrack = ModernUITheme.CreateModernButton(lobbyModal.transform, "LobbyTrackBtn", "ĐỔI BẢN ĐỒ", new Vector2(45, 276), new Vector2(170, 42), ModernUITheme.AccentPurple, font, 14f, false, true).gameObject;
+
+            TextMeshProUGUI lobbyBots = ModernUITheme.CreateTMP(lobbyModal.transform, "LobbyBotsTitle", "AI Bots: BẬT (Đủ 8 xe)", new Vector2(298, 276), new Vector2(280, 32), 15, ModernUITheme.AccentCyan, font, TextAlignmentOptions.MidlineLeft);
+            GameObject btnLobbyBots = ModernUITheme.CreateModernButton(lobbyModal.transform, "LobbyBotsBtn", "AI BOTS: BẬT", new Vector2(540, 276), new Vector2(170, 42), ModernUITheme.AccentCyan, font, 14f, false, true).gameObject;
 
             // Grid 8 Player Slots (2 hàng x 4 cột)
-            float[] colX = new float[] { -480f, -160f, 160f, 480f };
-            float[] rowY = new float[] { 95f, -115f };
+            float[] colX = new float[] { -486f, -162f, 162f, 486f };
+            float[] rowY = new float[] { 105f, -112f };
 
             GameObject[] slotCards = new GameObject[8];
             TextMeshProUGUI[] slotTitles = new TextMeshProUGUI[8];
@@ -876,35 +1181,32 @@ namespace Worlzz.Editor
                 slotObj.transform.SetParent(lobbyModal.transform, false);
                 RectTransform sRt = slotObj.GetComponent<RectTransform>();
                 sRt.anchoredPosition = cardPos;
-                sRt.sizeDelta = new Vector2(300, 190);
-                slotObj.GetComponent<Image>().color = (i == 0)
-                    ? new Color(0.08f, 0.16f, 0.28f, 0.98f)
-                    : new Color(0.05f, 0.08f, 0.16f, 0.95f);
+                sRt.sizeDelta = new Vector2(304, 198);
+                ModernUITheme.ApplyGlassCard(slotObj,
+                    (i == 0) ? new Color(0.09f, 0.16f, 0.28f, 0.96f) : ModernUITheme.GlassCardBg,
+                    (i == 0) ? new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.72f) : ModernUITheme.BorderSubtle,
+                    false, true);
                 slotCards[i] = slotObj;
 
                 string defaultTitle = (i == 0) ? "[HOST] CHỦ PHÒNG [BẠN]" : $"TAY ĐUA #{i + 1}";
-                Color titleColor = (i == 0) ? new Color(1f, 0.85f, 0.2f) : new Color(0f, 0.9f, 1f);
-                TextMeshProUGUI sTitle = CreateTMPText(slotObj.transform, "SlotTitle", defaultTitle, new Vector2(280, 28), 17, titleColor);
-                sTitle.rectTransform.anchoredPosition = new Vector2(0, 72);
+                Color titleColor = (i == 0) ? ModernUITheme.AccentGold : ModernUITheme.AccentCyan;
+                TextMeshProUGUI sTitle = ModernUITheme.CreateTMP(slotObj.transform, "SlotTitle", defaultTitle, new Vector2(0, 74), new Vector2(280, 26), 15, titleColor, font);
                 slotTitles[i] = sTitle;
 
-                string defaultBadge = (i == 0) ? "[ HOST - SẴN SÀNG ]" : "[ - CHỜ NGƯỜI CHƠI - ]";
-                Color badgeColor = (i == 0) ? Color.green : Color.gray;
-                TextMeshProUGUI sBadge = CreateTMPText(slotObj.transform, "SlotReadyBadge", defaultBadge, new Vector2(280, 22), 14, badgeColor);
-                sBadge.rectTransform.anchoredPosition = new Vector2(0, 48);
+                string defaultBadge = (i == 0) ? "SẴN SÀNG" : "CHỜ NGƯỜI CHƠI";
+                Color badgeColor = (i == 0) ? ModernUITheme.AccentEmerald : ModernUITheme.TextMuted;
+                TextMeshProUGUI sBadge = ModernUITheme.CreateTMP(slotObj.transform, "SlotReadyBadge", defaultBadge, new Vector2(0, 50), new Vector2(280, 22), 13, badgeColor, font);
                 slotBadges[i] = sBadge;
 
-                Image sImg = CreateUIImage(slotObj.transform, "SlotCarImage", new Vector2(0, 8), new Vector2(110, 55), Color.white);
+                Image sImg = CreateUIImage(slotObj.transform, "SlotCarImage", new Vector2(0, 6), new Vector2(96, 56), Color.white, redCarSpr);
                 if (i > 0) sImg.gameObject.SetActive(false);
                 slotCarImgs[i] = sImg;
 
-                TextMeshProUGUI sCar = CreateTMPText(slotObj.transform, "SlotCarName", "RED TURBO", new Vector2(280, 22), 15, new Color(1f, 0.85f, 0.2f));
-                sCar.rectTransform.anchoredPosition = new Vector2(0, -32);
+                TextMeshProUGUI sCar = ModernUITheme.CreateTMP(slotObj.transform, "SlotCarName", "RED TURBO", new Vector2(0, -32), new Vector2(280, 22), 15, ModernUITheme.AccentGold, font);
                 if (i > 0) sCar.gameObject.SetActive(false);
                 slotCarNames[i] = sCar;
 
-                TextMeshProUGUI sDriver = CreateTMPText(slotObj.transform, "SlotDriverName", "Tài xế: Brian", new Vector2(280, 20), 13, Color.yellow);
-                sDriver.rectTransform.anchoredPosition = new Vector2(0, -52);
+                TextMeshProUGUI sDriver = ModernUITheme.CreateTMP(slotObj.transform, "SlotDriverName", "Tài xế: Lemon", new Vector2(0, -52), new Vector2(280, 20), 13, ModernUITheme.TextSecondary, font, TextAlignmentOptions.Center, FontStyles.Normal);
                 if (i > 0) sDriver.gameObject.SetActive(false);
                 slotDriverNames[i] = sDriver;
 
@@ -912,9 +1214,9 @@ namespace Worlzz.Editor
                 GameObject waitGrp = new GameObject("SlotWaitingGroup", typeof(RectTransform));
                 waitGrp.transform.SetParent(slotObj.transform, false);
                 RectTransform wgRt = waitGrp.GetComponent<RectTransform>();
-                wgRt.anchoredPosition = new Vector2(0, -10);
+                wgRt.anchoredPosition = new Vector2(0, -14);
                 wgRt.sizeDelta = new Vector2(280, 50);
-                TextMeshProUGUI wgTxt = CreateTMPText(waitGrp.transform, "WaitText", "Đang chờ người chơi...", new Vector2(280, 40), 13, new Color(0.6f, 0.8f, 1f));
+                ModernUITheme.CreateTMP(waitGrp.transform, "WaitText", "Đang chờ người chơi...", Vector2.zero, new Vector2(280, 40), 13, ModernUITheme.TextMuted, font, TextAlignmentOptions.Center, FontStyles.Normal);
                 waitGrp.SetActive(i > 0);
                 slotWaitingGroups[i] = waitGrp;
 
@@ -922,68 +1224,64 @@ namespace Worlzz.Editor
                 GameObject ctrlGrp = new GameObject("SlotControlsGroup", typeof(RectTransform));
                 ctrlGrp.transform.SetParent(slotObj.transform, false);
                 RectTransform cgRt = ctrlGrp.GetComponent<RectTransform>();
-                cgRt.anchoredPosition = new Vector2(0, -74);
+                cgRt.anchoredPosition = new Vector2(0, -76);
                 cgRt.sizeDelta = new Vector2(280, 28);
 
-                GameObject btnPrev = CreateUIButton(ctrlGrp.transform, "SlotPrevBtn", "< ĐỔI XE", new Vector2(-65, 0), new Vector2(95, 26), new Color(0.12f, 0.35f, 0.55f));
-                GameObject btnNext = CreateUIButton(ctrlGrp.transform, "SlotNextBtn", "ĐỔI XE >", new Vector2(65, 0), new Vector2(95, 26), new Color(0.12f, 0.35f, 0.55f));
+                GameObject btnPrev = ModernUITheme.CreateModernButton(ctrlGrp.transform, "SlotPrevBtn", "< ĐỔI XE", new Vector2(-68, 0), new Vector2(104, 28), ModernUITheme.AccentCyan, font, 12f, false, true).gameObject;
+                GameObject btnNext = ModernUITheme.CreateModernButton(ctrlGrp.transform, "SlotNextBtn", "ĐỔI XE >", new Vector2(68, 0), new Vector2(104, 28), ModernUITheme.AccentCyan, font, 12f, false, true).gameObject;
                 ctrlGrp.SetActive(i == 0);
                 slotControlGroups[i] = ctrlGrp;
                 slotPrevBtns[i] = btnPrev.GetComponent<Button>();
                 slotNextBtns[i] = btnNext.GetComponent<Button>();
             }
 
-            // Footer bar in Lobby (Y = -305)
-            GameObject btnDisband = CreateUIButton(lobbyModal.transform, "DisbandRoomBtn", "GIẢI TÁN PHÒNG", new Vector2(-480, -305), new Vector2(230, 48), new Color(0.85f, 0.25f, 0.25f));
-            GameObject btnLeave = CreateUIButton(lobbyModal.transform, "LeaveRoomBtn", "RỜI PHÒNG", new Vector2(-480, -305), new Vector2(230, 48), new Color(0.85f, 0.25f, 0.25f));
+            // Footer bar in Lobby (Y = -310)
+            GameObject btnDisband = ModernUITheme.CreateModernButton(lobbyModal.transform, "DisbandRoomBtn", "GIẢI TÁN PHÒNG", new Vector2(-490, -310), new Vector2(230, 52), ModernUITheme.AccentCoral, font, 15f).gameObject;
+            GameObject btnLeave = ModernUITheme.CreateModernButton(lobbyModal.transform, "LeaveRoomBtn", "RỜI PHÒNG", new Vector2(-490, -310), new Vector2(230, 52), ModernUITheme.AccentCoral, font, 15f).gameObject;
             btnLeave.SetActive(false);
 
-            // Center: My Car Quick Switcher in Footer
-            GameObject btnMyPrev = CreateUIButton(lobbyModal.transform, "LobbyMyPrevCarBtn", "<", new Vector2(-140, -305), new Vector2(50, 46), new Color(0.15f, 0.45f, 0.65f));
-            TextMeshProUGUI myCarTxt = CreateTMPText(lobbyModal.transform, "LobbyMyCarText", "RED TURBO", new Vector2(210, 46), 18, new Color(1f, 0.9f, 0.2f));
-            myCarTxt.rectTransform.anchoredPosition = new Vector2(0, -305);
-            GameObject btnMyNext = CreateUIButton(lobbyModal.transform, "LobbyMyNextCarBtn", ">", new Vector2(140, -305), new Vector2(50, 46), new Color(0.15f, 0.45f, 0.65f));
+            GameObject btnMyPrev = ModernUITheme.CreateModernButton(lobbyModal.transform, "LobbyMyPrevCarBtn", "<", new Vector2(-145, -310), new Vector2(48, 46), ModernUITheme.AccentCyan, font, 20f, false, true).gameObject;
+            TextMeshProUGUI myCarTxt = ModernUITheme.CreateTMP(lobbyModal.transform, "LobbyMyCarText", "RED TURBO", new Vector2(0, -310), new Vector2(220, 44), 18, ModernUITheme.AccentGold, font);
+            GameObject btnMyNext = ModernUITheme.CreateModernButton(lobbyModal.transform, "LobbyMyNextCarBtn", ">", new Vector2(145, -310), new Vector2(48, 46), ModernUITheme.AccentCyan, font, 20f, false, true).gameObject;
 
-            // Right: Start / Ready button
-            GameObject btnStartMatch = CreateUIButton(lobbyModal.transform, "StartMatchBtn", "BẮT ĐẦU VỚI AI BOTS", new Vector2(460, -305), new Vector2(340, 48), new Color(0.18f, 0.75f, 0.95f));
-            GameObject btnClientReady = CreateUIButton(lobbyModal.transform, "ClientReadyBtn", "BẤM ĐỂ SẴN SÀNG (READY)", new Vector2(460, -305), new Vector2(320, 48), new Color(0.18f, 0.85f, 0.35f));
+            GameObject btnStartMatch = ModernUITheme.CreateModernButton(lobbyModal.transform, "StartMatchBtn", "BẮT ĐẦU VỚI AI BOTS", new Vector2(455, -310), new Vector2(360, 54), ModernUITheme.AccentEmerald, font, 16f, true).gameObject;
+            GameObject btnClientReady = ModernUITheme.CreateModernButton(lobbyModal.transform, "ClientReadyBtn", "BẤM ĐỂ SẴN SÀNG", new Vector2(455, -310), new Vector2(340, 54), ModernUITheme.AccentEmerald, font, 16f, true).gameObject;
             btnClientReady.SetActive(false);
 
-            TextMeshProUGUI clientHint = CreateTMPText(lobbyModal.transform, "ClientStatusHint", "Đang đợi Chủ phòng nhấn Bắt đầu trận đấu...", new Vector2(340, 22), 13, Color.yellow);
-            clientHint.rectTransform.anchoredPosition = new Vector2(460, -342);
+            TextMeshProUGUI clientHint = ModernUITheme.CreateTMP(lobbyModal.transform, "ClientStatusHint", "Đang đợi Chủ phòng bắt đầu...", new Vector2(455, -352), new Vector2(360, 22), 13, ModernUITheme.AccentGold, font);
             clientHint.gameObject.SetActive(false);
 
             lobbyModal.SetActive(false);
-
-            // Info panel (Hiển thị bản đồ đang chọn và trạng thái phía dưới các nút bấm)
-            GameObject infoPanel = new GameObject("InfoPanel", typeof(RectTransform));
-            infoPanel.transform.SetParent(canvasObj.transform, false);
-            RectTransform ipRt = infoPanel.GetComponent<RectTransform>();
-            ipRt.anchoredPosition = new Vector2(-460, -320);
-            ipRt.sizeDelta = new Vector2(750, 90);
-
-            TextMeshProUGUI trackText = CreateUIText(infoPanel.transform, "TrackTitleText", "BẢN ĐỒ 1: GRAND PRIX CIRCUIT (ĐƯỜNG ĐUA F1)", new Vector2(0, 20), new Vector2(750, 40), 20, new Color(1f, 0.95f, 0.4f), TextAnchor.MiddleLeft);
-            TextMeshProUGUI statusText = CreateUIText(infoPanel.transform, "StatusText", "SẴN SÀNG! CHỌN CHẾ ĐỘ ĐỂ BẮT ĐẦU ĐUA.", new Vector2(0, -18), new Vector2(750, 35), 16, Color.white, TextAnchor.MiddleLeft);
 
             // Gán Serialized Properties cho MainMenuUI
             SerializedObject uiSo = new SerializedObject(menuUI);
             uiSo.FindProperty("mainButtonsPanel").objectReferenceValue = buttonsPanel;
             uiSo.FindProperty("showroomCarPanel").objectReferenceValue = showroomPanel;
+            SafeSetObjectRef(uiSo, "infoPanel", infoPanel);
             uiSo.FindProperty("joinRoomPanel").objectReferenceValue = joinRoomModal;
             uiSo.FindProperty("lobbyPanel").objectReferenceValue = lobbyModal;
 
             uiSo.FindProperty("hostButton").objectReferenceValue = btnHost.GetComponent<Button>();
             uiSo.FindProperty("joinButton").objectReferenceValue = btnJoin.GetComponent<Button>();
             uiSo.FindProperty("quickRaceButton").objectReferenceValue = btnQuick.GetComponent<Button>();
+            SafeSetObjectRef(uiSo, "modeSelectButton", btnMode.GetComponent<Button>());
+            SafeSetObjectRef(uiSo, "garageButton", btnGarage.GetComponent<Button>());
             uiSo.FindProperty("trackButton").objectReferenceValue = btnTrack.GetComponent<Button>();
             uiSo.FindProperty("botToggleButton").objectReferenceValue = btnBot.GetComponent<Button>();
             uiSo.FindProperty("settingsButton").objectReferenceValue = btnSettings.GetComponent<Button>();
+            SafeSetObjectRef(uiSo, "profileButton", btnProfile.GetComponent<Button>());
             uiSo.FindProperty("quitButton").objectReferenceValue = btnQuit.GetComponent<Button>();
 
             uiSo.FindProperty("prevCarButton").objectReferenceValue = btnPrevCar.GetComponent<Button>();
             uiSo.FindProperty("nextCarButton").objectReferenceValue = btnNextCar.GetComponent<Button>();
             uiSo.FindProperty("showroomCarNameText").objectReferenceValue = scName;
             uiSo.FindProperty("showroomDriverNameText").objectReferenceValue = scDriver;
+            SafeSetObjectRef(uiSo, "showroomCarImage", scCarPreview);
+            SafeSetObjectRef(uiSo, "showroomDriverAvatarImage", scDriverImg);
+            SafeSetObjectRef(uiSo, "showroomClassBadgeText", scClassText);
+            SafeSetObjectRef(uiSo, "showroomIndexText", scIndexTxt);
+            SafeSetObjectRef(uiSo, "menuCoinsText", menuCoinsTxt);
+            SafeSetObjectRef(uiSo, "menuLevelText", menuLevelTxt);
 
             uiSo.FindProperty("joinCodeInputField").objectReferenceValue = joinInput;
             uiSo.FindProperty("pasteCodeButton").objectReferenceValue = btnPaste.GetComponent<Button>();
@@ -1061,7 +1359,42 @@ namespace Worlzz.Editor
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
-            Debug.Log("[WorlzzAutoSetup] Đã thiết lập xong MainMenu_Scene.unity hoàn chỉnh với uGUI Two-Way Lobby!");
+            Debug.Log("[WorlzzAutoSetup] Đã thiết lập xong MainMenu_Scene.unity hoàn chỉnh với Neo-Arcade Glass UI!");
+        }
+
+        private static void CreateShowroomStatBarRow(Transform parent, string name, string label, float y, Color barColor, TMP_FontAsset font)
+        {
+            GameObject row = new GameObject(name, typeof(RectTransform));
+            row.transform.SetParent(parent, false);
+            RectTransform rt = row.GetComponent<RectTransform>();
+            rt.anchoredPosition = new Vector2(0, y);
+            rt.sizeDelta = new Vector2(650, 32);
+
+            ModernUITheme.CreateTMP(row.transform, "StatLabel", label, new Vector2(-215, 0), new Vector2(195, 28), 14, ModernUITheme.TextSecondary, font, TextAlignmentOptions.MidlineLeft);
+
+            GameObject track = new GameObject("Track", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            track.transform.SetParent(row.transform, false);
+            RectTransform trt = track.GetComponent<RectTransform>();
+            trt.anchoredPosition = new Vector2(70, 0);
+            trt.sizeDelta = new Vector2(360, 14);
+            Image trackImg = track.GetComponent<Image>();
+            trackImg.sprite = ModernUITheme.PillSprite;
+            trackImg.type = Image.Type.Sliced;
+            trackImg.color = new Color(0.05f, 0.08f, 0.16f, 0.96f);
+
+            GameObject fill = new GameObject("Fill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            fill.transform.SetParent(track.transform, false);
+            RectTransform frt = fill.GetComponent<RectTransform>();
+            frt.anchorMin = Vector2.zero;
+            frt.anchorMax = new Vector2(0.85f, 1f);
+            frt.offsetMin = Vector2.zero;
+            frt.offsetMax = Vector2.zero;
+            Image fillImg = fill.GetComponent<Image>();
+            fillImg.sprite = ModernUITheme.PillSprite;
+            fillImg.type = Image.Type.Sliced;
+            fillImg.color = barColor;
+
+            ModernUITheme.CreateTMP(row.transform, "StatValue", "85%", new Vector2(288, 0), new Vector2(64, 28), 15, barColor, font, TextAlignmentOptions.MidlineRight);
         }
 
         private static void SetupTrack01Scene(GameObject itemBoxPrefab, GameObject cratePrefab, GameObject postRaceRowPrefab, GameObject killFeedPrefab)
@@ -1140,27 +1473,27 @@ namespace Worlzz.Editor
             }
             spawnSo.ApplyModifiedPropertiesWithoutUndo();
 
-            // 6. Track Waypoints (16 points in closed circuit)
+            // 6. Track Waypoints (16 points in closed circuit - smoothed S-chicane & clean corners)
             GameObject waypointsRoot = new GameObject("TrackWaypoints");
             TrackWaypoints waypointsComp = waypointsRoot.AddComponent<TrackWaypoints>();
             Vector3[] wpCoords = new Vector3[]
             {
                 new Vector3(0f, 5f, 0f),       // WP 00: Vạch xuất phát / Đích (0, 5)
-                new Vector3(0f, 50f, 0f),      // WP 01: Cuối đoạn thẳng chính (0, 50)
-                new Vector3(15f, 85f, 0f),     // WP 02: Vào góc cua số 1
-                new Vector3(45f, 105f, 0f),    // WP 03: Đỉnh góc cua Bắc
-                new Vector3(85f, 105f, 0f),    // WP 04: Đoạn thẳng phía Bắc
-                new Vector3(115f, 85f, 0f),    // WP 05: Lối ra góc cua Bắc
-                new Vector3(130f, 50f, 0f),    // WP 06: Đoạn thẳng phía Đông
-                new Vector3(130f, 0f, 0f),     // WP 07: Giữa đoạn thẳng phía Đông
-                new Vector3(115f, -40f, 0f),   // WP 08: Vào góc cua số 2 phía Nam
-                new Vector3(80f, -65f, 0f),    // WP 09: Đoạn thẳng phía Nam
-                new Vector3(40f, -65f, 0f),    // WP 10: Đoạn thẳng phía Nam
-                new Vector3(10f, -50f, 0f),    // WP 11: Góc cua Tây Nam
-                new Vector3(-15f, -42f, 0f),   // WP 12: Đoạn cong uốn lượn
-                new Vector3(-18f, -32f, 0f),   // WP 13: Đỉnh cong chicane
-                new Vector3(0f, -28f, 0f),     // WP 14: Nhập thẳng hoàn hảo vào đường xuất phát
-                new Vector3(0f, -12f, 0f)      // WP 15: Đi thẳng qua lưới xe xuất phát hướng về vạch đích
+                new Vector3(0f, 52f, 0f),      // WP 01: Cuối đại lộ xuất phát
+                new Vector3(16f, 86f, 0f),     // WP 02: Vào góc cua Bắc
+                new Vector3(46f, 105f, 0f),    // WP 03: Đỉnh góc cua Bắc
+                new Vector3(86f, 105f, 0f),    // WP 04: Đoạn thẳng phía Bắc
+                new Vector3(116f, 85f, 0f),    // WP 05: Thoát cua Đông Bắc
+                new Vector3(130f, 50f, 0f),    // WP 06: Đại lộ phía Đông
+                new Vector3(130f, 0f, 0f),     // WP 07: Giữa đại lộ phía Đông
+                new Vector3(114f, -42f, 0f),   // WP 08: Vào cua Đông Nam
+                new Vector3(78f, -65f, 0f),    // WP 09: Đoạn thẳng phía Nam
+                new Vector3(38f, -65f, 0f),    // WP 10: Đoạn thẳng phía Nam
+                new Vector3(10f, -52f, 0f),    // WP 11: Vào chữ S Tây Nam
+                new Vector3(-16f, -50f, 0f),   // WP 12: Đỉnh ngoài chữ S
+                new Vector3(-24f, -32f, 0f),   // WP 13: Đỉnh lượn hướng thẳng về lưới xuất phát
+                new Vector3(0f, -22f, 0f),     // WP 14: Nhập thẳng hoàn hảo vào đường xuất phát
+                new Vector3(0f, -10f, 0f)      // WP 15: Qua lưới xuất phát hướng về vạch đích
             };
             Transform[] wpArr = new Transform[wpCoords.Length];
             for (int i = 0; i < wpCoords.Length; i++)
@@ -1182,57 +1515,21 @@ namespace Worlzz.Editor
             if (loopProp1 != null) loopProp1.boolValue = true;
             wpSo.ApplyModifiedPropertiesWithoutUndo();
 
-            // 7. Track Checkpoints (10 checkpoints along circuit)
+            Vector3[] smoothSpline = GrandPrixTrackBuilder.GenerateSmoothCatmullRomLoop(wpCoords, 8);
+
+            // 7. Track Checkpoints (10 checkpoints xoay chuẩn vuông góc mặt đường trên toàn vòng đua)
             GameObject cpRoot = new GameObject("TrackCheckpoints");
-            Vector3[] cpCoords = new Vector3[]
-            {
-                new Vector3(0f, 5f, 0f),       // CP 0: Vạch xuất phát / Đích
-                new Vector3(0f, 45f, 0f),      // CP 1: Cuối đoạn thẳng chính
-                new Vector3(30f, 95f, 0f),     // CP 2: Góc cua số 1
-                new Vector3(95f, 95f, 0f),     // CP 3: Thoát cua số 1
-                new Vector3(125f, 35f, 0f),    // CP 4: Đoạn thẳng phía Đông
-                new Vector3(100f, -30f, 0f),   // CP 5: Góc cua số 2
-                new Vector3(60f, -65f, 0f),    // CP 6: Đoạn thẳng phía Nam
-                new Vector3(15f, -45f, 0f),    // CP 7: Thoát cua phía Nam
-                new Vector3(-16f, -32f, 0f),   // CP 8: Đỉnh góc cua trước đường thẳng
-                new Vector3(0f, -20f, 0f)      // CP 9: Điểm đón trước khi vào lưới xuất phát
-            };
-
             Sprite bannerSprite = LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
-            for (int i = 0; i < cpCoords.Length; i++)
-            {
-                GameObject cp = new GameObject($"Checkpoint_{i:00}");
-                cp.transform.SetParent(cpRoot.transform);
-                cp.transform.position = cpCoords[i];
+            CreateOrientedSplineCheckpoints(cpRoot.transform, smoothSpline, 10, bannerSprite);
 
-                BoxCollider2D bc = cp.AddComponent<BoxCollider2D>();
-                bc.isTrigger = true;
-                bc.size = new Vector2(16f, 3f);
-
-                TrackCheckpoint comp = cp.AddComponent<TrackCheckpoint>();
-                comp.SetIndex(i);
-
-                // Thêm hình ảnh vạch đích kẻ ô bàn cờ trải ngang trọn mặt đường ở CP 0
-                if (i == 0)
-                {
-                    GameObject bannerVisual = new GameObject("StartFinish_Banner");
-                    bannerVisual.transform.SetParent(cp.transform, false);
-                    bannerVisual.transform.localPosition = Vector3.zero;
-                    bannerVisual.transform.localScale = new Vector3(3.35f, 1.5f, 1f);
-                    SpriteRenderer bsr = bannerVisual.AddComponent<SpriteRenderer>();
-                    bsr.sprite = bannerSprite;
-                    bsr.sortingOrder = -6;
-                }
-            }
-
-            // 8. Đặt các Hộp quà ItemBox & Thùng gỗ Crate
+            // 8. Đặt các Hộp quà ItemBox & Thùng gỗ Crate ngay trên làn đua hợp lí
             GameObject envRoot = new GameObject("TrackEnvironment");
             Vector3[] itemPositions = new Vector3[]
             {
-                new Vector3(0f, 25f, 0f),
-                new Vector3(65f, 105f, 0f),
-                new Vector3(130f, 25f, 0f),
-                new Vector3(60f, -65f, 0f)
+                new Vector3(0f, 26f, 0f),
+                new Vector3(66f, 105f, 0f),
+                new Vector3(130f, 22f, 0f),
+                new Vector3(58f, -65f, 0f)
             };
             foreach (var pos in itemPositions)
             {
@@ -1243,10 +1540,10 @@ namespace Worlzz.Editor
 
             Vector3[] cratePositions = new Vector3[]
             {
-                new Vector3(12f, 88f, 0f),
-                new Vector3(14f, 85f, 0f),
-                new Vector3(112f, 82f, 0f),
-                new Vector3(78f, -68f, 0f)
+                new Vector3(-2.8f, 44f, 0f),
+                new Vector3(98f, 99f, 0f),
+                new Vector3(127.5f, -18f, 0f),
+                new Vector3(18f, -57f, 0f)
             };
             foreach (var pos in cratePositions)
             {
@@ -1255,69 +1552,18 @@ namespace Worlzz.Editor
                 cr.transform.position = pos;
             }
 
-            // 9. Vùng chạy chậm cỏ / lề đường (OffRoadZone)
-            GameObject offRoadObj = new GameObject("OffRoad_OuterCurve");
-            offRoadObj.transform.SetParent(envRoot.transform);
-            offRoadObj.transform.position = new Vector3(60f, 120f, 0f);
-            BoxCollider2D offCol = offRoadObj.AddComponent<BoxCollider2D>();
-            offCol.isTrigger = true;
-            offCol.size = new Vector2(90f, 15f);
-            offRoadObj.AddComponent<OffRoadZone>();
+            // 9. Công viên trung tâm thành phố (OffRoadZone có thảm cỏ trực quan thay cho vùng trống ngoài tường)
+            CreateCityParkOffRoadPatch(envRoot.transform, "OffRoad_CityPark_North", new Vector3(66f, 76f, 0f), new Vector2(28f, 10f));
+            CreateCityParkOffRoadPatch(envRoot.transform, "OffRoad_CityPark_East", new Vector3(96f, 14f, 0f), new Vector2(12f, 24f));
 
             // 10. Tường bao giới hạn đường đua (Boundary Colliders)
             CreateTrackBoundaries(envRoot.transform);
 
-            // 11. Đồ họa mặt đường đua Racetrack Asphalt & Curbs
-            CreateTrackRoadVisuals(envRoot.transform, wpCoords, new Color(0.20f, 0.22f, 0.26f, 1f), new Color(0.85f, 0.22f, 0.22f, 1f));
+            // 11. Đồ họa mặt đường phố Đô Thị (Quảng trường bê tông, curb xanh-trắng, vạch tim vàng)
+            CreateTrackRoadVisuals(envRoot.transform, smoothSpline, new Color(0.19f, 0.21f, 0.26f, 1f), new Color(0.18f, 0.56f, 0.94f, 1f), TrackVisualTheme.UrbanCity);
 
-            // 11b. Cây xanh & Đạo cụ an toàn Mini Pixel Pack 2
-            Sprite treeSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Levels/Summer_details", "Summer_Tree");
-            Sprite tireSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_TireStack");
-            Sprite coneSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_TrafficCone");
-
-            if (treeSprite != null)
-            {
-                Vector3[] tSpots = new Vector3[]
-                {
-                    new Vector3(45f, 130f, 0f), new Vector3(85f, 130f, 0f),
-                    new Vector3(150f, 50f, 0f), new Vector3(150f, 0f, 0f),
-                    new Vector3(60f, -85f, 0f), new Vector3(-35f, -30f, 0f)
-                };
-                foreach (var spot in tSpots)
-                {
-                    // Đảm bảo tuyệt đối không có cây nào nằm trên mặt đường (< 10m)
-                    if (GetDistanceToPolyline(spot, wpCoords) < 10.0f) continue;
-
-                    GameObject tObj = new GameObject("Summer_Tree");
-                    tObj.transform.SetParent(envRoot.transform, false);
-                    tObj.transform.position = spot;
-                    var sr = tObj.AddComponent<SpriteRenderer>();
-                    sr.sprite = treeSprite;
-                    sr.sortingOrder = 10;
-                    tObj.transform.localScale = new Vector3(2.6f, 2.6f, 1f);
-                    var cc = tObj.AddComponent<CircleCollider2D>();
-                    cc.radius = 0.8f;
-                }
-            }
-
-            if (tireSprite != null)
-            {
-                Vector3[] tireSpots = new Vector3[]
-                {
-                    new Vector3(45f, 115f, 0f), new Vector3(85f, 115f, 0f),
-                    new Vector3(138f, 25f, 0f), new Vector3(60f, -75f, 0f)
-                };
-                foreach (var spot in tireSpots)
-                {
-                    GameObject trObj = new GameObject("TireStack_Barrier");
-                    trObj.transform.SetParent(envRoot.transform, false);
-                    trObj.transform.position = spot;
-                    var sr = trObj.AddComponent<SpriteRenderer>();
-                    sr.sprite = tireSprite;
-                    sr.sortingOrder = 7;
-                    trObj.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
-                }
-            }
+            // 11b. Công trình Đô Thị, Trạm dịch vụ, Đèn đường & Hàng rào an toàn
+            BuildUrbanCityScenery(envRoot.transform, smoothSpline);
 
             // 12. Giao diện Gameplay HUD & Màn hình Kết quả PostRace
             CreateInGameHUDAndPostRaceCanvas(raceMgrObj, postRaceRowPrefab, killFeedPrefab);
@@ -1327,7 +1573,7 @@ namespace Worlzz.Editor
             Debug.Log("[WorlzzAutoSetup] Đã thiết lập xong Track01_CityCircuit.unity!");
         }
 
-        private static void SetupTrack02Scene(GameObject itemBoxPrefab, GameObject postRaceRowPrefab, GameObject killFeedPrefab)
+        private static void SetupTrack02Scene(GameObject itemBoxPrefab, GameObject cratePrefab, GameObject postRaceRowPrefab, GameObject killFeedPrefab)
         {
             string scenePath = $"{SCENES_DIR}/Track02_Industrial.unity";
             var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
@@ -1404,25 +1650,25 @@ namespace Worlzz.Editor
             }
             spawnSo.ApplyModifiedPropertiesWithoutUndo();
 
-            // 6. Track Waypoints (Industrial Complex)
+            // 6. Track Waypoints (Industrial Complex - smoothed SW corner flow)
             GameObject waypointsRoot = new GameObject("TrackWaypoints");
             TrackWaypoints waypointsComp = waypointsRoot.AddComponent<TrackWaypoints>();
             Vector3[] wpCoords = new Vector3[]
             {
                 new Vector3(0f, 5f, 0f),       // WP 00: Vạch xuất phát / Đích
-                new Vector3(0f, 60f, 0f),      // WP 01: Đoạn thẳng chính
-                new Vector3(25f, 90f, 0f),     // WP 02: Góc cua số 1
-                new Vector3(65f, 90f, 0f),     // WP 03
-                new Vector3(100f, 65f, 0f),    // WP 04
-                new Vector3(100f, 20f, 0f),    // WP 05
-                new Vector3(70f, 0f, 0f),      // WP 06
-                new Vector3(85f, -35f, 0f),    // WP 07
-                new Vector3(60f, -70f, 0f),    // WP 08
-                new Vector3(20f, -70f, 0f),    // WP 09
-                new Vector3(-5f, -50f, 0f),    // WP 10
-                new Vector3(-18f, -35f, 0f),   // WP 11: Thoát cua Tây Nam
-                new Vector3(0f, -28f, 0f),     // WP 12: Nhập thẳng vào đoạn xuất phát
-                new Vector3(0f, -12f, 0f)      // WP 13: Đi thẳng qua lưới xe xuất phát
+                new Vector3(0f, 60f, 0f),      // WP 01: Đoạn thẳng chính qua đường tàu
+                new Vector3(26f, 90f, 0f),     // WP 02: Vào góc cua nhà máy 1
+                new Vector3(66f, 90f, 0f),     // WP 03: Đoạn thẳng Bắc
+                new Vector3(100f, 64f, 0f),    // WP 04: Góc cua Đông Bắc
+                new Vector3(100f, 18f, 0f),    // WP 05: Khu bồn hóa chất Đông
+                new Vector3(70f, 0f, 0f),      // WP 06: Chữ S trung tâm
+                new Vector3(85f, -36f, 0f),    // WP 07: Khu máy nghiền Đông Nam
+                new Vector3(60f, -70f, 0f),    // WP 08: Đoạn thẳng Nam
+                new Vector3(20f, -70f, 0f),    // WP 09: Đoạn thẳng Nam
+                new Vector3(-12f, -58f, 0f),   // WP 10: Vào cua Tây Nam rộng mượt
+                new Vector3(-24f, -34f, 0f),   // WP 11: Thoát cua Tây Nam
+                new Vector3(0f, -22f, 0f),     // WP 12: Nhập thẳng vào đoạn xuất phát
+                new Vector3(0f, -10f, 0f)      // WP 13: Qua lưới xe xuất phát
             };
             Transform[] wpArr = new Transform[wpCoords.Length];
             for (int i = 0; i < wpCoords.Length; i++)
@@ -1444,50 +1690,19 @@ namespace Worlzz.Editor
             if (loopProp2 != null) loopProp2.boolValue = true;
             wpSo.ApplyModifiedPropertiesWithoutUndo();
 
-            // 7. Track Checkpoints
+            Vector3[] smoothSpline = GrandPrixTrackBuilder.GenerateSmoothCatmullRomLoop(wpCoords, 8);
+
+            // 7. Track Checkpoints (8 checkpoints xoay vuông góc chuẩn xác)
             GameObject cpRoot = new GameObject("TrackCheckpoints");
-            Vector3[] cpCoords = new Vector3[]
-            {
-                new Vector3(0f, 5f, 0f),       // CP 0: Vạch xuất phát / Đích
-                new Vector3(0f, 50f, 0f),      // CP 1
-                new Vector3(45f, 90f, 0f),     // CP 2
-                new Vector3(100f, 45f, 0f),    // CP 3
-                new Vector3(75f, -15f, 0f),    // CP 4
-                new Vector3(40f, -70f, 0f),    // CP 5
-                new Vector3(-12f, -42f, 0f),   // CP 6: Góc cua Tây Nam
-                new Vector3(0f, -20f, 0f)      // CP 7: Điểm đón trước khi vào lưới xuất phát
-            };
-
             Sprite bannerSprite = LoadSpriteSafe($"{SPRITES_DIR}/Checkpoint_Banner.png");
-            for (int i = 0; i < cpCoords.Length; i++)
-            {
-                GameObject cp = new GameObject($"Checkpoint_{i:00}");
-                cp.transform.SetParent(cpRoot.transform);
-                cp.transform.position = cpCoords[i];
-
-                BoxCollider2D bc = cp.AddComponent<BoxCollider2D>();
-                bc.isTrigger = true;
-                bc.size = new Vector2(16f, 3f);
-
-                TrackCheckpoint comp = cp.AddComponent<TrackCheckpoint>();
-                comp.SetIndex(i);
-
-                if (i == 0)
-                {
-                    GameObject bannerVisual = new GameObject("StartFinish_Banner");
-                    bannerVisual.transform.SetParent(cp.transform, false);
-                    bannerVisual.transform.localPosition = Vector3.zero;
-                    bannerVisual.transform.localScale = new Vector3(3.35f, 1.5f, 1f);
-                    SpriteRenderer bsr = bannerVisual.AddComponent<SpriteRenderer>();
-                    bsr.sprite = bannerSprite;
-                    bsr.sortingOrder = -6;
-                }
-            }
+            CreateOrientedSplineCheckpoints(cpRoot.transform, smoothSpline, 8, bannerSprite);
 
             // 8. Cạm bẫy đặc trưng đường đua Công nghiệp:
             GameObject hazardRoot = new GameObject("IndustrialHazards");
 
-            // A. Đường ray xe lửa cắt ngang đường thẳng (TrainCrossingHazard)
+            // A. Đường ray xe lửa cắt ngang (Y = 40) + Nền đường ray thực tế + Rào chắn & Đèn báo hiệu
+            CreateIndustrialRailTrackVisual(hazardRoot.transform, 40f, -50f, 60f);
+
             GameObject trainCrossingObj = new GameObject("TrainCrossingHazard");
             trainCrossingObj.transform.SetParent(hazardRoot.transform);
             trainCrossingObj.transform.position = new Vector3(0f, 40f, 0f);
@@ -1495,7 +1710,6 @@ namespace Worlzz.Editor
 
             TrainCrossingHazard trainHazard = trainCrossingObj.AddComponent<TrainCrossingHazard>();
 
-            // Đoàn tàu hỏa
             GameObject trainBody = new GameObject("LocomotiveTrain");
             trainBody.transform.SetParent(trainCrossingObj.transform);
             SpriteRenderer trainSr = trainBody.AddComponent<SpriteRenderer>();
@@ -1511,11 +1725,11 @@ namespace Worlzz.Editor
 
             GameObject trainStartPt = new GameObject("TrainStartPoint");
             trainStartPt.transform.SetParent(trainCrossingObj.transform);
-            trainStartPt.transform.position = new Vector3(-45f, 40f, 0f);
+            trainStartPt.transform.position = new Vector3(-50f, 40f, 0f);
 
             GameObject trainEndPt = new GameObject("TrainEndPoint");
             trainEndPt.transform.SetParent(trainCrossingObj.transform);
-            trainEndPt.transform.position = new Vector3(55f, 40f, 0f);
+            trainEndPt.transform.position = new Vector3(60f, 40f, 0f);
 
             SerializedObject trainSo = new SerializedObject(trainHazard);
             trainSo.FindProperty("trainObject").objectReferenceValue = trainBody.transform;
@@ -1525,54 +1739,36 @@ namespace Worlzz.Editor
             trainSo.FindProperty("trainInterval").floatValue = 16f;
             trainSo.ApplyModifiedPropertiesWithoutUndo();
 
-            // B. Vũng hóa chất độc hại (ToxicChemicalPuddle)
-            GameObject puddleObj = new GameObject("ToxicChemicalPuddle");
-            puddleObj.transform.SetParent(hazardRoot.transform);
-            puddleObj.transform.position = new Vector3(70f, 0f, 0f);
-            SpriteRenderer puddleSr = puddleObj.AddComponent<SpriteRenderer>();
-            puddleSr.sprite = LoadSpriteSafe($"{SPRITES_DIR}/Chemical_Puddle.png");
-            puddleSr.sortingOrder = 1;
+            // B. 3 Vũng hóa chất độc hại (đặt lệch mép đường để xe né lách chiến thuật)
+            Vector3[] puddleSpots = new Vector3[]
+            {
+                new Vector3(68f, -3f, 0f),
+                new Vector3(102.5f, 36f, 0f),
+                new Vector3(38f, -67.5f, 0f)
+            };
+            Sprite puddleSprite = LoadSpriteSafe($"{SPRITES_DIR}/Chemical_Puddle.png");
+            for (int pIdx = 0; pIdx < puddleSpots.Length; pIdx++)
+            {
+                GameObject puddleObj = new GameObject($"ToxicChemicalPuddle_{pIdx + 1}");
+                puddleObj.transform.SetParent(hazardRoot.transform);
+                puddleObj.transform.position = puddleSpots[pIdx];
+                SpriteRenderer puddleSr = puddleObj.AddComponent<SpriteRenderer>();
+                puddleSr.sprite = puddleSprite;
+                puddleSr.sortingOrder = 1;
+                CircleCollider2D puddleCol = puddleObj.AddComponent<CircleCollider2D>();
+                puddleCol.isTrigger = true;
+                puddleCol.radius = 2.2f;
+                puddleObj.AddComponent<ToxicChemicalPuddle>();
+            }
 
-            CircleCollider2D puddleCol = puddleObj.AddComponent<CircleCollider2D>();
-            puddleCol.isTrigger = true;
-            puddleCol.radius = 2.4f;
-            puddleObj.AddComponent<ToxicChemicalPuddle>();
+            // C. 2 Máy nghiền tuần tra di động (MovingHazard)
+            CreateMovingCrusher(hazardRoot.transform, "MovingCrusherHazard_East", new Vector3(76f, -26f, 0f), new Vector3(92f, -46f, 0f), 10f);
+            CreateMovingCrusher(hazardRoot.transform, "MovingCrusherHazard_North", new Vector3(36f, 89f, 0f), new Vector3(58f, 89f, 0f), 9f);
 
-            // C. Máy nghiền / Cưa tuần tra di động (MovingHazard)
-            GameObject movingHazardObj = new GameObject("MovingCrusherHazard");
-            movingHazardObj.transform.SetParent(hazardRoot.transform);
-            movingHazardObj.transform.position = new Vector3(85f, -35f, 0f);
-            movingHazardObj.AddComponent<NetworkObject>();
-            CircleCollider2D hazardCol = movingHazardObj.AddComponent<CircleCollider2D>();
-            hazardCol.radius = 1.4f;
-
-            SpriteRenderer hazardSr = movingHazardObj.AddComponent<SpriteRenderer>();
-            hazardSr.sprite = LoadSpriteSafe($"{SPRITES_DIR}/Moving_Hazard.png");
-            hazardSr.sortingOrder = 7;
-
-            MovingHazard moverComp = movingHazardObj.AddComponent<MovingHazard>();
-            GameObject hWp1 = new GameObject("HazardWP_1");
-            hWp1.transform.SetParent(hazardRoot.transform);
-            hWp1.transform.position = new Vector3(75f, -25f, 0f);
-
-            GameObject hWp2 = new GameObject("HazardWP_2");
-            hWp2.transform.SetParent(hazardRoot.transform);
-            hWp2.transform.position = new Vector3(95f, -45f, 0f);
-
-            SerializedObject moverSo = new SerializedObject(moverComp);
-            SerializedProperty moverWaypoints = moverSo.FindProperty("waypoints");
-            moverWaypoints.ClearArray();
-            moverWaypoints.InsertArrayElementAtIndex(0);
-            moverWaypoints.GetArrayElementAtIndex(0).objectReferenceValue = hWp1.transform;
-            moverWaypoints.InsertArrayElementAtIndex(1);
-            moverWaypoints.GetArrayElementAtIndex(1).objectReferenceValue = hWp2.transform;
-            moverSo.FindProperty("moveSpeed").floatValue = 10f;
-            moverSo.ApplyModifiedPropertiesWithoutUndo();
-
-            // D. Item Boxes
+            // D. Item Boxes & Thùng gỗ phá hủy
             Vector3[] itemPositions = new Vector3[]
             {
-                new Vector3(0f, 25f, 0f),
+                new Vector3(0f, 24f, 0f),
                 new Vector3(50f, 90f, 0f),
                 new Vector3(100f, 20f, 0f),
                 new Vector3(40f, -70f, 0f)
@@ -1584,54 +1780,28 @@ namespace Worlzz.Editor
                 ib.transform.position = pos;
             }
 
-            // E. Đồ họa mặt đường đua Racetrack Asphalt & Curbs
-            CreateTrackRoadVisuals(hazardRoot.transform, wpCoords, new Color(0.18f, 0.16f, 0.13f, 1f), new Color(0.85f, 0.65f, 0.1f, 1f));
-
-            // Eb. Cây xương rồng & Đá sa mạc Mini Pixel Pack 2
-            Sprite cactusSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Levels/Desert_details", "Desert_CactusTall");
-            Sprite rockSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Levels/Desert_details", "Desert_Rock");
-            Sprite skullSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Levels/Desert_details", "Desert_Skull");
-            Sprite drumSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_OilDrum");
-
-            if (cactusSprite != null)
+            if (cratePrefab != null)
             {
-                Vector3[] cSpots = new Vector3[]
+                Vector3[] cratePositions = new Vector3[]
                 {
-                    new Vector3(40f, 110f, 0f), new Vector3(80f, 110f, 0f),
-                    new Vector3(145f, 30f, 0f), new Vector3(60f, -80f, 0f)
+                    new Vector3(2.8f, 52f, 0f),
+                    new Vector3(84f, 78f, 0f),
+                    new Vector3(82f, -18f, 0f),
+                    new Vector3(-20f, -42f, 0f)
                 };
-                foreach (var spot in cSpots)
+                foreach (var pos in cratePositions)
                 {
-                    // Đảm bảo xương rồng không nằm trên mặt đường (< 10m)
-                    if (GetDistanceToPolyline(spot, wpCoords) < 10.0f) continue;
-
-                    GameObject cObj = new GameObject("Desert_Cactus");
-                    cObj.transform.SetParent(hazardRoot.transform, false);
-                    cObj.transform.position = spot;
-                    var sr = cObj.AddComponent<SpriteRenderer>();
-                    sr.sprite = cactusSprite;
-                    sr.sortingOrder = 10;
-                    cObj.transform.localScale = new Vector3(2.6f, 2.6f, 1f);
+                    GameObject cr = PrefabUtility.InstantiatePrefab(cratePrefab) as GameObject;
+                    cr.transform.SetParent(hazardRoot.transform);
+                    cr.transform.position = pos;
                 }
             }
 
-            if (drumSprite != null)
-            {
-                Vector3[] dSpots = new Vector3[]
-                {
-                    new Vector3(20f, 60f, 0f), new Vector3(110f, 40f, 0f), new Vector3(80f, -40f, 0f)
-                };
-                foreach (var spot in dSpots)
-                {
-                    GameObject dObj = new GameObject("OilDrum_Hazard");
-                    dObj.transform.SetParent(hazardRoot.transform, false);
-                    dObj.transform.position = spot;
-                    var sr = dObj.AddComponent<SpriteRenderer>();
-                    sr.sprite = drumSprite;
-                    sr.sortingOrder = 8;
-                    dObj.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
-                }
-            }
+            // E. Đồ họa mặt đường khu Công Nghiệp (Nền bê tông công nghiệp, curb đen-vàng cảnh báo)
+            CreateTrackRoadVisuals(hazardRoot.transform, smoothSpline, new Color(0.18f, 0.16f, 0.14f, 1f), new Color(0.95f, 0.72f, 0.08f, 1f), TrackVisualTheme.IndustrialComplex);
+
+            // Eb. Nhà xưởng công nghiệp, Thùng phuy, Rào chắn bê tông & Chóp nón cảnh báo (Hoàn toàn đồng nhất chủ đề)
+            BuildIndustrialComplexScenery(hazardRoot.transform, smoothSpline);
 
             // F. Giao diện Gameplay HUD & Màn hình Kết quả PostRace
             CreateInGameHUDAndPostRaceCanvas(raceMgrObj, postRaceRowPrefab, killFeedPrefab);
@@ -1694,54 +1864,12 @@ namespace Worlzz.Editor
 
         private static GameObject CreateUIButton(Transform parent, string name, string labelText, Vector2 pos, Vector2 size, Color btnColor)
         {
-            GameObject btnObj = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
-            btnObj.transform.SetParent(parent, false);
-            RectTransform rt = btnObj.GetComponent<RectTransform>();
-            rt.sizeDelta = size;
-            rt.anchoredPosition = pos;
-
-            Image img = btnObj.GetComponent<Image>();
-            img.color = btnColor;
-
-            Button btn = btnObj.GetComponent<Button>();
-            ColorBlock cb = btn.colors;
-            cb.normalColor = btnColor;
-            cb.highlightedColor = btnColor * 1.25f;
-            cb.pressedColor = btnColor * 0.8f;
-            btn.colors = cb;
-
-            GameObject textObj = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            textObj.transform.SetParent(btnObj.transform, false);
-            RectTransform textRt = textObj.GetComponent<RectTransform>();
-            textRt.anchorMin = Vector2.zero;
-            textRt.anchorMax = Vector2.one;
-            textRt.sizeDelta = Vector2.zero;
-
-            TextMeshProUGUI tmp = textObj.GetComponent<TextMeshProUGUI>();
-            tmp.text = labelText;
-            tmp.fontSize = 20;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.color = Color.white;
-            tmp.fontStyle = FontStyles.Bold;
-
-            return btnObj;
+            return ModernUITheme.CreateModernButton(parent, name, labelText, pos, size, btnColor, ModernUITheme.ResolveFont(parent), 18f).gameObject;
         }
 
         private static TextMeshProUGUI CreateUIText(Transform parent, string name, string content, Vector2 pos, Vector2 size, int fontSize, Color col, TextAnchor align = TextAnchor.MiddleCenter)
         {
-            GameObject textObj = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            textObj.transform.SetParent(parent, false);
-            RectTransform rt = textObj.GetComponent<RectTransform>();
-            rt.sizeDelta = size;
-            rt.anchoredPosition = pos;
-
-            TextMeshProUGUI tmp = textObj.GetComponent<TextMeshProUGUI>();
-            tmp.text = content;
-            tmp.fontSize = fontSize;
-            tmp.color = col;
-            tmp.alignment = ConvertAnchorToTMP(align);
-            tmp.fontStyle = FontStyles.Bold;
-            return tmp;
+            return ModernUITheme.CreateTMP(parent, name, content, pos, size, fontSize, col, ModernUITheme.ResolveFont(parent), ConvertAnchorToTMP(align));
         }
 
         private static void EnsureTMPEssentialsImported()
@@ -1767,23 +1895,30 @@ namespace Worlzz.Editor
             string prefabPath = $"{PREFABS_DIR}/PostRaceRow.prefab";
             GameObject go = new GameObject("PostRaceRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup));
             RectTransform rt = go.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(800, 48);
+            rt.sizeDelta = new Vector2(880, 40);
 
             Image bgImg = go.GetComponent<Image>();
-            bgImg.color = new Color(0.12f, 0.15f, 0.22f, 0.75f);
+            bgImg.sprite = ModernUITheme.GlassCardSprite;
+            bgImg.type = Image.Type.Sliced;
+            bgImg.color = new Color(0.08f, 0.12f, 0.21f, 0.92f);
 
             HorizontalLayoutGroup hlg = go.GetComponent<HorizontalLayoutGroup>();
             hlg.childControlWidth = false;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = false;
             hlg.childForceExpandHeight = true;
-            hlg.spacing = 15;
-            hlg.padding = new RectOffset(20, 20, 5, 5);
+            hlg.spacing = 16;
+            hlg.padding = new RectOffset(24, 24, 4, 4);
 
-            TextMeshProUGUI rankTxt = CreateTMPText(go.transform, "RankText", "1ST", new Vector2(100, 38), 20, Color.yellow, TextAlignmentOptions.Left);
-            TextMeshProUGUI nameTxt = CreateTMPText(go.transform, "PlayerNameText", "Player 1", new Vector2(300, 38), 20, Color.white, TextAlignmentOptions.Left);
-            TextMeshProUGUI timeTxt = CreateTMPText(go.transform, "TotalTimeText", "01:23.45", new Vector2(180, 38), 18, new Color(0.2f, 0.85f, 1f), TextAlignmentOptions.Center);
-            TextMeshProUGUI killsTxt = CreateTMPText(go.transform, "TakedownsText", "3 KILLS", new Vector2(120, 38), 18, new Color(1f, 0.35f, 0.35f), TextAlignmentOptions.Right);
+            TMP_FontAsset font = ModernUITheme.ResolveFont(null);
+            TextMeshProUGUI rankTxt = CreateTMPText(go.transform, "RankText", "1ST", new Vector2(95, 32), 19, ModernUITheme.AccentGold, TextAlignmentOptions.Left);
+            if (font != null) rankTxt.font = font;
+            TextMeshProUGUI nameTxt = CreateTMPText(go.transform, "PlayerNameText", "Player 1", new Vector2(360, 32), 17, Color.white, TextAlignmentOptions.Left);
+            if (font != null) nameTxt.font = font;
+            TextMeshProUGUI timeTxt = CreateTMPText(go.transform, "TotalTimeText", "01:23.45", new Vector2(180, 32), 16, ModernUITheme.AccentCyan, TextAlignmentOptions.Center);
+            if (font != null) timeTxt.font = font;
+            TextMeshProUGUI killsTxt = CreateTMPText(go.transform, "TakedownsText", "3 KILLS", new Vector2(130, 32), 16, new Color(1f, 0.45f, 0.48f), TextAlignmentOptions.Right);
+            if (font != null) killsTxt.font = font;
 
             PostRaceRowUI rowUI = go.AddComponent<PostRaceRowUI>();
             SerializedObject so = new SerializedObject(rowUI);
@@ -1804,16 +1939,18 @@ namespace Worlzz.Editor
             string prefabPath = $"{PREFABS_DIR}/KillFeedItem.prefab";
             GameObject go = new GameObject("KillFeedItem", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
             RectTransform rt = go.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(340, 36);
+            rt.sizeDelta = new Vector2(360, 38);
 
-            Image bg = go.GetComponent<Image>();
-            bg.color = new Color(0.08f, 0.1f, 0.14f, 0.7f);
+            ModernUITheme.ApplyGlassCard(go, new Color(0.06f, 0.09f, 0.16f, 0.88f), new Color(ModernUITheme.AccentCoral.r, ModernUITheme.AccentCoral.g, ModernUITheme.AccentCoral.b, 0.55f), true, false);
 
-            TextMeshProUGUI tmp = CreateTMPText(go.transform, "MessageText", "P1 đã hạ gục P2", new Vector2(320, 32), 16, Color.white, TextAlignmentOptions.Right);
+            TextMeshProUGUI tmp = CreateTMPText(go.transform, "MessageText", "P1 đã hạ gục P2", new Vector2(330, 32), 15, Color.white, TextAlignmentOptions.Right);
+            TMP_FontAsset font = ModernUITheme.ResolveFont(null);
+            if (font != null) tmp.font = font;
             RectTransform tmpRt = tmp.GetComponent<RectTransform>();
             tmpRt.anchorMin = Vector2.zero;
             tmpRt.anchorMax = Vector2.one;
-            tmpRt.sizeDelta = Vector2.zero;
+            tmpRt.offsetMin = new Vector2(14f, 2f);
+            tmpRt.offsetMax = new Vector2(-14f, -2f);
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
             UnityEngine.Object.DestroyImmediate(go);
@@ -1834,78 +1971,488 @@ namespace Worlzz.Editor
             return Mathf.Sqrt(minSqr);
         }
 
-        private static void CreateTrackRoadVisuals(Transform parent, Vector3[] wpCoords, Color roadColor, Color curbColor)
+        private enum TrackVisualTheme
         {
-            if (wpCoords == null || wpCoords.Length == 0) return;
+            UrbanCity,
+            IndustrialComplex
+        }
 
-            // Làm mượt quỹ đạo đường đua bằng Catmull-Rom Spline (tăng gấp 4 lần mật độ điểm)
-            Vector3[] smoothSpline = GrandPrixTrackBuilder.GenerateSmoothCatmullRomLoop(wpCoords, 4);
+        private static Vector3 GetClosestPointOnPolyline(Vector3 pos, Vector3[] polyline)
+        {
+            if (polyline == null || polyline.Length == 0) return pos;
+            Vector3 best = polyline[0];
+            float minSqr = float.MaxValue;
+            for (int i = 0; i < polyline.Length; i++)
+            {
+                float dx = polyline[i].x - pos.x;
+                float dy = polyline[i].y - pos.y;
+                float sqr = dx * dx + dy * dy;
+                if (sqr < minSqr)
+                {
+                    minSqr = sqr;
+                    best = polyline[i];
+                }
+            }
+            return best;
+        }
+
+        private static Vector3 ComputeSmoothedNormal(Vector3[] spline, int index)
+        {
+            int n = spline.Length;
+            Vector3 tangentSum = Vector3.zero;
+            for (int offset = 1; offset <= 2; offset++)
+            {
+                Vector3 pPrev = spline[(index - offset + n) % n];
+                Vector3 pNext = spline[(index + offset) % n];
+                tangentSum += (pNext - pPrev).normalized;
+            }
+            if (tangentSum.sqrMagnitude < 0.0001f) tangentSum = Vector3.right;
+            Vector3 fwd = tangentSum.normalized;
+            return new Vector3(-fwd.y, fwd.x, 0f);
+        }
+
+        private static void CreateOrientedSplineCheckpoints(Transform cpRoot, Vector3[] smoothSpline, int cpCount, Sprite bannerSprite)
+        {
+            int n = smoothSpline.Length;
+            for (int i = 0; i < cpCount; i++)
+            {
+                int idx = Mathf.RoundToInt((float)i / cpCount * n) % n;
+                Vector3 pos = smoothSpline[idx];
+                Vector3 pPrev = smoothSpline[(idx - 2 + n) % n];
+                Vector3 pNext = smoothSpline[(idx + 2) % n];
+                Vector3 fwd = (pNext - pPrev).normalized;
+                float angle = Mathf.Atan2(fwd.y, fwd.x) * Mathf.Rad2Deg;
+
+                GameObject cp = new GameObject($"Checkpoint_{i:00}");
+                cp.transform.SetParent(cpRoot);
+                cp.transform.position = pos;
+                cp.transform.rotation = Quaternion.Euler(0f, 0f, angle);
+
+                BoxCollider2D bc = cp.AddComponent<BoxCollider2D>();
+                bc.isTrigger = true;
+                bc.size = new Vector2(3.0f, 18.5f); // Trải kín toàn bộ 13.6m mặt đường bất kể hướng cua
+
+                TrackCheckpoint comp = cp.AddComponent<TrackCheckpoint>();
+                comp.SetIndex(i);
+
+                if (i == 0 && bannerSprite != null)
+                {
+                    GameObject bannerVisual = new GameObject("StartFinish_Banner");
+                    bannerVisual.transform.SetParent(cp.transform, false);
+                    bannerVisual.transform.localPosition = Vector3.zero;
+                    bannerVisual.transform.localRotation = Quaternion.Euler(0f, 0f, -90f);
+                    bannerVisual.transform.localScale = new Vector3(3.4f, 1.5f, 1f);
+                    SpriteRenderer bsr = bannerVisual.AddComponent<SpriteRenderer>();
+                    bsr.sprite = bannerSprite;
+                    bsr.sortingOrder = -6;
+                }
+            }
+        }
+
+        private static void CreateCityParkOffRoadPatch(Transform parent, string name, Vector3 pos, Vector2 size)
+        {
+            GameObject parkObj = new GameObject(name);
+            parkObj.transform.SetParent(parent, false);
+            parkObj.transform.position = pos;
+
+            Sprite grassSprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_GrassBackdrop.png");
+            if (grassSprite != null)
+            {
+                var sr = parkObj.AddComponent<SpriteRenderer>();
+                sr.sprite = grassSprite;
+                sr.drawMode = SpriteDrawMode.Tiled;
+                sr.tileMode = SpriteTileMode.Continuous;
+                sr.size = size;
+                sr.sortingOrder = -24;
+            }
+
+            BoxCollider2D offCol = parkObj.AddComponent<BoxCollider2D>();
+            offCol.isTrigger = true;
+            offCol.size = size;
+            parkObj.AddComponent<OffRoadZone>();
+        }
+
+        private static void CreateIndustrialRailTrackVisual(Transform parent, float yPos, float startX, float endX)
+        {
+            float length = Mathf.Abs(endX - startX);
+            float midX = (startX + endX) * 0.5f;
+
+            Sprite railSprite = LoadSpriteSafe($"{SPRITES_DIR}/Track_RailTrack.png");
+            if (railSprite != null)
+            {
+                GameObject railObj = new GameObject("Industrial_RailTrackVisual");
+                railObj.transform.SetParent(parent, false);
+                railObj.transform.position = new Vector3(midX, yPos, 0.01f);
+                var sr = railObj.AddComponent<SpriteRenderer>();
+                sr.sprite = railSprite;
+                sr.drawMode = SpriteDrawMode.Tiled;
+                sr.tileMode = SpriteTileMode.Continuous;
+                sr.size = new Vector2(length, 3.6f);
+                sr.sortingOrder = -13; // Nằm trên Asphalt (-15), dưới xe và tàu
+            }
+
+            Sprite barrierSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_RoadBarrier");
+            Vector3[] gateSpots = new Vector3[]
+            {
+                new Vector3(-10.2f, yPos + 3.2f, 0f),
+                new Vector3(10.2f, yPos + 3.2f, 0f),
+                new Vector3(-10.2f, yPos - 3.2f, 0f),
+                new Vector3(10.2f, yPos - 3.2f, 0f)
+            };
+            for (int i = 0; i < gateSpots.Length; i++)
+            {
+                GameObject gate = new GameObject($"RailCrossing_Signal_{i + 1}");
+                gate.transform.SetParent(parent, false);
+                gate.transform.position = gateSpots[i];
+                if (barrierSprite != null)
+                {
+                    var sr = gate.AddComponent<SpriteRenderer>();
+                    sr.sprite = barrierSprite;
+                    sr.sortingOrder = 7;
+                    gate.transform.localScale = new Vector3(2.0f, 2.0f, 1f);
+                }
+                var beacon = gate.AddComponent<Light2D>();
+                beacon.lightType = Light2D.LightType.Point;
+                beacon.color = new Color(1f, 0.35f, 0.08f, 1f);
+                beacon.intensity = 0.75f;
+                beacon.pointLightInnerRadius = 1.5f;
+                beacon.pointLightOuterRadius = 10f;
+            }
+        }
+
+        private static void CreateMovingCrusher(Transform parent, string name, Vector3 wp1, Vector3 wp2, float moveSpeed)
+        {
+            GameObject movingHazardObj = new GameObject(name);
+            movingHazardObj.transform.SetParent(parent);
+            movingHazardObj.transform.position = (wp1 + wp2) * 0.5f;
+            movingHazardObj.AddComponent<NetworkObject>();
+            CircleCollider2D hazardCol = movingHazardObj.AddComponent<CircleCollider2D>();
+            hazardCol.radius = 1.4f;
+
+            SpriteRenderer hazardSr = movingHazardObj.AddComponent<SpriteRenderer>();
+            hazardSr.sprite = LoadSpriteSafe($"{SPRITES_DIR}/Moving_Hazard.png");
+            hazardSr.sortingOrder = 7;
+
+            MovingHazard moverComp = movingHazardObj.AddComponent<MovingHazard>();
+            GameObject hWp1 = new GameObject($"{name}_WP1");
+            hWp1.transform.SetParent(parent);
+            hWp1.transform.position = wp1;
+
+            GameObject hWp2 = new GameObject($"{name}_WP2");
+            hWp2.transform.SetParent(parent);
+            hWp2.transform.position = wp2;
+
+            SerializedObject moverSo = new SerializedObject(moverComp);
+            SerializedProperty moverWaypoints = moverSo.FindProperty("waypoints");
+            moverWaypoints.ClearArray();
+            moverWaypoints.InsertArrayElementAtIndex(0);
+            moverWaypoints.GetArrayElementAtIndex(0).objectReferenceValue = hWp1.transform;
+            moverWaypoints.InsertArrayElementAtIndex(1);
+            moverWaypoints.GetArrayElementAtIndex(1).objectReferenceValue = hWp2.transform;
+            moverSo.FindProperty("moveSpeed").floatValue = moveSpeed;
+            moverSo.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SpawnSafeStructure(Transform parent, string name, Sprite sprite, Vector3 pos, Vector2 desiredSize, float rotZ, Vector3[] spline, float minClearance, int sortingOrder = 6)
+        {
+            if (sprite == null) return;
+            if (spline != null && GetDistanceToPolyline(pos, spline) < minClearance)
+            {
+                Vector3 closest = GetClosestPointOnPolyline(pos, spline);
+                Vector3 pushDir = (pos - closest).normalized;
+                if (pushDir.sqrMagnitude < 0.01f) pushDir = Vector3.right;
+                pos = closest + pushDir * (minClearance + 2f);
+            }
+
+            GameObject obj = new GameObject(name);
+            obj.transform.SetParent(parent, false);
+            obj.transform.position = pos;
+            obj.transform.rotation = Quaternion.Euler(0f, 0f, rotZ);
+
+            var sr = obj.AddComponent<SpriteRenderer>();
+            sr.sprite = sprite;
+            sr.sortingOrder = sortingOrder;
+
+            Vector2 baseSize = sprite.bounds.size;
+            float sx = baseSize.x > 0.01f ? desiredSize.x / baseSize.x : 1f;
+            float sy = baseSize.y > 0.01f ? desiredSize.y / baseSize.y : 1f;
+            obj.transform.localScale = new Vector3(sx, sy, 1f);
+
+            var bc = obj.AddComponent<BoxCollider2D>();
+            bc.size = baseSize;
+        }
+
+        private static void BuildUrbanCityScenery(Transform parent, Vector3[] spline)
+        {
+            GameObject cityRoot = new GameObject("UrbanCity_Scenery");
+            cityRoot.transform.SetParent(parent, false);
+
+            Sprite towerSprite = LoadSpriteSafe($"{SPRITES_DIR}/Track_CityTower.png");
+            Sprite gasStationSprite = GrandPrixTrackBuilder.GetSingleSprite("Levels/Highway_gas_station");
+            Sprite streetLightSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_StreetLight");
+            Sprite tireSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_TireStack");
+            Sprite barrierSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_RoadBarrier");
+            Sprite treeSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Levels/Summer_details", "Summer_Tree");
+            Sprite dashSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Road_markings", "Marking_RoadDashes");
+
+            // 1. Vạch qua đường cho người đi bộ (Crosswalk bars) tại đại lộ xuất phát & đại lộ Bắc
+            if (dashSprite != null)
+            {
+                for (int b = -2; b <= 2; b++)
+                {
+                    GameObject bar1 = new GameObject($"Crosswalk_South_{b + 3}");
+                    bar1.transform.SetParent(cityRoot.transform, false);
+                    bar1.transform.position = new Vector3(b * 2.1f, 15.5f, -0.02f);
+                    bar1.transform.rotation = Quaternion.Euler(0f, 0f, 90f);
+                    bar1.transform.localScale = new Vector3(1.8f, 0.9f, 1f);
+                    var sr1 = bar1.AddComponent<SpriteRenderer>();
+                    sr1.sprite = dashSprite;
+                    sr1.color = new Color(0.95f, 0.96f, 0.98f, 0.85f);
+                    sr1.sortingOrder = -10;
+                }
+            }
+
+            // 2. Trạm dịch vụ đường đua (Highway_gas_station) đặt dọc đại lộ chính (-20, 24)
+            SpawnSafeStructure(cityRoot.transform, "City_PitServiceStation", gasStationSprite, new Vector3(-20f, 24f, 0f), new Vector2(9f, 20f), 0f, spline, 16f, 6);
+
+            // 3. Các tòa nhà cao tầng mái trực thăng quanh nội đô & ngoại vi
+            Vector3[] towerPositions = new Vector3[]
+            {
+                new Vector3(44f, 40f, 0f),
+                new Vector3(84f, 44f, 0f),
+                new Vector3(50f, -18f, 0f),
+                new Vector3(-36f, 68f, 0f),
+                new Vector3(148f, 75f, 0f),
+                new Vector3(-28f, -72f, 0f)
+            };
+            for (int i = 0; i < towerPositions.Length; i++)
+            {
+                SpawnSafeStructure(cityRoot.transform, $"City_Skyscraper_{i + 1:02}", towerSprite, towerPositions[i], new Vector2(18f, 18f), (i % 2 == 0) ? 0f : 90f, spline, 19f, 6);
+            }
+
+            // 4. Đèn đường đô thị + Ánh sáng ấm Light2D dọc trục chính & góc cua
+            Vector3[] lightSpots = new Vector3[]
+            {
+                new Vector3(-9.5f, 22f, 0f), new Vector3(9.5f, 46f, 0f),
+                new Vector3(46f, 115f, 0f), new Vector3(86f, 115f, 0f),
+                new Vector3(140f, 40f, 0f), new Vector3(140f, 0f, 0f),
+                new Vector3(62f, -75f, 0f), new Vector3(22f, -75f, 0f)
+            };
+            for (int i = 0; i < lightSpots.Length; i++)
+            {
+                Vector3 pos = lightSpots[i];
+                if (GetDistanceToPolyline(pos, spline) < 9.0f) continue;
+
+                GameObject lamp = new GameObject($"City_StreetLight_{i + 1:02}");
+                lamp.transform.SetParent(cityRoot.transform, false);
+                lamp.transform.position = pos;
+                if (streetLightSprite != null)
+                {
+                    var sr = lamp.AddComponent<SpriteRenderer>();
+                    sr.sprite = streetLightSprite;
+                    sr.sortingOrder = 9;
+                    lamp.transform.localScale = new Vector3(2.2f, 2.2f, 1f);
+                }
+                var pt = lamp.AddComponent<Light2D>();
+                pt.lightType = Light2D.LightType.Point;
+                pt.color = new Color(1f, 0.86f, 0.56f, 1f);
+                pt.intensity = 0.65f;
+                pt.pointLightInnerRadius = 2.5f;
+                pt.pointLightOuterRadius = 18f;
+            }
+
+            // 5. Cây xanh quy hoạch gọn gàng trong 2 công viên đô thị + Chồng lốp an toàn góc cua
+            if (treeSprite != null)
+            {
+                Vector3[] parkTrees = new Vector3[]
+                {
+                    new Vector3(58f, 76f, 0f), new Vector3(74f, 76f, 0f),
+                    new Vector3(96f, 8f, 0f), new Vector3(96f, 20f, 0f)
+                };
+                foreach (var spot in parkTrees)
+                {
+                    if (GetDistanceToPolyline(spot, spline) < 12.0f) continue;
+                    GameObject tObj = new GameObject("CityPark_Tree");
+                    tObj.transform.SetParent(cityRoot.transform, false);
+                    tObj.transform.position = spot;
+                    var sr = tObj.AddComponent<SpriteRenderer>();
+                    sr.sprite = treeSprite;
+                    sr.sortingOrder = 10;
+                    tObj.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
+                    var cc = tObj.AddComponent<CircleCollider2D>();
+                    cc.radius = 0.75f;
+                }
+            }
+
+            Vector3[] safetySpots = new Vector3[]
+            {
+                new Vector3(36f, 114.5f, 0f), new Vector3(96f, 114.5f, 0f),
+                new Vector3(139.5f, 26f, 0f), new Vector3(122f, -48f, 0f),
+                new Vector3(48f, -74.5f, 0f), new Vector3(-33f, -32f, 0f)
+            };
+            for (int i = 0; i < safetySpots.Length; i++)
+            {
+                Vector3 pos = safetySpots[i];
+                if (GetDistanceToPolyline(pos, spline) < 9.0f) continue;
+                Sprite prop = (i % 2 == 0 && tireSprite != null) ? tireSprite : barrierSprite;
+                if (prop == null) continue;
+                GameObject pObj = new GameObject($"City_SafetyBarrier_{i + 1:02}");
+                pObj.transform.SetParent(cityRoot.transform, false);
+                pObj.transform.position = pos;
+                var sr = pObj.AddComponent<SpriteRenderer>();
+                sr.sprite = prop;
+                sr.sortingOrder = 7;
+                pObj.transform.localScale = new Vector3(2.3f, 2.3f, 1f);
+            }
+        }
+
+        private static void BuildIndustrialComplexScenery(Transform parent, Vector3[] spline)
+        {
+            GameObject indRoot = new GameObject("IndustrialComplex_Scenery");
+            indRoot.transform.SetParent(parent, false);
+
+            Sprite warehouseSprite = LoadSpriteSafe($"{SPRITES_DIR}/Track_IndustrialWarehouse.png");
+            Sprite drumSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_OilDrum");
+            Sprite barrierSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_RoadBarrier");
+            Sprite coneSprite = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Misc_props", "Prop_TrafficCone");
+
+            // 1. Nhà xưởng công nghiệp (Factory Warehouses) sạch sẽ đúng chủ đề
+            Vector3[] warehouseSpots = new Vector3[]
+            {
+                new Vector3(44f, 40f, 0f),
+                new Vector3(44f, -32f, 0f),
+                new Vector3(-28f, 62f, 0f),
+                new Vector3(124f, -20f, 0f)
+            };
+            float[] warehouseRots = new float[] { 0f, 0f, 90f, 90f };
+            for (int i = 0; i < warehouseSpots.Length; i++)
+            {
+                SpawnSafeStructure(indRoot.transform, $"Industrial_Warehouse_{i + 1:02}", warehouseSprite, warehouseSpots[i], new Vector2(22f, 12f), warehouseRots[i], spline, 18f, 6);
+            }
+
+            // 2. Cụm thùng phuy hóa chất bên lề an toàn (>= 10m cách tim đường)
+            if (drumSprite != null)
+            {
+                Vector3[] dSpots = new Vector3[]
+                {
+                    new Vector3(18f, 66f, 0f), new Vector3(21f, 66f, 0f),
+                    new Vector3(112f, 44f, 0f), new Vector3(112f, 40f, 0f),
+                    new Vector3(98f, -46f, 0f), new Vector3(-22f, -68f, 0f)
+                };
+                for (int i = 0; i < dSpots.Length; i++)
+                {
+                    Vector3 spot = dSpots[i];
+                    if (GetDistanceToPolyline(spot, spline) < 9.8f) continue;
+                    GameObject dObj = new GameObject($"Industrial_OilDrum_{i + 1:02}");
+                    dObj.transform.SetParent(indRoot.transform, false);
+                    dObj.transform.position = spot;
+                    var sr = dObj.AddComponent<SpriteRenderer>();
+                    sr.sprite = drumSprite;
+                    sr.sortingOrder = 8;
+                    dObj.transform.localScale = new Vector3(2.3f, 2.3f, 1f);
+                    var cc = dObj.AddComponent<CircleCollider2D>();
+                    cc.radius = 0.45f;
+                }
+            }
+
+            // 3. Rào chắn bê tông & Chóp nón cảnh báo ở các góc cua công trường
+            Vector3[] hazardProps = new Vector3[]
+            {
+                new Vector3(45f, 100f, 0f), new Vector3(68f, 100f, 0f),
+                new Vector3(110f, 64f, 0f), new Vector3(110f, 18f, 0f),
+                new Vector3(58f, -80f, 0f), new Vector3(24f, -80f, 0f),
+                new Vector3(-34f, -34f, 0f)
+            };
+            for (int i = 0; i < hazardProps.Length; i++)
+            {
+                Vector3 spot = hazardProps[i];
+                if (GetDistanceToPolyline(spot, spline) < 9.2f) continue;
+                Sprite sp = (i % 2 == 0 && barrierSprite != null) ? barrierSprite : coneSprite;
+                if (sp == null) continue;
+                GameObject pObj = new GameObject($"Industrial_SafetyProp_{i + 1:02}");
+                pObj.transform.SetParent(indRoot.transform, false);
+                pObj.transform.position = spot;
+                var sr = pObj.AddComponent<SpriteRenderer>();
+                sr.sprite = sp;
+                sr.sortingOrder = 7;
+                pObj.transform.localScale = new Vector3(2.2f, 2.2f, 1f);
+            }
+        }
+
+        private static void CreateTrackRoadVisuals(
+            Transform parent,
+            Vector3[] smoothSpline,
+            Color roadColor,
+            Color curbColor,
+            TrackVisualTheme theme)
+        {
+            if (smoothSpline == null || smoothSpline.Length == 0) return;
 
             Shader srpShader = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default");
             if (srpShader == null) srpShader = Shader.Find("Sprites/Default");
 
-            // 0. Thảm nền sân (Backdrop)
-            Sprite bgSprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_GrassBackdrop.png");
+            // 0. Thảm nền sân lặp Tiled sắc nét theo chủ đề từng map (không kéo dãn pixel mờ)
+            string bgPath = theme == TrackVisualTheme.IndustrialComplex
+                ? $"{SPRITES_DIR}/Track_IndustrialConcrete.png"
+                : $"{SPRITES_DIR}/Track_CityPlaza.png";
+            Sprite bgSprite = LoadSpriteSafe(bgPath) ?? LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_GrassBackdrop.png");
             if (bgSprite != null)
             {
                 GameObject bgObj = new GameObject("Background_Backdrop");
                 bgObj.transform.SetParent(parent, false);
                 bgObj.transform.position = new Vector3(50f, 20f, 1f);
-                bgObj.transform.localScale = new Vector3(260f, 250f, 1f);
+                bgObj.transform.localScale = Vector3.one;
                 var bgSr = bgObj.AddComponent<SpriteRenderer>();
                 bgSr.sprite = bgSprite;
+                bgSr.drawMode = SpriteDrawMode.Tiled;
+                bgSr.tileMode = SpriteTileMode.Continuous;
+                bgSr.size = new Vector2(360f, 340f);
                 bgSr.sortingOrder = -30;
-                bgSr.color = new Color(0.55f, 0.72f, 0.58f, 1f);
+                bgSr.color = Color.white;
             }
 
-            // 1. Lề đường phụ (Outer Run-off Shoulder - Width 18.8f, SortingOrder = -14)
-            Color shoulderColor = Color.Lerp(roadColor, new Color(0.75f, 0.68f, 0.52f, 1f), 0.45f);
+            // 1. Lề đường phụ (Run-off Shoulder - Width 18.8f, SortingOrder = -22)
+            Color shoulderColor = theme == TrackVisualTheme.IndustrialComplex
+                ? new Color(0.42f, 0.34f, 0.24f, 1f)
+                : new Color(0.32f, 0.35f, 0.40f, 1f);
             Material shoulderMat = new Material(srpShader) { color = shoulderColor };
             GameObject shoulderObj = new GameObject("Racetrack_Shoulder");
             shoulderObj.transform.SetParent(parent, false);
             LineRenderer slr = shoulderObj.AddComponent<LineRenderer>();
             slr.useWorldSpace = true;
             slr.loop = true;
-            slr.numCornerVertices = 6;
-            slr.numCapVertices = 6;
+            slr.numCornerVertices = 8;
+            slr.numCapVertices = 8;
             slr.startWidth = 18.8f;
             slr.endWidth = 18.8f;
-            slr.sortingOrder = -14;
+            slr.sortingOrder = -22;
             slr.material = shoulderMat;
             slr.startColor = shoulderColor;
             slr.endColor = shoulderColor;
             slr.positionCount = smoothSpline.Length;
             for (int i = 0; i < smoothSpline.Length; i++) slr.SetPosition(i, smoothSpline[i] + new Vector3(0, 0, 0.05f));
 
-            // 2. Gờ giảm tốc Curbs sọc thể thao (Width 15.8f, SortingOrder = -11)
-            Color curbTint = Color.Lerp(Color.white, curbColor, 0.25f);
-            Material curbMat = new Material(srpShader);
-            Texture2D curbTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_CurbStriped.png");
-            if (curbTex != null) curbMat.mainTexture = curbTex;
-            curbMat.color = curbTint;
+            // 2. Hai dải Gờ Curb dọc mép ngoài & mép trong (-17: nằm gọn dưới Asphalt -15 để không lem lên mặt đường!)
+            string curbTexPath = theme == TrackVisualTheme.IndustrialComplex
+                ? $"{SPRITES_DIR}/Track_HazardCurb.png"
+                : $"{SPRITES_DIR}/Track_UrbanCurb.png";
+            Texture2D curbTex = AssetDatabase.LoadAssetAtPath<Texture2D>(curbTexPath)
+                ?? AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_CurbStriped.png");
+            CreateParallelCurbLine(parent, smoothSpline, 7.25f, curbTex, curbColor, srpShader, "Racetrack_Curb_Outer");
+            CreateParallelCurbLine(parent, smoothSpline, -7.25f, curbTex, curbColor, srpShader, "Racetrack_Curb_Inner");
 
-            GameObject curbObj = new GameObject("Racetrack_Curbs");
-            curbObj.transform.SetParent(parent, false);
-            LineRenderer clr = curbObj.AddComponent<LineRenderer>();
-            clr.useWorldSpace = true;
-            clr.loop = true;
-            clr.numCornerVertices = 6;
-            clr.numCapVertices = 6;
-            clr.startWidth = 15.8f;
-            clr.endWidth = 15.8f;
-            clr.sortingOrder = -11;
-            clr.material = curbMat;
-            clr.textureMode = LineTextureMode.Tile;
-            clr.startColor = curbTint;
-            clr.endColor = curbTint;
-            clr.positionCount = smoothSpline.Length;
-            for (int i = 0; i < smoothSpline.Length; i++) clr.SetPosition(i, smoothSpline[i] + new Vector3(0, 0, 0.04f));
-
-            // 3. Mặt đường nhựa Asphalt hạt mịn (Width 13.4f, SortingOrder = -9)
-            Color roadTint = new Color(0.95f, 0.96f, 0.98f, 1f);
+            // 3. Mặt đường nhựa Asphalt hạt mịn (Width 13.6f, SortingOrder = -15)
+            Color roadTint = theme == TrackVisualTheme.IndustrialComplex
+                ? new Color(0.92f, 0.90f, 0.86f, 1f)
+                : new Color(0.95f, 0.96f, 0.99f, 1f);
             Material roadMat = new Material(srpShader);
-            Texture2D roadTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_AsphaltTile.png");
-            if (roadTex != null) roadMat.mainTexture = roadTex;
+            Texture2D roadTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_AsphaltTile.png")
+                ?? AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/Track_Asphalt.png");
+            if (roadTex != null)
+            {
+                roadMat.mainTexture = roadTex;
+                roadMat.mainTextureScale = new Vector2(2.2f, 2.2f);
+            }
             roadMat.color = roadTint;
 
             GameObject roadObj = new GameObject("Racetrack_Asphalt");
@@ -1913,28 +2460,30 @@ namespace Worlzz.Editor
             LineRenderer rlr = roadObj.AddComponent<LineRenderer>();
             rlr.useWorldSpace = true;
             rlr.loop = true;
-            rlr.numCornerVertices = 6;
-            rlr.numCapVertices = 6;
-            rlr.startWidth = 13.4f;
-            rlr.endWidth = 13.4f;
-            rlr.sortingOrder = -9;
+            rlr.numCornerVertices = 8;
+            rlr.numCapVertices = 8;
+            rlr.startWidth = 13.6f;
+            rlr.endWidth = 13.6f;
+            rlr.sortingOrder = -15;
             rlr.material = roadMat;
             rlr.textureMode = LineTextureMode.Tile;
             rlr.startColor = roadTint;
             rlr.endColor = roadTint;
             rlr.positionCount = smoothSpline.Length;
-            for (int i = 0; i < smoothSpline.Length; i++) rlr.SetPosition(i, smoothSpline[i] + new Vector3(0, 0, 0.02f));
+            for (int i = 0; i < smoothSpline.Length; i++) rlr.SetPosition(i, smoothSpline[i] + new Vector3(0, 0, 0.03f));
 
-            // 4. Vạch kẻ mép đường trắng 2 bên (White Edge Lines)
-            CreateSmoothEdgeLine(parent, smoothSpline, 6.1f, srpShader, "Road_Edge_Outer");
-            CreateSmoothEdgeLine(parent, smoothSpline, -6.1f, srpShader, "Road_Edge_Inner");
+            // 4. Vạch kẻ mép đường trắng 2 bên sắc nét (SortingOrder = -12)
+            CreateSmoothEdgeLine(parent, smoothSpline, 6.45f, srpShader, "Road_Edge_Outer");
+            CreateSmoothEdgeLine(parent, smoothSpline, -6.45f, srpShader, "Road_Edge_Inner");
 
-            // 5. Vạch tim đường đứt đoạn (Center Marking Line, SortingOrder = -7)
+            // 5. Vạch tim đường đứt đoạn chuẩn tỉ lệ (SortingOrder = -11)
             Material centerMat = new Material(srpShader);
             Texture2D dashTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SPRITES_DIR}/GrandPrix_RoadDashed.png");
             if (dashTex != null) centerMat.mainTexture = dashTex;
-            Color yellowMarking = new Color(1f, 0.90f, 0.28f, 0.95f);
-            centerMat.color = yellowMarking;
+            Color centerMarking = theme == TrackVisualTheme.IndustrialComplex
+                ? new Color(1f, 0.84f, 0.20f, 0.92f)
+                : new Color(0.98f, 0.94f, 0.55f, 0.92f);
+            centerMat.color = centerMarking;
 
             GameObject centerObj = new GameObject("Racetrack_CenterLine");
             centerObj.transform.SetParent(parent, false);
@@ -1943,21 +2492,59 @@ namespace Worlzz.Editor
             cnlr.loop = true;
             cnlr.numCornerVertices = 4;
             cnlr.numCapVertices = 4;
-            cnlr.startWidth = 0.55f;
-            cnlr.endWidth = 0.55f;
-            cnlr.sortingOrder = -7;
+            cnlr.startWidth = 0.38f;
+            cnlr.endWidth = 0.38f;
+            cnlr.sortingOrder = -11;
             cnlr.material = centerMat;
             cnlr.textureMode = LineTextureMode.Tile;
-            cnlr.startColor = yellowMarking;
-            cnlr.endColor = yellowMarking;
+            cnlr.startColor = centerMarking;
+            cnlr.endColor = centerMarking;
             cnlr.positionCount = smoothSpline.Length;
-            for (int i = 0; i < smoothSpline.Length; i++) cnlr.SetPosition(i, smoothSpline[i]);
+            for (int i = 0; i < smoothSpline.Length; i++) cnlr.SetPosition(i, smoothSpline[i] + new Vector3(0, 0, 0.01f));
 
-            // 6. Đặt 6 Dải Tăng Tốc Zing Speed (SpeedBoostPad) dọc đường đua
+            // 6. Đặt Dải Tăng Tốc Zing Speed (SpeedBoostPad) dọc đường đua
             GrandPrixTrackBuilder.CreateGrandPrixBoostPads(parent, smoothSpline);
 
-            // 7. Đặt Mũi tên chỉ hướng trên mặt đường & Biển báo Chevron góc cua & Đèn đường
+            // 7. Đặt Mũi tên chỉ hướng trên mặt đường & Biển báo Chevron góc cua (không đẻ cây rừng lạc quẻ)
             DecorateTrackWithMarkingsAndProps(parent, smoothSpline);
+        }
+
+        private static void CreateParallelCurbLine(
+            Transform parent,
+            Vector3[] spline,
+            float offsetDist,
+            Texture2D curbTex,
+            Color curbColor,
+            Shader shader,
+            string name)
+        {
+            Color curbTint = Color.Lerp(Color.white, curbColor, 0.15f);
+            Material curbMat = new Material(shader);
+            if (curbTex != null) curbMat.mainTexture = curbTex;
+            curbMat.color = curbTint;
+
+            GameObject curbObj = new GameObject(name);
+            curbObj.transform.SetParent(parent, false);
+            LineRenderer clr = curbObj.AddComponent<LineRenderer>();
+            clr.useWorldSpace = true;
+            clr.loop = true;
+            clr.numCornerVertices = 6;
+            clr.numCapVertices = 6;
+            clr.startWidth = 2.2f;
+            clr.endWidth = 2.2f;
+            clr.sortingOrder = -17;
+            clr.material = curbMat;
+            clr.textureMode = LineTextureMode.Tile;
+            clr.startColor = curbTint;
+            clr.endColor = curbTint;
+            clr.positionCount = spline.Length;
+
+            int n = spline.Length;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 normal = ComputeSmoothedNormal(spline, i);
+                clr.SetPosition(i, spline[i] + normal * offsetDist + new Vector3(0, 0, 0.04f));
+            }
         }
 
         private static void CreateSmoothEdgeLine(Transform parent, Vector3[] spline, float offsetDist, Shader shader, string name)
@@ -1967,23 +2554,20 @@ namespace Worlzz.Editor
             var elr = edgeObj.AddComponent<LineRenderer>();
             elr.useWorldSpace = true;
             elr.loop = true;
-            elr.numCornerVertices = 4;
-            elr.numCapVertices = 4;
-            elr.startWidth = 0.32f;
-            elr.endWidth = 0.32f;
-            elr.sortingOrder = -8;
-            Material lineMat = new Material(shader) { color = new Color(0.95f, 0.95f, 0.95f, 0.9f) };
+            elr.numCornerVertices = 6;
+            elr.numCapVertices = 6;
+            elr.startWidth = 0.28f;
+            elr.endWidth = 0.28f;
+            elr.sortingOrder = -12;
+            Material lineMat = new Material(shader) { color = new Color(0.95f, 0.96f, 0.98f, 0.90f) };
             elr.material = lineMat;
             elr.positionCount = spline.Length;
 
             int n = spline.Length;
             for (int i = 0; i < n; i++)
             {
-                Vector3 pPrev = spline[(i - 1 + n) % n];
-                Vector3 pNext = spline[(i + 1) % n];
-                Vector3 forward = (pNext - pPrev).normalized;
-                Vector3 normal = new Vector3(-forward.y, forward.x, 0f);
-                elr.SetPosition(i, spline[i] + normal * offsetDist + new Vector3(0, 0, 0.01f));
+                Vector3 normal = ComputeSmoothedNormal(spline, i);
+                elr.SetPosition(i, spline[i] + normal * offsetDist + new Vector3(0, 0, 0.02f));
             }
         }
 
@@ -1997,95 +2581,70 @@ namespace Worlzz.Editor
             Sprite arrowStraight = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Road_markings", "Marking_ArrowStraight");
             Sprite arrowTurn = GrandPrixTrackBuilder.GetMiniPixelSprite("Props/Road_markings", "Marking_ArrowTurn");
             Sprite chevronSprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_ChevronSign.png");
-            Sprite treeSprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_Tree.png");
-            Sprite pitBuildingSprite = LoadSpriteSafe($"{SPRITES_DIR}/GrandPrix_RedSmallBuilding.png");
 
             int n = spline.Length;
-            for (int i = 0; i < n; i += 4)
+            float accumDist = 16f;
+            float lastChevronDist = 18f;
+            for (int i = 1; i < n; i++)
             {
-                Vector3 pPrev = spline[(i - 1 + n) % n];
-                Vector3 pNext = spline[(i + 1) % n];
+                float step = Vector3.Distance(spline[i - 1], spline[i]);
+                accumDist += step;
+                lastChevronDist += step;
+
+                Vector3 pPrev = spline[(i - 4 + n) % n];
+                Vector3 pNext = spline[(i + 4) % n];
                 Vector3 fwd = (pNext - pPrev).normalized;
-                Vector3 normal = new Vector3(-fwd.y, fwd.x, 0f);
+                Vector3 normal = ComputeSmoothedNormal(spline, i);
                 float angleDeg = Mathf.Atan2(fwd.y, fwd.x) * Mathf.Rad2Deg;
                 float rotZ = angleDeg - 90f;
 
-                Vector3 pAhead = spline[(i + 4) % n];
+                Vector3 pAhead = spline[(i + 9) % n];
                 Vector3 fwdAhead = (pAhead - spline[i]).normalized;
                 float crossZ = fwd.x * fwdAhead.y - fwd.y * fwdAhead.x;
 
-                // Mũi tên chỉ hướng trên mặt đường
-                if (Mathf.Abs(crossZ) > 0.18f && arrowTurn != null)
+                // Biển báo Chevron đặt lề ngoài các góc cua gắt (cách nhau >= 14m, cách tim đường >= 10.2m)
+                if (Mathf.Abs(crossZ) > 0.22f && chevronSprite != null && lastChevronDist >= 14f)
                 {
-                    GameObject arr = new GameObject($"RoadArrow_Turn_{i:D2}");
+                    Vector3 signPos = spline[i] + (crossZ > 0 ? -normal : normal) * 10.6f;
+                    if (GetDistanceToPolyline(signPos, spline) >= 9.8f)
+                    {
+                        lastChevronDist = 0f;
+                        GameObject sign = new GameObject($"ChevronSign_{i:D3}");
+                        sign.transform.SetParent(decoRoot.transform, false);
+                        sign.transform.position = signPos;
+                        sign.transform.rotation = Quaternion.Euler(0, 0, angleDeg);
+                        sign.transform.localScale = new Vector3(2.3f, 2.3f, 1f);
+                        var ssr = sign.AddComponent<SpriteRenderer>();
+                        ssr.sprite = chevronSprite;
+                        ssr.sortingOrder = 5;
+                    }
+                }
+
+                // Mũi tên chỉ hướng gọn gàng cách mỗi ~24m dọc tim đường (tránh trùng vạch xuất phát)
+                if (accumDist < 24f || i < 8 || i > n - 8) continue;
+                accumDist = 0f;
+
+                if (Mathf.Abs(crossZ) > 0.16f && arrowTurn != null)
+                {
+                    GameObject arr = new GameObject($"RoadArrow_Turn_{i:D3}");
                     arr.transform.SetParent(decoRoot.transform, false);
                     arr.transform.position = spline[i] + new Vector3(0, 0, -0.01f);
                     arr.transform.rotation = Quaternion.Euler(0, 0, rotZ);
                     arr.transform.localScale = new Vector3(crossZ > 0 ? -2.2f : 2.2f, 2.2f, 1f);
                     var sr = arr.AddComponent<SpriteRenderer>();
                     sr.sprite = arrowTurn;
-                    sr.sortingOrder = -7;
-
-                    // Biển báo Chevron bên lề ngoài khúc cua (cách tim đường 10.8m an toàn)
-                    if (chevronSprite != null)
-                    {
-                        Vector3 signPos = spline[i] + (crossZ > 0 ? -normal : normal) * 10.8f;
-                        if (GetDistanceToPolyline(signPos, spline) >= 9.8f)
-                        {
-                            GameObject sign = new GameObject($"ChevronSign_{i:D2}");
-                            sign.transform.SetParent(decoRoot.transform, false);
-                            sign.transform.position = signPos;
-                            sign.transform.rotation = Quaternion.Euler(0, 0, angleDeg);
-                            sign.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
-                            var ssr = sign.AddComponent<SpriteRenderer>();
-                            ssr.sprite = chevronSprite;
-                            ssr.sortingOrder = 5;
-                        }
-                    }
+                    sr.sortingOrder = -10;
                 }
-                else if (arrowStraight != null && i % 8 == 0)
+                else if (arrowStraight != null)
                 {
-                    GameObject arr = new GameObject($"RoadArrow_Straight_{i:D2}");
+                    GameObject arr = new GameObject($"RoadArrow_Straight_{i:D3}");
                     arr.transform.SetParent(decoRoot.transform, false);
                     arr.transform.position = spline[i] + new Vector3(0, 0, -0.01f);
                     arr.transform.rotation = Quaternion.Euler(0, 0, rotZ);
-                    arr.transform.localScale = new Vector3(2.1f, 2.1f, 1f);
+                    arr.transform.localScale = new Vector3(2.0f, 2.0f, 1f);
                     var sr = arr.AddComponent<SpriteRenderer>();
                     sr.sprite = arrowStraight;
-                    sr.sortingOrder = -7;
-                }
-
-                // Cây xanh ven đường (cách tim đường 14.5m an toàn)
-                if (i % 8 == 0 && treeSprite != null)
-                {
-                    Vector3 treePos = spline[i] - normal * 14.5f;
-                    if (GetDistanceToPolyline(treePos, spline) >= 13.0f)
-                    {
-                        GameObject tObj = new GameObject($"Roadside_Tree_{i:D2}");
-                        tObj.transform.SetParent(decoRoot.transform, false);
-                        tObj.transform.position = treePos;
-                        tObj.transform.localScale = new Vector3(0.42f, 0.42f, 1f);
-                        var tsr = tObj.AddComponent<SpriteRenderer>();
-                        tsr.sprite = treeSprite;
-                        tsr.sortingOrder = 9;
-                    }
-                }
-            }
-
-            // Đặt Tòa nhà Điều hành Pit Stop bên cạnh đường xuất phát (X = -18, Y = 18 - an toàn ngoài đường đua)
-            if (pitBuildingSprite != null)
-            {
-                Vector3 pitPos = new Vector3(-18f, 18f, 0f);
-                if (GetDistanceToPolyline(pitPos, spline) >= 12.5f)
-                {
-                    GameObject pitObj = new GameObject("PitStop_ControlBuilding");
-                    pitObj.transform.SetParent(decoRoot.transform, false);
-                    pitObj.transform.position = pitPos;
-                    pitObj.transform.rotation = Quaternion.Euler(0, 0, 90f);
-                    pitObj.transform.localScale = Vector3.one;
-                    var gsr = pitObj.AddComponent<SpriteRenderer>();
-                    gsr.sprite = pitBuildingSprite;
-                    gsr.sortingOrder = 6;
+                    sr.sortingOrder = -10;
                 }
             }
         }
@@ -2124,290 +2683,143 @@ namespace Worlzz.Editor
 
         private static TMP_InputField CreateTMPInputField(Transform parent, string name, string placeholderText, Vector2 pos, Vector2 size)
         {
-            GameObject root = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(TMP_InputField));
-            root.transform.SetParent(parent, false);
-            RectTransform rootRt = root.GetComponent<RectTransform>();
-            rootRt.sizeDelta = size;
-            rootRt.anchoredPosition = pos;
-
-            Image rootImg = root.GetComponent<Image>();
-            rootImg.color = new Color(0.06f, 0.1f, 0.18f, 0.95f);
-
-            TMP_InputField inputField = root.GetComponent<TMP_InputField>();
-
-            GameObject textArea = new GameObject("Text Area", typeof(RectTransform), typeof(RectMask2D));
-            textArea.transform.SetParent(root.transform, false);
-            RectTransform taRt = textArea.GetComponent<RectTransform>();
-            taRt.anchorMin = Vector2.zero;
-            taRt.anchorMax = Vector2.one;
-            taRt.sizeDelta = new Vector2(-20, -10);
-
-            GameObject placeholder = new GameObject("Placeholder", typeof(RectTransform), typeof(TextMeshProUGUI));
-            placeholder.transform.SetParent(textArea.transform, false);
-            RectTransform phRt = placeholder.GetComponent<RectTransform>();
-            phRt.anchorMin = Vector2.zero;
-            phRt.anchorMax = Vector2.one;
-            phRt.sizeDelta = Vector2.zero;
-            TextMeshProUGUI phText = placeholder.GetComponent<TextMeshProUGUI>();
-            phText.text = placeholderText;
-            phText.fontSize = 18;
-            phText.color = new Color(0.5f, 0.65f, 0.8f, 0.6f);
-            phText.alignment = TextAlignmentOptions.Center;
-
-            GameObject text = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
-            text.transform.SetParent(textArea.transform, false);
-            RectTransform textRt = text.GetComponent<RectTransform>();
-            textRt.anchorMin = Vector2.zero;
-            textRt.anchorMax = Vector2.one;
-            textRt.sizeDelta = Vector2.zero;
-            TextMeshProUGUI textComp = text.GetComponent<TextMeshProUGUI>();
-            textComp.fontSize = 20;
-            textComp.fontStyle = FontStyles.Bold;
-            textComp.color = new Color(1f, 0.95f, 0.2f, 1f);
-            textComp.alignment = TextAlignmentOptions.Center;
-
-            inputField.textViewport = taRt;
-            inputField.textComponent = textComp;
-            inputField.placeholder = phText;
-
-            return inputField;
+            return ModernUITheme.CreateModernInputField(parent, name, placeholderText, pos, size, ModernUITheme.ResolveFont(parent));
         }
 
         private static Slider CreateUISlider(Transform parent, string name, Vector2 pos, Vector2 size, Color fillColor)
         {
-            GameObject sliderObj = new GameObject(name, typeof(RectTransform), typeof(Slider));
-            sliderObj.transform.SetParent(parent, false);
-            RectTransform rt = sliderObj.GetComponent<RectTransform>();
-            rt.sizeDelta = size;
-            rt.anchoredPosition = pos;
-            Slider slider = sliderObj.GetComponent<Slider>();
-
-            // Background
-            GameObject bgObj = new GameObject("Background", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            bgObj.transform.SetParent(sliderObj.transform, false);
-            RectTransform bgRt = bgObj.GetComponent<RectTransform>();
-            bgRt.anchorMin = Vector2.zero;
-            bgRt.anchorMax = Vector2.one;
-            bgRt.sizeDelta = Vector2.zero;
-            Image bgImg = bgObj.GetComponent<Image>();
-            bgImg.color = new Color(0.12f, 0.14f, 0.2f, 0.85f);
-
-            // Fill Area
-            GameObject fillArea = new GameObject("Fill Area", typeof(RectTransform));
-            fillArea.transform.SetParent(sliderObj.transform, false);
-            RectTransform faRt = fillArea.GetComponent<RectTransform>();
-            faRt.anchorMin = Vector2.zero;
-            faRt.anchorMax = Vector2.one;
-            faRt.sizeDelta = Vector2.zero;
-
-            // Fill
-            GameObject fillObj = new GameObject("Fill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            fillObj.transform.SetParent(fillArea.transform, false);
-            RectTransform fillRt = fillObj.GetComponent<RectTransform>();
-            fillRt.anchorMin = Vector2.zero;
-            fillRt.anchorMax = Vector2.one;
-            fillRt.sizeDelta = Vector2.zero;
-            Image fillImg = fillObj.GetComponent<Image>();
-            fillImg.color = fillColor;
-
-            slider.fillRect = fillRt;
-            slider.targetGraphic = fillImg;
-            slider.direction = Slider.Direction.LeftToRight;
-            slider.minValue = 0f;
-            slider.maxValue = 1f;
-            slider.value = 1f;
-
-            return slider;
+            return ModernUITheme.CreateModernSlider(parent, name, pos, size, fillColor, true);
         }
 
         private static Toggle CreateUIToggle(Transform parent, string name, string labelText, Vector2 pos, Vector2 size)
         {
-            GameObject toggleObj = new GameObject(name, typeof(RectTransform), typeof(Toggle));
-            toggleObj.transform.SetParent(parent, false);
-            RectTransform rt = toggleObj.GetComponent<RectTransform>();
-            rt.sizeDelta = size;
-            rt.anchoredPosition = pos;
-            Toggle toggle = toggleObj.GetComponent<Toggle>();
-
-            // Checkbox Box
-            GameObject boxObj = new GameObject("Background", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            boxObj.transform.SetParent(toggleObj.transform, false);
-            RectTransform boxRt = boxObj.GetComponent<RectTransform>();
-            boxRt.anchorMin = new Vector2(0f, 0.5f);
-            boxRt.anchorMax = new Vector2(0f, 0.5f);
-            boxRt.pivot = new Vector2(0f, 0.5f);
-            boxRt.anchoredPosition = new Vector2(0f, 0f);
-            boxRt.sizeDelta = new Vector2(28f, 28f);
-            Image boxImg = boxObj.GetComponent<Image>();
-            boxImg.color = new Color(0.15f, 0.2f, 0.3f, 1f);
-
-            // Checkmark
-            GameObject checkObj = new GameObject("Checkmark", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            checkObj.transform.SetParent(boxObj.transform, false);
-            RectTransform checkRt = checkObj.GetComponent<RectTransform>();
-            checkRt.anchorMin = new Vector2(0.2f, 0.2f);
-            checkRt.anchorMax = new Vector2(0.8f, 0.8f);
-            checkRt.sizeDelta = Vector2.zero;
-            Image checkImg = checkObj.GetComponent<Image>();
-            checkImg.color = new Color(0.2f, 0.9f, 1f, 1f);
-
-            toggle.targetGraphic = boxImg;
-            toggle.graphic = checkImg;
-            toggle.isOn = true;
-
-            // Label
-            TextMeshProUGUI label = CreateTMPText(toggleObj.transform, "Label", labelText, new Vector2(size.x - 40f, 32f), 18f, Color.white, TextAlignmentOptions.Left);
-            RectTransform lblRt = label.GetComponent<RectTransform>();
-            lblRt.anchorMin = new Vector2(0f, 0.5f);
-            lblRt.anchorMax = new Vector2(0f, 0.5f);
-            lblRt.pivot = new Vector2(0f, 0.5f);
-            lblRt.anchoredPosition = new Vector2(40f, 0f);
-
-            return toggle;
+            return ModernUITheme.CreateModernCheckbox(parent, name, labelText, pos, size, ModernUITheme.ResolveFont(parent));
         }
 
         private static TMP_Dropdown CreateUIDropdown(Transform parent, string name, Vector2 pos, Vector2 size)
         {
-            GameObject dropObj = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(TMP_Dropdown));
-            dropObj.transform.SetParent(parent, false);
-            RectTransform rt = dropObj.GetComponent<RectTransform>();
-            rt.sizeDelta = size;
-            rt.anchoredPosition = pos;
-
-            Image img = dropObj.GetComponent<Image>();
-            img.color = new Color(0.15f, 0.18f, 0.26f, 1f);
-
-            TMP_Dropdown dd = dropObj.GetComponent<TMP_Dropdown>();
-
-            // Label
-            GameObject labelObj = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            labelObj.transform.SetParent(dropObj.transform, false);
-            RectTransform lblRt = labelObj.GetComponent<RectTransform>();
-            lblRt.anchorMin = Vector2.zero;
-            lblRt.anchorMax = Vector2.one;
-            lblRt.sizeDelta = new Vector2(-20, 0);
-            TextMeshProUGUI label = labelObj.GetComponent<TextMeshProUGUI>();
-            label.text = "Tùy chọn";
-            label.fontSize = 18f;
-            label.color = Color.white;
-            label.alignment = TextAlignmentOptions.MidlineLeft;
-            dd.captionText = label;
-
-            return dd;
+            return ModernUITheme.CreateModernDropdown(parent, name, pos, size, "1920 x 1080", ModernUITheme.ResolveFont(parent));
         }
 
         private static void CreateSettingsPanelUI(Transform canvasTransform, SettingsMenuUI settingsUI)
         {
             if (settingsUI == null) return;
+            TMP_FontAsset font = ModernUITheme.ResolveFont(canvasTransform);
 
-            // Root Modal Backdrop (Che toàn màn hình, làm mờ showroom car và main menu)
-            GameObject panelObj = new GameObject("SettingsModalPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            panelObj.transform.SetParent(canvasTransform, false);
-            RectTransform pRt = panelObj.GetComponent<RectTransform>();
-            pRt.anchorMin = Vector2.zero;
-            pRt.anchorMax = Vector2.one;
-            pRt.offsetMin = Vector2.zero;
-            pRt.offsetMax = Vector2.zero;
-            Image pImg = panelObj.GetComponent<Image>();
-            pImg.color = new Color(0.02f, 0.04f, 0.08f, 0.92f); // Scrim tối che background
+            // Root Modal Backdrop
+            GameObject panelObj = ModernUITheme.CreateFullScreenScrim(canvasTransform, "SettingsModalPanel", 0.90f);
 
-            // Khung cửa sổ chính giữa màn hình (Dialog Window)
+            // Khung cửa sổ chính giữa màn hình (Glass Dialog Window)
             GameObject dialogObj = new GameObject("DialogWindow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             dialogObj.transform.SetParent(panelObj.transform, false);
             RectTransform dRt = dialogObj.GetComponent<RectTransform>();
-            dRt.sizeDelta = new Vector2(900, 620);
+            dRt.sizeDelta = new Vector2(920, 640);
             dRt.anchoredPosition = Vector2.zero;
-            Image dImg = dialogObj.GetComponent<Image>();
-            dImg.color = new Color(0.07f, 0.10f, 0.17f, 0.98f);
+            ModernUITheme.ApplyGlassCard(dialogObj, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.55f), false, true);
 
-            // Header Title
-            CreateUIText(dialogObj.transform, "SettingsTitle", "[SETTINGS] CÀI ĐẶT TRÒ CHƠI", new Vector2(0, 260), new Vector2(820, 45), 26, new Color(1f, 0.85f, 0.2f));
+            // Header Title + Accent Line
+            ModernUITheme.CreateTMP(dialogObj.transform, "SettingsTitle", "CÀI ĐẶT HỆ THỐNG (SETTINGS)", new Vector2(-20, 272), new Vector2(820, 44), 24, ModernUITheme.AccentGold, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreateAccentDivider(dialogObj.transform, "HeaderDiv", new Vector2(0, 240), new Vector2(850, 2), ModernUITheme.BorderSubtle);
 
-            // Tab Buttons Container
-            GameObject tabsContainer = new GameObject("TabsContainer", typeof(RectTransform));
+            // Segmented Pill Tab Bar Container
+            GameObject tabsContainer = new GameObject("TabsContainer", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             tabsContainer.transform.SetParent(dialogObj.transform, false);
             RectTransform tcRt = tabsContainer.GetComponent<RectTransform>();
-            tcRt.anchoredPosition = new Vector2(0, 210);
-            tcRt.sizeDelta = new Vector2(820, 48);
+            tcRt.anchoredPosition = new Vector2(0, 200);
+            tcRt.sizeDelta = new Vector2(850, 56);
+            ModernUITheme.ApplyGlassCard(tabsContainer, ModernUITheme.GlassInputBg, ModernUITheme.BorderSubtle, true, false);
 
-            GameObject btnAudio = CreateUIButton(tabsContainer.transform, "AudioTabBtn", "ÂM THANH (AUDIO)", new Vector2(-270, 0), new Vector2(260, 44), new Color(0.2f, 0.8f, 1f));
-            GameObject btnDisplay = CreateUIButton(tabsContainer.transform, "DisplayTabBtn", "ĐỒ HỌA (DISPLAY)", new Vector2(0, 0), new Vector2(260, 44), new Color(0.35f, 0.4f, 0.5f));
-            GameObject btnControls = CreateUIButton(tabsContainer.transform, "ControlsTabBtn", "ĐIỀU KHIỂN (CONTROLS)", new Vector2(270, 0), new Vector2(260, 44), new Color(0.35f, 0.4f, 0.5f));
+            GameObject btnAudio = ModernUITheme.CreateModernButton(tabsContainer.transform, "AudioTabBtn", "ÂM THANH (AUDIO)", new Vector2(-276, 0), new Vector2(272, 44), ModernUITheme.AccentCyan, font, 15f, true, true).gameObject;
+            GameObject btnDisplay = ModernUITheme.CreateModernButton(tabsContainer.transform, "DisplayTabBtn", "ĐỒ HỌA (DISPLAY)", new Vector2(0, 0), new Vector2(272, 44), ModernUITheme.AccentCyan, font, 15f, false, true).gameObject;
+            GameObject btnControls = ModernUITheme.CreateModernButton(tabsContainer.transform, "ControlsTabBtn", "ĐIỀU KHIỂN (CONTROLS)", new Vector2(276, 0), new Vector2(272, 44), ModernUITheme.AccentCyan, font, 15f, false, true).gameObject;
 
             // --- TAB 1: AUDIO PANEL ---
             GameObject audioPanel = new GameObject("AudioPanel", typeof(RectTransform));
             audioPanel.transform.SetParent(dialogObj.transform, false);
             RectTransform apRt = audioPanel.GetComponent<RectTransform>();
-            apRt.anchoredPosition = new Vector2(0, 15);
-            apRt.sizeDelta = new Vector2(820, 310);
+            apRt.anchoredPosition = new Vector2(0, -10);
+            apRt.sizeDelta = new Vector2(850, 340);
 
-            CreateUIText(audioPanel.transform, "MasterLabel", "Âm Lượng Tổng (Master)", new Vector2(-220, 90), new Vector2(300, 35), 20, Color.white, TextAnchor.MiddleLeft);
-            Slider masterSld = CreateUISlider(audioPanel.transform, "MasterSlider", new Vector2(70, 90), new Vector2(260, 24), new Color(0.2f, 0.85f, 1f));
-            TextMeshProUGUI masterVal = CreateTMPText(audioPanel.transform, "MasterValueText", "100%", new Vector2(70, 35), 18, Color.yellow);
-            masterVal.rectTransform.anchoredPosition = new Vector2(245, 90);
-
-            CreateUIText(audioPanel.transform, "MusicLabel", "Nhạc Nền (Music)", new Vector2(-220, 15), new Vector2(300, 35), 20, Color.white, TextAnchor.MiddleLeft);
-            Slider musicSld = CreateUISlider(audioPanel.transform, "MusicSlider", new Vector2(70, 15), new Vector2(260, 24), new Color(0.25f, 0.9f, 0.4f));
-            TextMeshProUGUI musicVal = CreateTMPText(audioPanel.transform, "MusicValueText", "100%", new Vector2(70, 35), 18, Color.yellow);
-            musicVal.rectTransform.anchoredPosition = new Vector2(245, 15);
-
-            CreateUIText(audioPanel.transform, "SFXLabel", "Hiệu Ứng Âm Thanh (SFX)", new Vector2(-220, -60), new Vector2(300, 35), 20, Color.white, TextAnchor.MiddleLeft);
-            Slider sfxSld = CreateUISlider(audioPanel.transform, "SFXSlider", new Vector2(70, -60), new Vector2(260, 24), new Color(1f, 0.65f, 0.15f));
-            TextMeshProUGUI sfxVal = CreateTMPText(audioPanel.transform, "SFXValueText", "100%", new Vector2(70, 35), 18, Color.yellow);
-            sfxVal.rectTransform.anchoredPosition = new Vector2(245, -60);
+            CreateSettingsAudioRow(audioPanel.transform, "MasterRow", "Âm Lượng Tổng (Master)", "MasterSlider", "MasterValueText", 95f, ModernUITheme.AccentCyan, font, out Slider masterSld, out TextMeshProUGUI masterVal);
+            CreateSettingsAudioRow(audioPanel.transform, "MusicRow", "Nhạc Nền (Music)", "MusicSlider", "MusicValueText", 0f, ModernUITheme.AccentEmerald, font, out Slider musicSld, out TextMeshProUGUI musicVal);
+            CreateSettingsAudioRow(audioPanel.transform, "SFXRow", "Hiệu Ứng Âm Thanh (SFX)", "SFXSlider", "SFXValueText", -95f, ModernUITheme.AccentOrange, font, out Slider sfxSld, out TextMeshProUGUI sfxVal);
 
             // --- TAB 2: DISPLAY PANEL ---
             GameObject displayPanel = new GameObject("DisplayPanel", typeof(RectTransform));
             displayPanel.transform.SetParent(dialogObj.transform, false);
             RectTransform dpRt = displayPanel.GetComponent<RectTransform>();
-            dpRt.anchoredPosition = new Vector2(0, 15);
-            dpRt.sizeDelta = new Vector2(820, 310);
+            dpRt.anchoredPosition = new Vector2(0, -10);
+            dpRt.sizeDelta = new Vector2(850, 340);
             displayPanel.SetActive(false);
 
-            CreateUIText(displayPanel.transform, "ResLabel", "Độ Phân Giải (Resolution)", new Vector2(-220, 90), new Vector2(300, 35), 20, Color.white, TextAnchor.MiddleLeft);
-            TMP_Dropdown resDd = CreateUIDropdown(displayPanel.transform, "ResolutionDropdown", new Vector2(120, 90), new Vector2(320, 38));
+            GameObject resRow = new GameObject("ResRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            resRow.transform.SetParent(displayPanel.transform, false);
+            resRow.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 105f);
+            resRow.GetComponent<RectTransform>().sizeDelta = new Vector2(830, 68);
+            ModernUITheme.ApplyGlassCard(resRow, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, false, false);
+            ModernUITheme.CreateTMP(resRow.transform, "ResLabel", "Độ Phân Giải (Resolution)", new Vector2(-210, 0), new Vector2(340, 36), 18, Color.white, font, TextAlignmentOptions.MidlineLeft);
+            TMP_Dropdown resDd = ModernUITheme.CreateModernDropdown(displayPanel.transform, "ResolutionDropdown", new Vector2(185, 105f), new Vector2(360, 44), "1920 x 1080", font);
 
-            Toggle fsToggle = CreateUIToggle(displayPanel.transform, "FullscreenToggle", "Toàn màn hình (Fullscreen)", new Vector2(-150, 20), new Vector2(360, 35));
-            Toggle vsyncToggle = CreateUIToggle(displayPanel.transform, "VSyncToggle", "Đồng bộ khung hình (V-Sync)", new Vector2(-150, -45), new Vector2(360, 35));
+            GameObject toggleRow = new GameObject("ToggleRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            toggleRow.transform.SetParent(displayPanel.transform, false);
+            toggleRow.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 20f);
+            toggleRow.GetComponent<RectTransform>().sizeDelta = new Vector2(830, 68);
+            ModernUITheme.ApplyGlassCard(toggleRow, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, false, false);
+            Toggle fsToggle = ModernUITheme.CreateModernCheckbox(toggleRow.transform, "FullscreenToggle", "Toàn màn hình (Fullscreen)", new Vector2(-190, 0), new Vector2(350, 38), font);
+            Toggle vsyncToggle = ModernUITheme.CreateModernCheckbox(toggleRow.transform, "VSyncToggle", "Đồng bộ khung hình (V-Sync)", new Vector2(195, 0), new Vector2(350, 38), font);
 
-            CreateUIText(displayPanel.transform, "QualityLabel", "Chất Lượng Đồ Họa", new Vector2(-220, -105), new Vector2(300, 35), 20, Color.white, TextAnchor.MiddleLeft);
-            TMP_Dropdown qualDd = CreateUIDropdown(displayPanel.transform, "QualityDropdown", new Vector2(120, -105), new Vector2(320, 38));
+            GameObject qualRow = new GameObject("QualRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            qualRow.transform.SetParent(displayPanel.transform, false);
+            qualRow.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -65f);
+            qualRow.GetComponent<RectTransform>().sizeDelta = new Vector2(830, 68);
+            ModernUITheme.ApplyGlassCard(qualRow, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, false, false);
+            ModernUITheme.CreateTMP(qualRow.transform, "QualityLabel", "Chất Lượng Đồ Họa", new Vector2(-210, 0), new Vector2(340, 36), 18, Color.white, font, TextAlignmentOptions.MidlineLeft);
+            TMP_Dropdown qualDd = ModernUITheme.CreateModernDropdown(displayPanel.transform, "QualityDropdown", new Vector2(185, -65f), new Vector2(360, 44), "High / Ultra", font);
 
             // --- TAB 3: CONTROLS PANEL ---
             GameObject controlsPanel = new GameObject("ControlsPanel", typeof(RectTransform));
             controlsPanel.transform.SetParent(dialogObj.transform, false);
             RectTransform cpRt = controlsPanel.GetComponent<RectTransform>();
-            cpRt.anchoredPosition = new Vector2(0, 15);
-            cpRt.sizeDelta = new Vector2(820, 310);
+            cpRt.anchoredPosition = new Vector2(0, -10);
+            cpRt.sizeDelta = new Vector2(850, 340);
             controlsPanel.SetActive(false);
 
-            CreateUIText(controlsPanel.transform, "ControlsGuide", 
-                "• WASD / MŨI TÊN / TAY CẦM: Lái xe & Tăng tốc / Lùi xe\n" +
-                "• SHIFT: Kéo Drift ôm cua & Tích Khí N2O 3 Cấp độ\n" +
-                "• NHẤP W-W (hoặc F): Phun Khí Đôi (Double Jet) • E / CTRL: Bung Bình N2O Đỏ\n" +
-                "• SPACE / ENTER: Quay/Dừng Roulette & Bắn Vũ Khí\n" +
-                "• C: Đổi Góc Nhìn Camera • M: Bản Đồ • ESC / P: Tạm Dừng",
-                new Vector2(0, 45), new Vector2(760, 150), 17, new Color(0.85f, 0.95f, 1f), TextAnchor.MiddleLeft);
+            GameObject guideCard = new GameObject("ControlsGuideCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            guideCard.transform.SetParent(controlsPanel.transform, false);
+            guideCard.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 42f);
+            guideCard.GetComponent<RectTransform>().sizeDelta = new Vector2(830, 210);
+            ModernUITheme.ApplyGlassCard(guideCard, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, false, false);
+
+            CreateControlsKeycapItem(guideCard.transform, "WASD / MŨI TÊN", "Lái xe, Tăng tốc & Lùi xe (Left Stick / Triggers)", -205f, 68f, ModernUITheme.AccentCyan, font);
+            CreateControlsKeycapItem(guideCard.transform, "SHIFT / X", "Kéo Drift ôm cua & Tích Khí N2O 3 Cấp độ", 205f, 68f, ModernUITheme.AccentGold, font);
+            CreateControlsKeycapItem(guideCard.transform, "W-W / F", "Phun Khí Đôi (Double Jet) khi thoát cua", -205f, 4f, ModernUITheme.AccentOrange, font);
+            CreateControlsKeycapItem(guideCard.transform, "E / CTRL / Y", "Bung Bình N2O Đỏ (CWW / WCW Overdrive)", 205f, 4f, ModernUITheme.AccentCoral, font);
+            CreateControlsKeycapItem(guideCard.transform, "SPACE / ENTER", "Quay/Dừng Roulette & Bắn Vũ Khí", -205f, -60f, ModernUITheme.AccentEmerald, font);
+            CreateControlsKeycapItem(guideCard.transform, "C • M • ESC", "Camera • Bản Đồ • Tạm Dừng Trận Đấu", 205f, -60f, ModernUITheme.AccentPurple, font);
+
+            GameObject deviceCard = new GameObject("GamepadStatusCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            deviceCard.transform.SetParent(controlsPanel.transform, false);
+            deviceCard.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -108f);
+            deviceCard.GetComponent<RectTransform>().sizeDelta = new Vector2(830, 68);
+            ModernUITheme.ApplyGlassCard(deviceCard, ModernUITheme.GlassCardBg, new Color(ModernUITheme.AccentEmerald.r, ModernUITheme.AccentEmerald.g, ModernUITheme.AccentEmerald.b, 0.50f), false, false);
 
             GameObject gpStatusObj = new GameObject("GamepadStatus", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            gpStatusObj.transform.SetParent(controlsPanel.transform, false);
+            gpStatusObj.transform.SetParent(deviceCard.transform, false);
             RectTransform gpRt = gpStatusObj.GetComponent<RectTransform>();
-            gpRt.anchoredPosition = new Vector2(-300, -90);
-            gpRt.sizeDelta = new Vector2(28, 28);
-
+            gpRt.anchoredPosition = new Vector2(-375, 0);
+            gpRt.sizeDelta = new Vector2(18, 18);
             Image gpIcon = gpStatusObj.GetComponent<Image>();
-            gpIcon.color = new Color(0.3f, 0.9f, 0.4f, 1f);
+            gpIcon.sprite = ModernUITheme.CircleSprite;
+            gpIcon.color = ModernUITheme.AccentEmerald;
 
-            TextMeshProUGUI gpTxt = CreateTMPText(controlsPanel.transform, "GamepadStatusText", "Trạng thái: Bàn phím & Chuột (Sẵn sàng)", new Vector2(500, 35), 18, Color.white, TextAlignmentOptions.Left);
-            gpTxt.rectTransform.anchoredPosition = new Vector2(-30, -90);
+            TextMeshProUGUI gpTxt = ModernUITheme.CreateTMP(deviceCard.transform, "GamepadStatusText", "Thiết bị điều khiển: Bàn phím & Chuột (Sẵn sàng)", new Vector2(15, 0), new Vector2(730, 48), 16, Color.white, font, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
 
             // --- BOTTOM BUTTONS ---
-            GameObject btnReset = CreateUIButton(dialogObj.transform, "ResetDefaultsBtn", "MẶC ĐỊNH", new Vector2(-260, -245), new Vector2(220, 46), new Color(0.45f, 0.35f, 0.25f));
-            GameObject btnApply = CreateUIButton(dialogObj.transform, "ApplyBtn", "ÁP DỤNG", new Vector2(0, -245), new Vector2(220, 46), new Color(0.18f, 0.72f, 0.35f));
-            GameObject btnClose = CreateUIButton(dialogObj.transform, "CloseBtn", "ĐÓNG", new Vector2(260, -245), new Vector2(220, 46), new Color(0.72f, 0.22f, 0.22f));
+            GameObject btnReset = ModernUITheme.CreateModernButton(dialogObj.transform, "ResetDefaultsBtn", "MẶC ĐỊNH", new Vector2(-265, -258), new Vector2(220, 48), ModernUITheme.AccentOrange, font, 16f).gameObject;
+            GameObject btnApply = ModernUITheme.CreateModernButton(dialogObj.transform, "ApplyBtn", "ÁP DỤNG", new Vector2(0, -258), new Vector2(240, 48), ModernUITheme.AccentEmerald, font, 16f, true).gameObject;
+            GameObject btnClose = ModernUITheme.CreateModernButton(dialogObj.transform, "CloseBtn", "ĐÓNG", new Vector2(265, -258), new Vector2(220, 48), ModernUITheme.AccentCoral, font, 16f).gameObject;
 
-            TextMeshProUGUI toastTxt = CreateTMPText(dialogObj.transform, "FeedbackToast", "Đã lưu cài đặt!", new Vector2(400, 35), 18, Color.yellow);
-            toastTxt.rectTransform.anchoredPosition = new Vector2(0, -190);
+            TextMeshProUGUI toastTxt = ModernUITheme.CreateTMP(dialogObj.transform, "FeedbackToast", "Đã lưu cài đặt!", new Vector2(0, -206), new Vector2(460, 34), 16, ModernUITheme.AccentGold, font);
             toastTxt.gameObject.SetActive(false);
 
             // Wire serialized fields on SettingsMenuUI
@@ -2440,6 +2852,34 @@ namespace Worlzz.Editor
             panelObj.SetActive(false);
         }
 
+        private static void CreateSettingsAudioRow(Transform parent, string rowName, string labelText, string sliderName, string valName,
+            float y, Color fillColor, TMP_FontAsset font, out Slider slider, out TextMeshProUGUI valueText)
+        {
+            GameObject row = new GameObject(rowName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            row.transform.SetParent(parent, false);
+            RectTransform rrt = row.GetComponent<RectTransform>();
+            rrt.anchoredPosition = new Vector2(0, y);
+            rrt.sizeDelta = new Vector2(830, 78);
+            ModernUITheme.ApplyGlassCard(row, ModernUITheme.GlassRowBg, ModernUITheme.BorderSubtle, false, false);
+
+            ModernUITheme.CreateTMP(row.transform, "Label", labelText, new Vector2(-225, 0), new Vector2(310, 40), 18, Color.white, font, TextAlignmentOptions.MidlineLeft);
+            slider = ModernUITheme.CreateModernSlider(row.transform, sliderName, new Vector2(105, 0), new Vector2(310, 26), fillColor, true);
+            ModernUITheme.CreatePillBadge(row.transform, "ValuePill", "100%", new Vector2(335, 0), new Vector2(92, 36), fillColor, Color.white, font, out valueText, 16f);
+            valueText.gameObject.name = valName;
+        }
+
+        private static void CreateControlsKeycapItem(Transform parent, string keyText, string actionDesc, float x, float y, Color accentColor, TMP_FontAsset font)
+        {
+            GameObject cell = new GameObject("KeyItem_" + keyText, typeof(RectTransform));
+            cell.transform.SetParent(parent, false);
+            RectTransform rt = cell.GetComponent<RectTransform>();
+            rt.anchoredPosition = new Vector2(x, y);
+            rt.sizeDelta = new Vector2(385, 52);
+
+            ModernUITheme.CreatePillBadge(cell.transform, "KeyBadge", keyText, new Vector2(-115, 0), new Vector2(142, 36), accentColor, Color.white, font, out _, 13f);
+            ModernUITheme.CreateTMP(cell.transform, "ActionText", actionDesc, new Vector2(75, 0), new Vector2(220, 46), 13, ModernUITheme.TextPrimary, font, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+        }
+
         private static void SafeSetObjectRef(SerializedObject so, string propName, UnityEngine.Object obj)
         {
             var prop = so.FindProperty(propName);
@@ -2457,111 +2897,138 @@ namespace Worlzz.Editor
             CanvasScaler scaler = hudCanvasObj.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             hudCanvasObj.AddComponent<GraphicRaycaster>();
 
             PlayerHUDController hud = raceMgrObj.GetComponent<PlayerHUDController>();
             PostRaceUI postRace = raceMgrObj.GetComponent<PostRaceUI>();
+            TMP_FontAsset font = ModernUITheme.ResolveFont(hudCanvasObj.transform);
 
-            // 1. Health Bar (Top Left)
-            GameObject hpGroup = new GameObject("HP_Group", typeof(RectTransform));
+            // 1. Health & Speed Glass Card (Top Left)
+            GameObject hpGroup = new GameObject("HP_Group", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             hpGroup.transform.SetParent(hudCanvasObj.transform, false);
             RectTransform hpgRt = hpGroup.GetComponent<RectTransform>();
             hpgRt.anchorMin = new Vector2(0f, 1f);
             hpgRt.anchorMax = new Vector2(0f, 1f);
             hpgRt.pivot = new Vector2(0f, 1f);
-            hpgRt.anchoredPosition = new Vector2(40f, -40f);
-            hpgRt.sizeDelta = new Vector2(340f, 45f);
+            hpgRt.anchoredPosition = new Vector2(28f, -24f);
+            hpgRt.sizeDelta = new Vector2(350f, 88f);
+            ModernUITheme.ApplyGlassCard(hpGroup, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.45f), false, true);
 
-            Slider hpSlider = CreateUISlider(hpGroup.transform, "HPSlider", new Vector2(170f, -22f), new Vector2(340f, 38f), new Color(0.18f, 0.85f, 0.35f));
+            Slider hpSlider = ModernUITheme.CreateModernSlider(hpGroup.transform, "HPSlider", new Vector2(175f, -30f), new Vector2(314f, 26f), ModernUITheme.AccentEmerald, false);
             Image hpFillImg = hpSlider.fillRect.GetComponent<Image>();
 
-            TextMeshProUGUI hpText = CreateTMPText(hpGroup.transform, "HPText", "100 / 100 HP", new Vector2(340f, 38f), 18f, Color.white);
-            hpText.rectTransform.anchoredPosition = new Vector2(170f, -22f);
+            TextMeshProUGUI hpText = ModernUITheme.CreateTMP(hpGroup.transform, "HPText", "100 / 100 HP", new Vector2(175f, -62f), new Vector2(310f, 24f), 14f, ModernUITheme.TextPrimary, font, TextAlignmentOptions.MidlineLeft);
 
             GameObject hpGlowObj = new GameObject("HPGlow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             hpGlowObj.transform.SetParent(hpGroup.transform, false);
             RectTransform glowRt = hpGlowObj.GetComponent<RectTransform>();
             glowRt.anchorMin = Vector2.zero;
             glowRt.anchorMax = Vector2.one;
-            glowRt.sizeDelta = new Vector2(16f, 16f);
+            glowRt.sizeDelta = Vector2.zero;
             Image hpGlowImg = hpGlowObj.GetComponent<Image>();
+            hpGlowImg.sprite = ModernUITheme.GlassBorderSprite;
+            hpGlowImg.type = Image.Type.Sliced;
             hpGlowImg.color = new Color(1f, 0.2f, 0.2f, 0f);
+            hpGlowImg.raycastTarget = false;
 
-            // 2. Speedometer (Top Left below HP)
-            GameObject spdGroup = new GameObject("Speed_Group", typeof(RectTransform));
+            hpGroup.SetActive(false);
+
+            // 2. Speedometer Card (Top Left below HP)
+            GameObject spdGroup = new GameObject("Speed_Group", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             spdGroup.transform.SetParent(hudCanvasObj.transform, false);
             RectTransform spdRt = spdGroup.GetComponent<RectTransform>();
             spdRt.anchorMin = new Vector2(0f, 1f);
             spdRt.anchorMax = new Vector2(0f, 1f);
             spdRt.pivot = new Vector2(0f, 1f);
-            spdRt.anchoredPosition = new Vector2(40f, -95f);
-            spdRt.sizeDelta = new Vector2(340f, 45f);
+            spdRt.anchoredPosition = new Vector2(28f, -122f);
+            spdRt.sizeDelta = new Vector2(350f, 58f);
+            ModernUITheme.ApplyGlassCard(spdGroup, ModernUITheme.GlassCardBg, ModernUITheme.BorderSubtle, false, false);
 
-            TextMeshProUGUI speedText = CreateTMPText(spdGroup.transform, "SpeedText", "0 KM/H", new Vector2(220f, 40f), 28f, new Color(1f, 0.85f, 0.2f), TextAlignmentOptions.Left);
-            speedText.rectTransform.anchoredPosition = new Vector2(110f, -22f);
+            TextMeshProUGUI speedText = ModernUITheme.CreateTMP(spdGroup.transform, "SpeedText", "0 KM/H", new Vector2(115f, -29f), new Vector2(190f, 40f), 26f, ModernUITheme.AccentGold, font, TextAlignmentOptions.MidlineLeft);
+
+            GameObject gaugeBg = new GameObject("SpeedGaugeBg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            gaugeBg.transform.SetParent(spdGroup.transform, false);
+            RectTransform gbRt = gaugeBg.GetComponent<RectTransform>();
+            gbRt.anchoredPosition = new Vector2(262f, -29f);
+            gbRt.sizeDelta = new Vector2(124f, 14f);
+            Image gbImg = gaugeBg.GetComponent<Image>();
+            gbImg.sprite = ModernUITheme.PillSprite;
+            gbImg.type = Image.Type.Sliced;
+            gbImg.color = new Color(0.05f, 0.08f, 0.14f, 0.95f);
 
             GameObject gaugeObj = new GameObject("SpeedGauge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            gaugeObj.transform.SetParent(spdGroup.transform, false);
+            gaugeObj.transform.SetParent(gaugeBg.transform, false);
             RectTransform gRt = gaugeObj.GetComponent<RectTransform>();
-            gRt.anchoredPosition = new Vector2(280f, -22f);
-            gRt.sizeDelta = new Vector2(90f, 16f);
+            gRt.anchorMin = Vector2.zero; gRt.anchorMax = Vector2.one; gRt.offsetMin = Vector2.zero; gRt.offsetMax = Vector2.zero;
             Image gaugeFill = gaugeObj.GetComponent<Image>();
-            gaugeFill.color = new Color(0.2f, 0.8f, 1f, 0.85f);
+            gaugeFill.sprite = ModernUITheme.PillSprite;
+            gaugeFill.type = Image.Type.Filled;
+            gaugeFill.fillMethod = Image.FillMethod.Horizontal;
+            gaugeFill.color = ModernUITheme.AccentCyan;
 
-            // 3. Position Badge & Lap Counter (Top Right)
-            GameObject rankGroup = new GameObject("Rank_Group", typeof(RectTransform));
+            spdGroup.SetActive(false);
+
+            // 3. Position Badge & Lap Counter (Top Right Glass Card)
+            GameObject rankGroup = new GameObject("Rank_Group", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             rankGroup.transform.SetParent(hudCanvasObj.transform, false);
             RectTransform rgRt = rankGroup.GetComponent<RectTransform>();
             rgRt.anchorMin = new Vector2(1f, 1f);
             rgRt.anchorMax = new Vector2(1f, 1f);
             rgRt.pivot = new Vector2(1f, 1f);
-            rgRt.anchoredPosition = new Vector2(-40f, -40f);
-            rgRt.sizeDelta = new Vector2(280f, 75f);
+            rgRt.anchoredPosition = new Vector2(-28f, -24f);
+            rgRt.sizeDelta = new Vector2(300f, 82f);
+            ModernUITheme.ApplyGlassCard(rankGroup, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.55f), false, true);
 
             GameObject badgeBgObj = new GameObject("BadgeBackground", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             badgeBgObj.transform.SetParent(rankGroup.transform, false);
             RectTransform bbgRt = badgeBgObj.GetComponent<RectTransform>();
-            bbgRt.anchoredPosition = new Vector2(-60f, -38f);
-            bbgRt.sizeDelta = new Vector2(100f, 65f);
+            bbgRt.anchoredPosition = new Vector2(-62f, -41f);
+            bbgRt.sizeDelta = new Vector2(104f, 60f);
             Image badgeBg = badgeBgObj.GetComponent<Image>();
-            badgeBg.color = new Color(0.95f, 0.75f, 0.1f, 0.9f);
+            badgeBg.sprite = ModernUITheme.GlassCardSprite;
+            badgeBg.type = Image.Type.Sliced;
+            badgeBg.color = ModernUITheme.AccentGold;
 
-            TextMeshProUGUI rankText = CreateTMPText(badgeBgObj.transform, "RankBadgeText", "1ST", new Vector2(100f, 65f), 34f, new Color(0.1f, 0.12f, 0.18f), TextAlignmentOptions.Center);
+            TextMeshProUGUI rankText = ModernUITheme.CreateTMP(badgeBgObj.transform, "RankBadgeText", "1ST", Vector2.zero, new Vector2(104f, 60f), 32f, new Color(0.08f, 0.10f, 0.16f), font);
 
-            TextMeshProUGUI lapText = CreateTMPText(rankGroup.transform, "LapCounterText", "VÒNG 1 / 3", new Vector2(160f, 40f), 22f, new Color(0.3f, 0.9f, 1f), TextAlignmentOptions.Right);
-            lapText.rectTransform.anchoredPosition = new Vector2(-195f, -38f);
+            TextMeshProUGUI lapText = ModernUITheme.CreateTMP(rankGroup.transform, "LapCounterText", "VÒNG 1 / 3", new Vector2(-202f, -41f), new Vector2(150f, 40f), 20f, ModernUITheme.AccentCyan, font, TextAlignmentOptions.MidlineRight);
 
-            // 4. Item Weapon Slot (Bottom Left)
+            rankGroup.SetActive(false);
+
+            // 4. Item Weapon Slot (Bottom Left Glass Frame)
             GameObject itemGroup = new GameObject("ItemSlot_Group", typeof(RectTransform), typeof(CanvasGroup));
             itemGroup.transform.SetParent(hudCanvasObj.transform, false);
             RectTransform itRt = itemGroup.GetComponent<RectTransform>();
             itRt.anchorMin = new Vector2(0f, 0f);
             itRt.anchorMax = new Vector2(0f, 0f);
             itRt.pivot = new Vector2(0f, 0f);
-            itRt.anchoredPosition = new Vector2(40f, 40f);
-            itRt.sizeDelta = new Vector2(140f, 140f);
+            itRt.anchoredPosition = new Vector2(28f, 28f);
+            itRt.sizeDelta = new Vector2(148f, 152f);
             CanvasGroup itemCg = itemGroup.GetComponent<CanvasGroup>();
 
             GameObject itemBoxBg = new GameObject("ItemBoxBg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             itemBoxBg.transform.SetParent(itemGroup.transform, false);
             RectTransform ibRt = itemBoxBg.GetComponent<RectTransform>();
-            ibRt.sizeDelta = new Vector2(120f, 120f);
-            ibRt.anchoredPosition = new Vector2(70f, 70f);
-            Image ibImg = itemBoxBg.GetComponent<Image>();
-            ibImg.color = new Color(0.1f, 0.14f, 0.22f, 0.85f);
+            ibRt.sizeDelta = new Vector2(124f, 124f);
+            ibRt.anchoredPosition = new Vector2(74f, 82f);
+            ModernUITheme.ApplyGlassCard(itemBoxBg, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.65f), false, true);
 
             GameObject iconObj = new GameObject("ItemIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             iconObj.transform.SetParent(itemBoxBg.transform, false);
             RectTransform icRt = iconObj.GetComponent<RectTransform>();
-            icRt.sizeDelta = new Vector2(80f, 80f);
+            icRt.sizeDelta = new Vector2(76f, 76f);
             Image iconImg = iconObj.GetComponent<Image>();
             Sprite rocketSpr = LoadSpriteSafe($"{SPRITES_DIR}/Rocket_Missile.png");
             Sprite oilSpr = LoadSpriteSafe($"{SPRITES_DIR}/Oil_Slick.png");
             Sprite nitroSpr = LoadSpriteSafe($"{SPRITES_DIR}/Nitro_Flame.png") ?? rocketSpr;
             iconImg.sprite = rocketSpr;
+            iconImg.preserveAspect = true;
 
-            TextMeshProUGUI itemInst = CreateTMPText(itemGroup.transform, "ItemInstruction", "SPACE: DÙNG", new Vector2(140f, 30f), 15f, Color.yellow);
-            itemInst.rectTransform.anchoredPosition = new Vector2(70f, -5f);
+            ModernUITheme.CreatePillBadge(itemGroup.transform, "ItemInstructionPill", "SPACE: DÙNG", new Vector2(74f, 12f), new Vector2(132f, 26f),
+                ModernUITheme.AccentGold, ModernUITheme.AccentGold, font, out TextMeshProUGUI itemInst, 13f);
+            itemInst.gameObject.name = "ItemInstruction";
+            itemGroup.SetActive(false);
 
             // 5. Center Big Announcement
             GameObject announceObj = new GameObject("AnnouncementPanel", typeof(RectTransform));
@@ -2569,7 +3036,7 @@ namespace Worlzz.Editor
             RectTransform anRt = announceObj.GetComponent<RectTransform>();
             anRt.sizeDelta = new Vector2(600f, 150f);
             anRt.anchoredPosition = new Vector2(0f, 150f);
-            TextMeshProUGUI announceTxt = CreateTMPText(announceObj.transform, "AnnouncementText", "3", new Vector2(600f, 150f), 80f, new Color(1f, 0.85f, 0.1f));
+            TextMeshProUGUI announceTxt = ModernUITheme.CreateTMP(announceObj.transform, "AnnouncementText", "3", Vector2.zero, new Vector2(600f, 150f), 80f, ModernUITheme.AccentGold, font);
             announceObj.SetActive(false);
 
             // 6. Kill Feed Container (Top Right below rank)
@@ -2579,7 +3046,7 @@ namespace Worlzz.Editor
             kfRt.anchorMin = new Vector2(1f, 1f);
             kfRt.anchorMax = new Vector2(1f, 1f);
             kfRt.pivot = new Vector2(1f, 1f);
-            kfRt.anchoredPosition = new Vector2(-40f, -135f);
+            kfRt.anchoredPosition = new Vector2(-28f, -120f);
             kfRt.sizeDelta = new Vector2(360f, 220f);
             VerticalLayoutGroup kfVlg = kfObj.GetComponent<VerticalLayoutGroup>();
             kfVlg.childAlignment = TextAnchor.UpperRight;
@@ -2587,31 +3054,48 @@ namespace Worlzz.Editor
             kfVlg.childControlHeight = false;
             kfVlg.spacing = 8f;
 
-            // 7. PostRace Results Panel
-            GameObject resultsObj = new GameObject("PostRaceResultsPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            // 7. PostRace Results Panel (Modern Glass Podium Modal + Full-Screen Scrim)
+            GameObject resultsObj = new GameObject("PostRaceResultsPanel", typeof(RectTransform));
             resultsObj.transform.SetParent(hudCanvasObj.transform, false);
             RectTransform resRt = resultsObj.GetComponent<RectTransform>();
-            resRt.sizeDelta = new Vector2(920f, 640f);
+            resRt.sizeDelta = new Vector2(940f, 620f);
             resRt.anchoredPosition = Vector2.zero;
-            Image resImg = resultsObj.GetComponent<Image>();
-            resImg.color = new Color(0.06f, 0.08f, 0.14f, 0.96f);
+            ModernUITheme.CreateFullScreenScrim(resultsObj.transform, "ScrimBackdrop", 0.88f).GetComponent<RectTransform>().sizeDelta = new Vector2(5000, 5000);
+            GameObject resFrame = new GameObject("DialogFrame", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            resFrame.transform.SetParent(resultsObj.transform, false);
+            RectTransform rfRt = resFrame.GetComponent<RectTransform>();
+            rfRt.anchorMin = Vector2.zero; rfRt.anchorMax = Vector2.one; rfRt.offsetMin = Vector2.zero; rfRt.offsetMax = Vector2.zero;
+            ModernUITheme.ApplyGlassCard(resFrame, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.58f), false, true);
 
-            CreateUIText(resultsObj.transform, "ResultsTitle", "KẾT QUẢ CHẶNG ĐUA (FINAL RESULTS)", new Vector2(0, 270), new Vector2(850, 45), 28, new Color(1f, 0.85f, 0.2f));
+            ModernUITheme.CreateTMP(resultsObj.transform, "ResultsTitle", "KẾT QUẢ CHẶNG ĐUA (FINAL RESULTS)", new Vector2(0, 272), new Vector2(880, 42), 24, ModernUITheme.AccentGold, font);
+            ModernUITheme.CreateAccentDivider(resultsObj.transform, "ResultsDiv", new Vector2(0, 244), new Vector2(880, 2), ModernUITheme.BorderSubtle);
+
+            // Column Header Bar
+            GameObject headerBar = new GameObject("TableHeader", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            headerBar.transform.SetParent(resultsObj.transform, false);
+            RectTransform hbRt = headerBar.GetComponent<RectTransform>();
+            hbRt.anchoredPosition = new Vector2(0, 218);
+            hbRt.sizeDelta = new Vector2(880, 32);
+            ModernUITheme.ApplyGlassCard(headerBar, ModernUITheme.GlassInputBg, ModernUITheme.BorderSubtle, true, false);
+            ModernUITheme.CreateTMP(headerBar.transform, "ColRank", "HẠNG", new Vector2(-365, 0), new Vector2(95, 26), 13, ModernUITheme.TextSecondary, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreateTMP(headerBar.transform, "ColName", "TAY ĐUA", new Vector2(-120, 0), new Vector2(360, 26), 13, ModernUITheme.TextSecondary, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreateTMP(headerBar.transform, "ColTime", "THỜI GIAN ĐÍCH", new Vector2(165, 0), new Vector2(180, 26), 13, ModernUITheme.TextSecondary, font);
+            ModernUITheme.CreateTMP(headerBar.transform, "ColKills", "HẠ GỤC", new Vector2(345, 0), new Vector2(130, 26), 13, ModernUITheme.TextSecondary, font, TextAlignmentOptions.MidlineRight);
 
             GameObject rowsContainer = new GameObject("RowsContainer", typeof(RectTransform), typeof(VerticalLayoutGroup));
             rowsContainer.transform.SetParent(resultsObj.transform, false);
             RectTransform rowsRt = rowsContainer.GetComponent<RectTransform>();
-            rowsRt.anchoredPosition = new Vector2(0, 30);
-            rowsRt.sizeDelta = new Vector2(860, 420);
+            rowsRt.anchoredPosition = new Vector2(0, 14);
+            rowsRt.sizeDelta = new Vector2(880, 366);
             VerticalLayoutGroup rVlg = rowsContainer.GetComponent<VerticalLayoutGroup>();
             rVlg.childControlWidth = true;
             rVlg.childControlHeight = false;
             rVlg.childForceExpandWidth = true;
-            rVlg.spacing = 10;
+            rVlg.spacing = 6;
 
-            GameObject btnRematch = CreateUIButton(resultsObj.transform, "RematchBtn", "ĐUA LẠI (REMATCH)", new Vector2(-280, -255), new Vector2(250, 50), new Color(0.18f, 0.72f, 0.35f));
-            GameObject btnChangeTrack = CreateUIButton(resultsObj.transform, "ChangeTrackBtn", "ĐỔI BẢN ĐỒ", new Vector2(0, -255), new Vector2(250, 50), new Color(0.55f, 0.28f, 0.75f));
-            GameObject btnLobby = CreateUIButton(resultsObj.transform, "BackToLobbyBtn", "VỀ SẢNH CHỜ", new Vector2(280, -255), new Vector2(250, 50), new Color(0.75f, 0.22f, 0.22f));
+            GameObject btnRematch = ModernUITheme.CreateModernButton(resultsObj.transform, "RematchBtn", "CHƠI LẠI (TIẾP TỤC)", new Vector2(-290, -268), new Vector2(260, 48), ModernUITheme.AccentEmerald, font, 15f, true).gameObject;
+            GameObject btnChangeTrack = ModernUITheme.CreateModernButton(resultsObj.transform, "ChangeTrackBtn", "ĐỔI BẢN ĐỒ", new Vector2(0, -268), new Vector2(260, 48), ModernUITheme.AccentPurple, font, 15f).gameObject;
+            GameObject btnLobby = ModernUITheme.CreateModernButton(resultsObj.transform, "BackToLobbyBtn", "THOÁT RA MENU", new Vector2(290, -268), new Vector2(260, 48), ModernUITheme.AccentCoral, font, 15f).gameObject;
 
             resultsObj.SetActive(false);
 

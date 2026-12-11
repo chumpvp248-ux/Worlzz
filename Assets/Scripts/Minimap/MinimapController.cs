@@ -162,46 +162,13 @@ namespace Worlzz.Minimap
         public void FindLocalCar()
         {
             if (localCarTransform != null) return;
-
-            // TH1: Tìm trong mạng Netcode
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            var foundCar = Worlzz.Car.TopDownCarController.FindLocalPlayerCar();
+            if (foundCar != null)
             {
-                ulong localId = NetworkManager.Singleton.LocalClientId;
-                NetworkCarController[] cars = FindObjectsByType<NetworkCarController>(FindObjectsSortMode.None);
-                for (int i = 0; i < cars.Length; i++)
-                {
-                    NetworkCarController carNet = cars[i];
-                    if (carNet == null) continue;
-
-                    if (!carNet.IsOwner && carNet.OwnerClientId != localId) continue;
-                    if (carNet.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) continue;
-
-                    localCarTransform = carNet.transform;
-                    Vector3 initPos = localCarTransform.position;
-                    initPos.z = -15f;
-                    transform.position = initPos;
-                    return;
-                }
-            }
-
-            // TH2: Fallback khi test offline
-            Worlzz.Car.TopDownCarController[] offlineCars = FindObjectsByType<Worlzz.Car.TopDownCarController>(FindObjectsSortMode.None);
-            for (int i = 0; i < offlineCars.Length; i++)
-            {
-                Worlzz.Car.TopDownCarController offlineCar = offlineCars[i];
-                if (offlineCar == null) continue;
-                if (offlineCar.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) continue;
-
-                if (offlineCar.TryGetComponent<Unity.Netcode.NetworkObject>(out var netObj) && netObj.IsSpawned)
-                {
-                    if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && !netObj.IsOwner) continue;
-                }
-
-                localCarTransform = offlineCar.transform;
+                localCarTransform = foundCar.transform;
                 Vector3 initPos = localCarTransform.position;
                 initPos.z = -15f;
                 transform.position = initPos;
-                return;
             }
         }
 
@@ -229,49 +196,50 @@ namespace Worlzz.Minimap
 #endif
         }
 
+        private GUIStyle cachedMinimapBadgeStyle;
+
         private void OnGUI()
         {
             if (minimapRawImage != null || minimapRenderTexture == null) return;
 
-            // Hiển thị radar bản đồ thu nhỏ ở góc dưới bên phải màn hình (tránh đè lên HUD xếp hạng góc trên)
-            float size = 190f;
+            // Hiển thị radar bản đồ thu nhỏ bo góc hiện đại ở góc dưới bên phải màn hình
+            float size = 192f;
             float margin = 20f;
             float mapX = Screen.width - size - margin;
             float mapY = Screen.height - size - margin;
 
             Color oldCol = GUI.color;
+            Color borderColor = new Color(0.12f, 0.86f, 1f, 0.88f);
 
-            // Viền ngoài neon Cyan phong cách Mario Kart Arcade
-            Color borderColor = new Color(0.1f, 0.85f, 1f, 0.92f);
-            GUI.color = borderColor;
-            GUI.DrawTexture(new Rect(mapX - 3, mapY - 3, size + 6, size + 6), Texture2D.whiteTexture);
+            // Khung kính bo góc dưới nền + RenderTexture bản đồ
+            Rect outerRect = new Rect(mapX - 4f, mapY - 4f, size + 8f, size + 8f);
+            Worlzz.UI.ModernUITheme.DrawGlassCardGUI(outerRect, new Color(0.04f, 0.06f, 0.12f, 0.95f), borderColor, 14f, 2.0f, null);
 
-            // Nền đen mờ dưới bản đồ
-            GUI.color = new Color(0.04f, 0.06f, 0.12f, 0.95f);
-            GUI.DrawTexture(new Rect(mapX, mapY, size, size), Texture2D.whiteTexture);
             GUI.color = Color.white;
-
-            // RenderTexture bản đồ
             GUI.DrawTexture(new Rect(mapX, mapY, size, size), minimapRenderTexture, ScaleMode.StretchToFill);
 
-            // Header badge: BẢN ĐỒ [M]
-            float badgeW = 105f;
-            float badgeH = 20f;
-            GUI.color = new Color(0.06f, 0.08f, 0.14f, 0.88f);
-            GUI.DrawTexture(new Rect(mapX + 4, mapY + 4, badgeW, badgeH), Texture2D.whiteTexture);
-            GUI.color = borderColor;
-            GUI.DrawTexture(new Rect(mapX + 4, mapY + 4, badgeW, 2), Texture2D.whiteTexture);
+            // Viền bo góc đè lên mép RenderTexture để giữ góc bo sắc nét
+            GUI.DrawTexture(outerRect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, borderColor, 2.2f, 14f);
 
-            GUIStyle labelStyle = new GUIStyle(GUI.skin.label)
+            // Header Pill Badge: BẢN ĐỒ [M]
+            if (cachedMinimapBadgeStyle == null)
             {
-                fontSize = 10,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
-            GUI.color = Color.black;
-            GUI.Label(new Rect(mapX + 5, mapY + 5, badgeW, badgeH), "BẢN ĐỒ [M]", labelStyle);
-            GUI.color = new Color(1f, 0.9f, 0.2f, 1f);
-            GUI.Label(new Rect(mapX + 4, mapY + 4, badgeW, badgeH), "BẢN ĐỒ [M]", labelStyle);
+                cachedMinimapBadgeStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 10,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+            }
+
+            Rect badgeRect = new Rect(mapX + 6f, mapY + 6f, 102f, 22f);
+            Worlzz.UI.ModernUITheme.DrawPillBadgeGUI(
+                badgeRect,
+                "BẢN ĐỒ [M]",
+                cachedMinimapBadgeStyle,
+                new Color(0.05f, 0.08f, 0.15f, 0.90f),
+                new Color(0.12f, 0.86f, 1f, 0.65f),
+                new Color(1f, 0.88f, 0.25f, 1f));
 
             GUI.color = oldCol;
         }

@@ -134,7 +134,10 @@ namespace Worlzz.Network.Online
             }
             else
             {
-                OnJoinAttemptFinished?.Invoke(false, "Không thể kết nối tới phòng qua Internet. Vui lòng kiểm tra lại mã!");
+                string errDetail = activeProvider is UnityRelayProvider ugs && !string.IsNullOrEmpty(ugs.LastErrorReason)
+                    ? ugs.LastErrorReason
+                    : "Không thể kết nối tới phòng qua Internet. Vui lòng kiểm tra lại mã WZ-XXXX-XXXXX hoặc IP:Port!";
+                OnJoinAttemptFinished?.Invoke(false, errDetail);
             }
 
             return success;

@@ -1,92 +1,74 @@
 # HƯỚNG DẪN MỞ, CHẠY VÀ BUILD GAME — WORLZZ RACING 2D
 
-Tài liệu hướng dẫn chi tiết cách chạy game trong Unity Editor, cách trải nghiệm gameplay, các phím điều khiển và quy trình xuất bản Windows Standalone.
+Tài liệu hướng dẫn chi tiết cách chạy dự án trong Unity Editor, trải nghiệm các chế độ chơi, phím điều khiển chính xác và quy trình đóng gói bản Windows Standalone.
 
 ---
 
 ## 1. YÊU CẦU HỆ THỐNG & CÔNG CỤ
 - **Hệ điều hành:** Windows 10 / Windows 11 (64-bit).
-- **Unity Editor:** Phiên bản `6000.6.7f1` (Unity 6 LTS) hoặc tương thích.
-- **Render Pipeline:** Universal Render Pipeline (URP 17.6.0).
+- **Unity Editor:** Phiên bản `6000.6.7f1` (Unity 6 LTS).
+- **Render Pipeline:** Universal Render Pipeline (`URP 17.6.0`).
+- **Input Backend:** New Input System (`activeInputHandler: 1`).
 - **Phần cứng đề xuất:** CPU 4 nhân trở lên, RAM 8GB, GPU hỗ trợ DirectX 11 / DirectX 12.
 
 ---
 
 ## 2. CHẠY GAME TRONG UNITY EDITOR
 
-### Bước 1: Mở Project
-1. Khởi động Unity Hub, chọn **Add Project from disk** và trỏ đến thư mục `c:\unity\Project\Worlzz`.
-2. Chọn phiên bản Editor `6000.6.7f1`.
+### Bước 1: Mở Project & Đồng bộ Scene
+1. Khởi động Unity Hub, chọn **Add project from disk** và trỏ đến thư mục `c:\unity\Project\Worlzz`.
+2. Mở bằng Unity Editor **`6000.6.7f1`**.
+3. Sau khi biên dịch script xong, `WorlzzAutoSetup` tự đồng bộ cấu hình Scene & Prefab một lần (hoặc chọn menu **`Worlzz -> Auto Setup All Prefabs and Scenes`** để chạy lại bất kỳ lúc nào).
 
 ### Bước 2: Khởi động Scene chính
-1. Trong cửa sổ **Project**, mở thư mục `Assets/Scenes/`.
-2. Nhấp đúp vào Scene **`MainMenu_Scene.unity`**.
-3. Nhấn nút **Play (▶)** trên thanh công cụ Unity Editor.
+1. Trong cửa sổ **Project**, mở `Assets/Scenes/MainMenu_Scene.unity`.
+2. Nhấn **Play** trên thanh công cụ Unity Editor.
 
-### Bước 3: Chọn chế độ chơi
-- **Chơi Đơn (Quick Race):** Bấm nút **"ĐUA NGAY (QUICK RACE)"** để bắt đầu thi đấu ngay lập tức với 7 xe AI Bots.
-- **Đổi Bản Đồ:** Bấm nút **"BẢN ĐỒ"** để chọn giữa 3 đường đua:
-  - `Track 01: Grand Prix F1` (Đường đua phong cách giải F1 với Mini Pixel Pack 2)
-  - `Track 02: Industrial` (Khu nhà máy công nghiệp với tàu hỏa và vũng hóa chất)
-  - `Track 03: City Circuit` (Mạch đua đô thị rực rỡ với chướng ngại vật thùng gỗ)
-- **Tạo Phòng Wi-Fi (Host):** Bấm **"TẠO PHÒNG"** để mở phòng đua nhiều người chơi trên mạng LAN / Wi-Fi.
-- **Vào Phòng (Join):** Bấm **"TÌM PHÒNG"** để tự động quét các phòng máy chủ đang phát sóng trên cùng mạng Wi-Fi và bấm 1-click tham gia.
+### Bước 3: Trải nghiệm các chế độ & tính năng
+- **Đua Nhanh (Quick Race):** Thi đấu ngay với 7 AI Bots trên bản đồ đang chọn.
+- **Chế Độ Thi Đấu & Giải Cúp (Modes):** Chọn giữa **Quick Race**, **Giải Đấu Cúp** (Cúp Khởi Động / Cúp Thử Thách / Cúp Vô Địch), **Time Trial** (đua tính giờ cùng xe ma Ghost Car), và **Đấu Trường Sinh Tử (Battle Colosseum)**.
+- **Xưởng Độ Xe (Garage):** Mở khóa 9 mẫu xe, nâng cấp 4 chỉ số (`Engine`, `Turbo`, `Handling`, `Armor`) và đổi màu đèn gầm (Underglow).
+- **Hồ Sơ & Kỷ Lục (`ProfileBtn`):** Tùy chỉnh biệt danh tay đua (đồng bộ vào Multiplayer Lobby & Post-Race), xem thành tích Giải Cúp và bảng Best Lap của 10 đường đua.
+- **Tạo Phòng / Nhập Mã Phòng (Multiplayer 8 người):**
+  - Tạo phòng phát sóng qua Wi-Fi/LAN và sinh mã `WZ-XXXX-XXXXX`.
+  - Tham gia qua Wi-Fi Auto-Discovery, dán mã `WZ-XXXX-XXXXX`, hoặc nhập trực tiếp **`IP:Port`** (ví dụ `192.168.1.5:7777`).
+  - Có thanh **Chat nhanh (Quick Chat)** ngay trong Lobby.
+- **Điều khiển cảm ứng (Touch UI):** Mở `Cài đặt -> Điều khiển` để chuyển đổi `Tự động / Luôn bật / Tắt`.
 
 ---
 
-## 3. BẢNG PHÍM ĐIỀU KHIỂN CHI TIẾT (CONTROLS GUIDE)
+## 3. BẢNG PHÍM ĐIỀU KHIỂN CHÍNH XÁC
 
-| Hành động | Bàn phím chính | Phím thay thế | Mô tả chức năng |
+| Hành động | Bàn phím chính | Phím thay thế / Gamepad | Mô tả chức năng |
 | :--- | :---: | :---: | :--- |
-| **Tăng tốc (Ga)** | `W` | `Phím Mũi Tên Lên` | Đạp ga tiến về phía trước |
-| **Phanh / Lùi** | `S` | `Phím Mũi Tên Xuống` | Phanh xe khi đang tiến, vào số lùi khi xe đã dừng |
-| **Đánh lái Trái** | `A` | `Phím Mũi Tên Trái` | Bẻ góc vô lăng sang trái |
-| **Đánh lái Phải** | `D` | `Phím Mũi Tên Phải` | Bẻ góc vô lăng sang phải |
-| **Phanh tay & Drift** | `Space` | `Shift Trái` / `Shift Phải` | Khử độ bám để kéo drift ôm cua gắt tốc độ cao |
-| **Bắn Vũ Khí** | `E` | `Ctrl Trái` / `Chuột Trái` | Khai hỏa tên lửa Rocket, thả bẫy dầu OilSlick hoặc kích hoạt Nitro |
-| **Đổi góc Minimap** | `M` | — | Chuyển đổi giữa góc nhìn bám theo xe và toàn cảnh đường đua |
-| **Menu Tạm Dừng** | `Escape` | `P` | Đóng / Mở Menu tạm dừng (Tiếp tục, Đua lại, Cài đặt, Thoát) |
+| **Tăng tốc (Ga)** | `W` | `Mũi tên Lên` / `RT` / `A` | Đạp ga tiến lên; giữ đúng nhịp khi đếm ngược `2 -> 1` để kích hoạt Rocket Start |
+| **Phanh / Lùi** | `S` | `Mũi tên Xuống` / `LT` | Giảm tốc hoặc lùi xe |
+| **Đánh lái Trái / Phải** | `A` / `D` | `Mũi tên Trái / Phải` / `Left Stick` | Điều khiển hướng lái |
+| **Phanh tay & Drift** | `Shift Trái` | `Shift Phải` / `X` / `LB` | Kéo drift tích khí N2O và vào cua gắt |
+| **Phun Khí Đôi (Double Jet)** | `W` (nhấp lại) | `Mũi tên Lên` / `F` | Nhấp sau khi nhả Drift để kích hoạt Single/Double Jet |
+| **Bung Bình N2O Đỏ** | `E` | `Ctrl` / `N` / `Y` / `RB` | Kích hoạt bình N2O đỏ (kết hợp W-W thành WCW / CWW Boost) |
+| **Dừng Roulette & Vũ khí** | `Space` | `Enter` / `B` | Dừng vòng quay vật phẩm hoặc bắn Rocket, thả Oil Slick, bật Shield / EMP / Super Star |
+| **Đổi góc Camera** | `C` | — | Chuyển 3 chế độ Camera (Xoay dịu / Bám đuôi / Top-Down cố định) |
+| **Bật / Tắt Minimap** | `M` | — | Đổi chế độ hiển thị radar bản đồ |
+| **Tạm Dừng (Pause)** | `Escape` | `P` | Mở Menu Tạm dừng & Cài đặt trong trận |
 
 ---
 
 ## 4. QUY TRÌNH BUILD BẢN WINDOWS STANDALONE
 
-### Cách 1: Build trực tiếp từ Unity Editor
-1. Trong Unity Editor, nhìn lên thanh Menu trên cùng.
-2. Chọn menu **Worlzz** > **📦 Build Windows Standalone (x64)**.
-3. Unity sẽ tự động tập hợp 4 scene theo đúng thứ tự và xuất bản ra thư mục `Builds/Windows/Worlzz.exe`.
+### Cách 1: Build trực tiếp từ Unity Editor (Khuyến nghị)
+1. Trên thanh menu Unity Editor, chọn **`Worlzz -> Build Standalone Windows 64-bit`**.
+2. Unity đóng gói 4 scene đã bật trong Build Settings (`MainMenu_Scene`, `Track01_CityCircuit`, `Track02_Industrial`, `Track03_GrandPrix`) ra `Builds/Windows/Worlzz.exe`.
 
-### Cách 2: Build từ dòng lệnh PowerShell (Headless / Batchmode)
-Mở cửa sổ PowerShell tại thư mục dự án và chạy lệnh:
+### Cách 2: Chạy bằng PowerShell (nếu máy đã kích hoạt license Unity CLI)
 ```powershell
 Start-Process -FilePath "C:\unity\6000.6.7f1\Editor\Unity.exe" -ArgumentList "-batchmode -quit -projectPath . -executeMethod WindowsBuildRunner.BuildStandaloneWindows64 -logFile build_run.log" -Wait
 ```
-Sau khi hoàn tất, kiểm tra file log `build_run.log` để xác nhận thông báo:
-`[WindowsBuildRunner] ✅ BUILD XUẤT SẮC THÀNH CÔNG!`
 
 ---
 
-## 5. CHẠY BẢN BUILD ĐỘC LẬP (STANDALONE EXECUTABLE)
+## 5. CHẠY BỘ KIỂM THỬ TỰ ĐỘNG (AUTONOMOUS AUTO QA)
 
-Bản build hoàn chỉnh được đặt tại:
-`c:\unity\Project\Worlzz\Builds\Windows\Worlzz.exe`
-
-Để khởi chạy:
-1. Mở File Explorer và điều hướng tới thư mục `c:\unity\Project\Worlzz\Builds\Windows\`.
-2. Nhấp đúp vào tệp **`Worlzz.exe`** để vào game ngay mà không cần mở Unity Editor.
-3. Hoặc chạy từ PowerShell:
-```powershell
-Start-Process "Builds/Windows/Worlzz.exe"
-```
-
----
-
-## 6. CHẠY BỘ KIỂM THỬ TỰ ĐỘNG (AUTONOMOUS AUTO QA)
-
-Dự án tích hợp sẵn Test Suite 52 Test Cases độc lập. Để kích hoạt:
-- **Trong Unity Editor:** Chọn **Worlzz** > **⚡ Run Full Autonomous QA Test Suite**.
-- **Qua dòng lệnh:**
-```powershell
-Start-Process -FilePath "C:\unity\6000.6.7f1\Editor\Unity.exe" -ArgumentList "-batchmode -quit -projectPath . -executeMethod AutonomousAutoQA.RunFullTestSuite -logFile test_run.log" -Wait
-```
-Báo cáo kết quả và toàn bộ ảnh chụp màn hình 1920x1080 sẽ được lưu tự động tại `.antigravity/artifacts/qa_report.json` và `.antigravity/artifacts/screenshots/`.
+- **Trong Unity Editor:** Chọn menu **`Worlzz -> Run Full Autonomous QA Test Suite`**.
+- Bộ test `AutonomousAutoQA.cs` kiểm tra logic xe, vũ khí, checkpoint, progression, hồ sơ & kỷ lục, quick chat lobby, nhận diện mã phòng `IP:Port`, resource audio `.wav`, môi trường bản đồ và toàn bộ 4 scene.
+- Báo cáo và ảnh chụp được lưu tại `.antigravity/artifacts/qa_report.json` và `.antigravity/artifacts/screenshots/`.

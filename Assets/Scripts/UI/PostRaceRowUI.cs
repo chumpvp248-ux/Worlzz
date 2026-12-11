@@ -17,8 +17,8 @@ namespace Worlzz.UI
 
         [Header("Styling")]
         [SerializeField] private Image rowBackgroundImage;
-        [SerializeField] private Color localPlayerHighlightColor = new Color(1f, 0.9f, 0.2f, 0.35f);
-        [SerializeField] private Color defaultRowColor = new Color(0.1f, 0.1f, 0.15f, 0.5f);
+        [SerializeField] private Color localPlayerHighlightColor = new Color(0.14f, 0.16f, 0.26f, 0.96f);
+        [SerializeField] private Color defaultRowColor = new Color(0.07f, 0.10f, 0.18f, 0.90f);
 
         public void BindData(int rank, string playerName, string totalTime, int kills, bool isLocalPlayer)
         {
@@ -34,16 +34,18 @@ namespace Worlzz.UI
 
                 rankText.color = rank switch
                 {
-                    1 => new Color(1f, 0.84f, 0f),
-                    2 => new Color(0.85f, 0.85f, 0.9f),
-                    3 => new Color(0.8f, 0.5f, 0.2f),
-                    _ => Color.white
+                    1 => ModernUITheme.AccentGold,
+                    2 => new Color(0.86f, 0.90f, 0.96f),
+                    3 => new Color(0.92f, 0.58f, 0.26f),
+                    _ => ModernUITheme.TextPrimary
                 };
             }
 
             if (playerNameText != null)
             {
-                playerNameText.text = isLocalPlayer ? $"<color=yellow><b>{playerName} (Bạn)</b></color>" : playerName;
+                playerNameText.text = isLocalPlayer
+                    ? $"<color=#FFCE2E><b>{playerName}</b></color>"
+                    : playerName;
             }
 
             if (totalTimeText != null)
@@ -54,12 +56,17 @@ namespace Worlzz.UI
             if (takedownsText != null)
             {
                 takedownsText.text = $"{kills} KILLS";
+                takedownsText.color = kills > 0 ? new Color(1f, 0.48f, 0.52f) : ModernUITheme.TextMuted;
             }
 
-            if (rowBackgroundImage != null)
-            {
-                rowBackgroundImage.color = isLocalPlayer ? localPlayerHighlightColor : defaultRowColor;
-            }
+            Color borderCol = isLocalPlayer
+                ? new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.72f)
+                : (rank <= 3
+                    ? new Color(ModernUITheme.AccentCyan.r, ModernUITheme.AccentCyan.g, ModernUITheme.AccentCyan.b, 0.35f)
+                    : ModernUITheme.BorderSubtle);
+
+            Color fillCol = isLocalPlayer ? localPlayerHighlightColor : defaultRowColor;
+            ModernUITheme.ApplyGlassCard(gameObject, fillCol, borderCol, false, false);
         }
     }
 }

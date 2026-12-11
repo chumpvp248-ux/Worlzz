@@ -88,51 +88,91 @@ namespace Worlzz.UI
 
             if (modeSelectModalRoot != null) return;
 
-            TMP_FontAsset font = GetComponentInChildren<TextMeshProUGUI>(true)?.font;
+            TMP_FontAsset font = ModernUITheme.ResolveFont(transform);
 
-            // Root Modal Panel
-            modeSelectModalRoot = new GameObject("ModeSelectModal", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            // Root Modal Panel + Full-Screen Scrim Backdrop
+            modeSelectModalRoot = new GameObject("ModeSelectModal", typeof(RectTransform));
             modeSelectModalRoot.transform.SetParent(transform, false);
             RectTransform rt = modeSelectModalRoot.GetComponent<RectTransform>();
             rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(1060, 680);
-            modeSelectModalRoot.GetComponent<Image>().color = new Color(0.03f, 0.06f, 0.14f, 0.98f);
+            rt.sizeDelta = new Vector2(1140, 700);
+            ModernUITheme.CreateFullScreenScrim(modeSelectModalRoot.transform, "ScrimBackdrop", 0.90f)
+                .GetComponent<RectTransform>().sizeDelta = new Vector2(5000, 5000);
 
-            // Viền sáng phía trên
-            GameObject topBorder = new GameObject("TopAccent", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            topBorder.transform.SetParent(modeSelectModalRoot.transform, false);
-            RectTransform tbRt = topBorder.GetComponent<RectTransform>();
-            tbRt.anchoredPosition = new Vector2(0, 336);
-            tbRt.sizeDelta = new Vector2(1060, 6);
-            topBorder.GetComponent<Image>().color = new Color(1f, 0.65f, 0.12f, 1f);
+            GameObject frame = new GameObject("DialogFrame", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            frame.transform.SetParent(modeSelectModalRoot.transform, false);
+            RectTransform frt = frame.GetComponent<RectTransform>();
+            frt.anchorMin = Vector2.zero; frt.anchorMax = Vector2.one; frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
+            ModernUITheme.ApplyGlassCard(frame, ModernUITheme.GlassPanelBg, new Color(ModernUITheme.AccentOrange.r, ModernUITheme.AccentOrange.g, ModernUITheme.AccentOrange.b, 0.58f), false, true);
 
-            CreateTMP(modeSelectModalRoot.transform, "ModalTitle", "CHỌN CHẾ ĐỘ THI ĐẤU & GIẢI CÚP (GAME MODES)", new Vector2(0, 290), new Vector2(960, 48), 28, new Color(1f, 0.85f, 0.2f), font);
-            CreateTMP(modeSelectModalRoot.transform, "ModalSub", "Lựa chọn thể thức đua để chinh phục 10 bản đồ và nhận tiền thưởng nâng cấp xe", new Vector2(0, 250), new Vector2(960, 30), 16, new Color(0.55f, 0.88f, 1f), font);
+            // Header Title + Close Icon Button
+            ModernUITheme.CreateTMP(modeSelectModalRoot.transform, "ModalTitle", "CHỌN CHẾ ĐỘ THI ĐẤU & GIẢI CÚP",
+                new Vector2(-45, 302), new Vector2(920, 44), 26, ModernUITheme.AccentGold, font, TextAlignmentOptions.MidlineLeft);
+            ModernUITheme.CreateTMP(modeSelectModalRoot.transform, "ModalSub", "Lựa chọn thể thức đua để chinh phục 10 bản đồ và nhận tiền thưởng nâng cấp xe",
+                new Vector2(-45, 268), new Vector2(920, 26), 15, ModernUITheme.TextSecondary, font, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            ModernUITheme.CreateAccentDivider(modeSelectModalRoot.transform, "HeaderDiv", new Vector2(0, 242), new Vector2(1060, 2), ModernUITheme.BorderSubtle);
 
-            // Cột trái: 5 Chế độ chính
-            quickRaceBtn = CreateBtn(modeSelectModalRoot.transform, "Mode_QuickRaceBtn", "1. ĐUA NHANH VỚI AI BOTS (QUICK RACE - 8 XE)", new Vector2(-235, 165), new Vector2(490, 58), new Color(0.16f, 0.68f, 0.38f), font);
-            championshipBtn = CreateBtn(modeSelectModalRoot.transform, "Mode_ChampionshipBtn", "2. GIẢI ĐẤU CÚP MÙA GIẢI (CHAMPIONSHIP CUPS) >>", new Vector2(-235, 92), new Vector2(490, 58), new Color(0.92f, 0.52f, 0.10f), font);
-            timeTrialBtn = CreateBtn(modeSelectModalRoot.transform, "Mode_TimeTrialBtn", "3. ĐUA TÍNH GIỜ SĂN KỶ LỤC (TIME TRIAL & GHOST)", new Vector2(-235, 19), new Vector2(490, 58), new Vector2(0.15f, 0.58f).x > 0 ? new Color(0.15f, 0.58f, 0.92f) : Color.blue, font);
-            battleArenaBtn = CreateBtn(modeSelectModalRoot.transform, "Mode_BattleArenaBtn", "4. ĐẤU TRƯỜNG SINH TỬ (BATTLE ARENA COMBAT)", new Vector2(-235, -54), new Vector2(490, 58), new Color(0.82f, 0.22f, 0.28f), font);
-            garageBtn = CreateBtn(modeSelectModalRoot.transform, "Mode_GarageBtn", "5. XƯỞNG ĐỘ XE & NÂNG CẤP PHỤ TÙNG (GARAGE)", new Vector2(-235, -127), new Vector2(490, 58), new Color(0.62f, 0.32f, 0.85f), font);
+            closeBtn = ModernUITheme.CreateIconCloseButton(modeSelectModalRoot.transform, "CloseModeModalBtn", new Vector2(525, 304), 40f);
+
+            // Cột trái: 5 Chế độ chính dạng Modern Glass Cards có Accent Stripe
+            quickRaceBtn = ModernUITheme.CreateModernButton(modeSelectModalRoot.transform, "Mode_QuickRaceBtn",
+                "1. ĐUA NHANH VỚI AI BOTS (QUICK RACE)", new Vector2(-245, 170), new Vector2(540, 74),
+                ModernUITheme.AccentEmerald, font, 17f, true, false,
+                "Đua 8 tay đua tức thì trên đường đua đã chọn", true);
+
+            championshipBtn = ModernUITheme.CreateModernButton(modeSelectModalRoot.transform, "Mode_ChampionshipBtn",
+                "2. GIẢI ĐẤU CÚP MÙA GIẢI (GRAND PRIX)", new Vector2(-245, 84), new Vector2(540, 74),
+                ModernUITheme.AccentOrange, font, 17f, false, false,
+                "Đua liên hoàn nhiều chặng tính điểm tổng sắp >>", true);
+
+            timeTrialBtn = ModernUITheme.CreateModernButton(modeSelectModalRoot.transform, "Mode_TimeTrialBtn",
+                "3. ĐUA TÍNH GIỜ SĂN KỶ LỤC (TIME TRIAL)", new Vector2(-245, -2), new Vector2(540, 74),
+                ModernUITheme.AccentCyan, font, 17f, false, false,
+                "Chạy đơn cùng xe bóng ma (Ghost) phá kỷ lục thời gian", true);
+
+            battleArenaBtn = ModernUITheme.CreateModernButton(modeSelectModalRoot.transform, "Mode_BattleArenaBtn",
+                "4. ĐẤU TRƯỜNG SINH TỬ (BATTLE ARENA)", new Vector2(-245, -88), new Vector2(540, 74),
+                ModernUITheme.AccentCoral, font, 17f, false, false,
+                "Đấu trường sinh tồn 3 mạng • Bắn tên lửa hạ gục đối thủ", true);
+
+            garageBtn = ModernUITheme.CreateModernButton(modeSelectModalRoot.transform, "Mode_GarageBtn",
+                "5. XƯỞNG ĐỘ XE & NÂNG CẤP PHỤ TÙNG", new Vector2(-245, -174), new Vector2(540, 74),
+                ModernUITheme.AccentPurple, font, 17f, false, false,
+                "Mở khóa siêu xe & nâng cấp Động cơ, Turbo, Tay lái, Giáp", true);
 
             // Cột phải: Bảng chọn 3 Giải Cúp (Grand Prix Cups)
             cupSubPanel = new GameObject("CupSubPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             cupSubPanel.transform.SetParent(modeSelectModalRoot.transform, false);
             RectTransform cupRt = cupSubPanel.GetComponent<RectTransform>();
-            cupRt.anchoredPosition = new Vector2(255, 20);
-            cupRt.sizeDelta = new Vector2(450, 360);
-            cupSubPanel.GetComponent<Image>().color = new Color(0.06f, 0.11f, 0.22f, 0.98f);
+            cupRt.anchoredPosition = new Vector2(280, -2);
+            cupRt.sizeDelta = new Vector2(485, 420);
+            ModernUITheme.ApplyGlassCard(cupSubPanel, ModernUITheme.GlassRowBg, new Color(ModernUITheme.AccentGold.r, ModernUITheme.AccentGold.g, ModernUITheme.AccentGold.b, 0.45f), false, true);
 
-            CreateTMP(cupSubPanel.transform, "CupHeader", "CHỌN GIẢI ĐẤU CÚP (GRAND PRIX)", new Vector2(0, 140), new Vector2(420, 36), 20, new Color(1f, 0.88f, 0.25f), font);
-            CreateTMP(cupSubPanel.transform, "CupDesc", "Đua liên hoàn tính điểm tổng sắp (15 - 12 - 10 - 8...)\nVô địch Giải Cúp nhận thưởng lớn tới +1,500 Coins!", new Vector2(0, 95), new Vector2(420, 44), 13, new Color(0.75f, 0.9f, 1f), font);
+            ModernUITheme.CreatePillBadge(cupSubPanel.transform, "CupTag", "CHAMPIONSHIP CUPS", new Vector2(0, 174), new Vector2(220, 28),
+                ModernUITheme.AccentGold, ModernUITheme.AccentGold, font, out _, 12f);
+            ModernUITheme.CreateTMP(cupSubPanel.transform, "CupHeader", "CHỌN GIẢI ĐẤU CÚP (GRAND PRIX)", new Vector2(0, 138), new Vector2(440, 34), 19, ModernUITheme.AccentGold, font);
+            ModernUITheme.CreateTMP(cupSubPanel.transform, "CupDesc", "Tính điểm theo chặng (15 - 12 - 10 - 8...) • Thưởng tới +1,500 Coins!",
+                new Vector2(0, 102), new Vector2(440, 32), 13, ModernUITheme.TextSecondary, font, TextAlignmentOptions.Center, FontStyles.Normal);
 
-            mushroomCupBtn = CreateBtn(cupSubPanel.transform, "Cup_MushroomBtn", "GIẢI CÚP NẤM (MUSHROOM CUP - 3 MAP)\nCity • Sunset Bay • Grand Prix F1", new Vector2(0, 22), new Vector2(410, 64), new Color(0.18f, 0.72f, 0.36f), font, 15);
-            flowerCupBtn = CreateBtn(cupSubPanel.transform, "Cup_FlowerBtn", "GIẢI CÚP HOA (FLOWER CUP - 3 MAP)\nIndustrial • Neon Express • Desert Canyon", new Vector2(0, -52), new Vector2(410, 64), new Color(0.90f, 0.52f, 0.12f), font, 15);
-            starCupBtn = CreateBtn(cupSubPanel.transform, "Cup_StarBtn", "GIẢI CÚP SAO (STAR CUP - 4 MAP)\nArctic • Cyber Highway • Volcano • F1", new Vector2(0, -126), new Vector2(410, 64), new Color(0.75f, 0.22f, 0.65f), font, 15);
+            mushroomCupBtn = ModernUITheme.CreateModernButton(cupSubPanel.transform, "Cup_MushroomBtn",
+                "GIẢI CÚP KHỞI ĐỘNG (BRONZE CUP • 3 MAP)", new Vector2(0, 26), new Vector2(440, 80),
+                ModernUITheme.AccentEmerald, font, 15f, false, false,
+                "City Circuit  •  Sunset Bay  •  Neon Express", true);
 
-            // Nút đóng Modal ở dưới cùng
-            closeBtn = CreateBtn(modeSelectModalRoot.transform, "CloseModeModalBtn", "ĐÓNG / QUAY LẠI MENU CHÍNH", new Vector2(0, -265), new Vector2(380, 54), new Color(0.78f, 0.22f, 0.22f), font);
+            flowerCupBtn = ModernUITheme.CreateModernButton(cupSubPanel.transform, "Cup_FlowerBtn",
+                "GIẢI CÚP THỬ THÁCH (SILVER CUP • 3 MAP)", new Vector2(0, -68), new Vector2(440, 80),
+                ModernUITheme.AccentOrange, font, 15f, false, false,
+                "Industrial Plant  •  Desert Canyon  •  Arctic Glacier", true);
+
+            starCupBtn = ModernUITheme.CreateModernButton(cupSubPanel.transform, "Cup_StarBtn",
+                "GIẢI CÚP VÔ ĐỊCH (GOLD CUP • 3 MAP)", new Vector2(0, -162), new Vector2(440, 80),
+                ModernUITheme.AccentPurple, font, 15f, false, false,
+                "Grand Prix Speedway  •  Cyber Highway  •  Volcano Ring", true);
+
+            ModernUITheme.CreateModernButton(modeSelectModalRoot.transform, "BackMenuFooterBtn",
+                "QUAY LẠI MENU CHÍNH", new Vector2(0, -284), new Vector2(360, 50),
+                ModernUITheme.AccentCoral, font, 16f)
+                .onClick.AddListener(CloseModal);
         }
 
         private void EnsureBindings()
@@ -204,6 +244,8 @@ namespace Worlzz.UI
         private void StartCup(CupType cup)
         {
             CloseModal();
+            BattleArenaManager.Instance?.StopArena();
+            TimeTrialManager.Instance?.EndTimeTrial();
             if (ChampionshipManager.Instance == null && MainMenuUI.Instance != null)
             {
                 MainMenuUI.Instance.gameObject.AddComponent<ChampionshipManager>();
@@ -221,6 +263,8 @@ namespace Worlzz.UI
         private void OnTimeTrial()
         {
             CloseModal();
+            BattleArenaManager.Instance?.StopArena();
+            ChampionshipManager.Instance?.AbandonChampionship();
             if (TimeTrialManager.Instance == null && MainMenuUI.Instance != null)
             {
                 MainMenuUI.Instance.gameObject.AddComponent<TimeTrialManager>();
@@ -241,6 +285,8 @@ namespace Worlzz.UI
         private void OnBattleArena()
         {
             CloseModal();
+            TimeTrialManager.Instance?.EndTimeTrial();
+            ChampionshipManager.Instance?.AbandonChampionship();
             if (BattleArenaManager.Instance == null && MainMenuUI.Instance != null)
             {
                 MainMenuUI.Instance.gameObject.AddComponent<BattleArenaManager>();
@@ -268,60 +314,5 @@ namespace Worlzz.UI
             }
         }
 
-        #region UI Builder Helpers
-        private static TextMeshProUGUI CreateTMP(Transform parent, string name, string text, Vector2 pos, Vector2 size, float fontSize, Color color, TMP_FontAsset font)
-        {
-            GameObject go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-
-            TextMeshProUGUI tmp = go.GetComponent<TextMeshProUGUI>();
-            if (font != null) tmp.font = font;
-            tmp.text = text;
-            tmp.fontSize = fontSize;
-            tmp.color = color;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.fontStyle = FontStyles.Bold;
-            return tmp;
-        }
-
-        private static Button CreateBtn(Transform parent, string name, string label, Vector2 pos, Vector2 size, Color bgColor, TMP_FontAsset font, float customFontSize = 18f)
-        {
-            GameObject btnObj = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
-            btnObj.transform.SetParent(parent, false);
-            RectTransform rt = btnObj.GetComponent<RectTransform>();
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-
-            Image img = btnObj.GetComponent<Image>();
-            img.color = bgColor;
-
-            Button btn = btnObj.GetComponent<Button>();
-            var cb = btn.colors;
-            cb.normalColor = bgColor;
-            cb.highlightedColor = bgColor * 1.2f;
-            cb.pressedColor = bgColor * 0.8f;
-            btn.colors = cb;
-
-            GameObject txtObj = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            txtObj.transform.SetParent(btnObj.transform, false);
-            RectTransform txtRt = txtObj.GetComponent<RectTransform>();
-            txtRt.anchorMin = Vector2.zero;
-            txtRt.anchorMax = Vector2.one;
-            txtRt.sizeDelta = Vector2.zero;
-
-            TextMeshProUGUI tmp = txtObj.GetComponent<TextMeshProUGUI>();
-            if (font != null) tmp.font = font;
-            tmp.text = label;
-            tmp.fontSize = customFontSize;
-            tmp.color = Color.white;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.fontStyle = FontStyles.Bold;
-
-            return btn;
-        }
-        #endregion
     }
 }

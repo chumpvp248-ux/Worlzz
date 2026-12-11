@@ -325,10 +325,67 @@ namespace Worlzz.Car
             }
 
             UpdateWheelVisuals();
-            UpdateDriftMiniTurbo();
-            UpdateZingSpeedMechanics();
+            if (!IsControlLockedByMatchState())
+            {
+                UpdateDriftMiniTurbo();
+                UpdateZingSpeedMechanics();
+                UpdateDrafting();
+            }
             UpdateRocketStartDetection();
-            UpdateDrafting();
+        }
+
+        public bool IsControlLockedByMatchState()
+        {
+            return Worlzz.Race.RaceManager.Instance != null && !Worlzz.Race.RaceManager.Instance.CanDrive;
+        }
+
+        /// <summary>
+        /// Tìm chiếc xe thuộc quyền điều khiển của người chơi cục bộ (dùng chung cho Camera, Minimap & HUD).
+        /// </summary>
+        public static TopDownCarController FindLocalPlayerCar()
+        {
+            bool isNet = Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening;
+            ulong localId = isNet ? Unity.Netcode.NetworkManager.Singleton.LocalClientId : 0UL;
+
+            var allCars = Worlzz.Network.CarHealthAndCombat.AllCars;
+            for (int i = 0; i < allCars.Count; i++)
+            {
+                var h = allCars[i];
+                if (h == null || h.IsAIBot) continue;
+                if (!h.TryGetComponent<TopDownCarController>(out var car)) continue;
+
+                bool hasNetObj = h.TryGetComponent<Unity.Netcode.NetworkObject>(out var netObj) && netObj.IsSpawned;
+                if (isNet)
+                {
+                    if (hasNetObj && !netObj.IsOwner && netObj.OwnerClientId != localId) continue;
+                    return car;
+                }
+                else
+                {
+                    if (!hasNetObj || netObj.IsOwner) return car;
+                }
+            }
+
+            TopDownCarController[] sceneCars = FindObjectsByType<TopDownCarController>();
+            for (int i = 0; i < sceneCars.Length; i++)
+            {
+                var car = sceneCars[i];
+                if (car == null) continue;
+                if (car.TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) continue;
+
+                bool hasNetObj = car.TryGetComponent<Unity.Netcode.NetworkObject>(out var netObj) && netObj.IsSpawned;
+                if (isNet)
+                {
+                    if (hasNetObj && !netObj.IsOwner && netObj.OwnerClientId != localId) continue;
+                    return car;
+                }
+                else if (!hasNetObj || netObj.IsOwner)
+                {
+                    return car;
+                }
+            }
+
+            return null;
         }
 
         #region Kỹ năng 1: Drift Mini-Turbo (Mario Kart Drift Sparks) & Nạp N2O Zing Speed
@@ -427,18 +484,7 @@ namespace Worlzz.Car
                 }
             }
 
-            // Hỗ trợ AI Bot tự động thi triển kỹ năng Zing Speed (Double Jet & CWW Boost) trên đoạn thẳng
-            if (TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled)
-            {
-                if (jetWindowTimer > 0.2f && jetComboStep < 2 && Mathf.Abs(currentInput.x) < 0.35f)
-                {
-                    TriggerJetBoostTap();
-                }
-                if (storedN2OTanks > 0 && !isN2OTankActive && CurrentSpeed > 12f && Mathf.Abs(currentInput.x) < 0.2f)
-                {
-                    ActivateStoredN2O();
-                }
-            }
+            // AI Bot tự chủ động thi triển kỹ năng Zing Speed (Double Jet & CWW Boost) trong CarAIController.DriveTowardsWaypoint()
         }
 
         /// <summary>
@@ -473,6 +519,7 @@ namespace Worlzz.Car
         /// </summary>
         public bool TriggerJetBoostTap()
         {
+            if (IsControlLockedByMatchState()) return false;
             if (jetWindowTimer <= 0f) return false;
 
             if (jetComboStep == 0)
@@ -527,6 +574,7 @@ namespace Worlzz.Car
         /// </summary>
         public bool ActivateStoredN2O()
         {
+            if (IsControlLockedByMatchState()) return false;
             if (storedN2OTanks <= 0) return false;
 
             storedN2OTanks--;
@@ -777,6 +825,9 @@ namespace Worlzz.Car
             currentInput = Vector2.zero;
             isHandbrake = false;
             isSpinningOut = false;
+            throttleHoldDuringCountdown = 0f;
+            hasTriggeredStartDash = false;
+            stallTimer = 0f;
             maxSpeed = baseMaxSpeed;
             activeOffRoadZones.Clear();
             surfaceSpeedMultiplier = trackBaseSpeedMultiplier;
@@ -831,6 +882,23 @@ namespace Worlzz.Car
         private void FixedUpdate()
         {
             if (rb == null || !rb.simulated) return;
+
+            if (IsControlLockedByMatchState())
+            {
+                var raceMgr = Worlzz.Race.RaceManager.Instance;
+                if (raceMgr != null && raceMgr.CurrentState != Worlzz.Race.MatchState.Results)
+                {
+                    // Trước hiệu lệnh GO! (Waiting / Countdown): giữ xe đứng yên tuyệt đối tại vạch xuất phát
+                    Velocity = Vector2.zero;
+                    rb.angularVelocity = 0f;
+                }
+                else
+                {
+                    rb.linearDamping = Mathf.Lerp(rb.linearDamping, idleDrag * 2.5f, Time.fixedDeltaTime * 4f);
+                }
+                return;
+            }
+
             if (isSpinningOut) return;
 
             ApplyEngineForce();
@@ -855,7 +923,19 @@ namespace Worlzz.Car
             float throttle = currentInput.y;
             // Khi kích hoạt Nitro: Miễn nhiễm giảm tốc độ khi đi vào bãi cỏ/cát lún
             float effectiveSurfaceMultiplier = IsNitroActive ? Mathf.Max(surfaceSpeedMultiplier, 1.0f) : surfaceSpeedMultiplier;
-            float effectiveMaxSpeed = maxSpeed * effectiveSurfaceMultiplier;
+
+            // Bonus tốc độ +1% mỗi Đồng Xu nhặt được trong ván đấu (tối đa +10% kiểu Mario Kart 8, chỉ áp dụng cho người chơi)
+            float coinBonusMult = 1.0f;
+            if (Application.isPlaying && (!TryGetComponent<Worlzz.AI.CarAIController>(out var aiComp) || !aiComp.enabled))
+            {
+                var styleSys = Worlzz.Gameplay.RaceStyleAndComboSystem.Instance;
+                if (styleSys != null && styleSys.IsLocalPlayerCar(this))
+                {
+                    coinBonusMult = styleSys.CoinSpeedMultiplier;
+                }
+            }
+
+            float effectiveMaxSpeed = maxSpeed * effectiveSurfaceMultiplier * coinBonusMult;
             float activeAccel = accelerationFactor * (IsNitroActive ? 1.35f : 1.0f);
 
             // Xử lý cản tự nhiên khi thả chân ga
@@ -1042,6 +1122,7 @@ namespace Worlzz.Car
         /// </summary>
         public void ApplyNitro(float impulse = 18f, float speedMultiplier = 1.35f, float duration = 2.5f)
         {
+            if (IsControlLockedByMatchState()) return;
             if (nitroCoroutine != null) StopCoroutine(nitroCoroutine);
             nitroCoroutine = StartCoroutine(NitroRoutine(impulse, speedMultiplier, duration));
         }

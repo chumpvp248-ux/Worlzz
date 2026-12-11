@@ -78,6 +78,7 @@ namespace Worlzz.Progression
     public class SaveData
     {
         public int version = 1;
+        public string playerName = "Tay đua Worlzz";
         public int coins = 800; // Khởi điểm 800 coins để người chơi trải nghiệm nâng cấp ngay
         public int xp = 0;
         public int playerLevel = 1;
@@ -88,6 +89,7 @@ namespace Worlzz.Progression
 
         public int selectedCarId = 0;
         public int selectedDriverId = 0;
+        public int selectedUnderglowId = 1; // 0=Off, 1=Cyan, 2=Gold, 3=Emerald, 4=Crimson, 5=Purple, 6=Rainbow
 
         // Mặc định xe 0 (Red Turbo) và xe 1 (Blue Streak) mở sẵn
         public List<int> unlockedCars = new List<int> { 0, 1 };
@@ -95,6 +97,7 @@ namespace Worlzz.Progression
         public List<CarUpgradeEntry> carUpgrades = new List<CarUpgradeEntry>();
         public List<BestLapRecord> bestLaps = new List<BestLapRecord>();
         public List<CupRecord> cupRecords = new List<CupRecord>();
+        public List<string> unlockedAchievements = new List<string>();
 
         public string lastSaveTimestamp = string.Empty;
         public string integrityHash = string.Empty;

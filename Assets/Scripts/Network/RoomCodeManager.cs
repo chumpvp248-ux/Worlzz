@@ -113,6 +113,35 @@ namespace Worlzz.Network
                 return false;
             }
 
+            string trimmed = roomCode.Trim();
+
+            // Hỗ trợ nhập trực tiếp địa chỉ IPv4 hoặc IP:Port (dùng cho LAN, Port Forward thủ công, ZeroTier/Tailscale)
+            if (trimmed.Contains("."))
+            {
+                string hostPart = trimmed;
+                ushort parsedPort = 7777;
+                int colonIdx = trimmed.LastIndexOf(':');
+                if (colonIdx > 0 && colonIdx < trimmed.Length - 1)
+                {
+                    hostPart = trimmed.Substring(0, colonIdx).Trim();
+                    string portStr = trimmed.Substring(colonIdx + 1).Trim();
+                    if (!ushort.TryParse(portStr, out parsedPort) || parsedPort == 0)
+                    {
+                        errorReason = "Số cổng (Port) không hợp lệ (1-65535)!";
+                        return false;
+                    }
+                }
+
+                string[] octets = hostPart.Split('.');
+                if (octets.Length == 4 && IPAddress.TryParse(hostPart, out IPAddress directIp) &&
+                    directIp.AddressFamily == AddressFamily.InterNetwork)
+                {
+                    ipAddress = directIp.ToString();
+                    port = parsedPort;
+                    return true;
+                }
+            }
+
             // Chuẩn hoá: Xoá tiền tố, dấu gạch nối, khoảng trắng và chuyển chữ hoa
             string clean = roomCode.Trim().ToUpperInvariant()
                 .Replace("WZ-", string.Empty)

@@ -8,10 +8,12 @@ namespace Worlzz.Combat
     public enum ItemType : byte
     {
         None = 0,
-        Rocket = 1,    // Tên lửa tầm nhiệt đơn giản (Red Shell)
-        OilSlick = 2,  // Vũng dầu làm xoay mất lái (Banana Trap)
-        Nitro = 3,     // Tăng tốc tức thì (Mushroom Boost)
-        Star = 4       // Ngôi sao bất tử Mario Kart (Super Star)
+        Rocket = 1,       // Tên lửa tầm nhiệt
+        OilSlick = 2,     // Vũng dầu làm xoay mất lái
+        Nitro = 3,        // Tăng tốc tức thì
+        Star = 4,         // Ngôi sao bất tử (Super Star)
+        Shield = 5,       // Khiên năng lượng chặn 1 đòn sát thương / Tên lửa
+        EmpShockwave = 6  // Sóng xung kích EMP làm chậm đối thủ gần & phá tên lửa đang đuổi
     }
 
     /// <summary>

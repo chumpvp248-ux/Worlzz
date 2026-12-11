@@ -1,9 +1,6 @@
 using Unity.Netcode;
 using UnityEngine;
 using Worlzz.Car;
-#if ENABLE_INPUT_SYSTEM
-using UnityEngine.InputSystem;
-#endif
 
 namespace Worlzz.Network
 {
@@ -69,9 +66,11 @@ namespace Worlzz.Network
             if (TryGetComponent<Worlzz.AI.CarAIController>(out var ai) && ai.enabled) return;
             if (TryGetComponent<CarInputHandler>(out var inputHandler) && !inputHandler.enabled) return;
 
-            // Nếu xe đang bị nổ/chết chờ hồi sinh thì không nhận input
-            if (TryGetComponent<CarHealthAndCombat>(out var health) && health.IsDead)
+            // Nếu xe đang bị nổ/chết chờ hồi sinh hoặc đang Pause thì khóa & xóa input đang giữ
+            if ((TryGetComponent<CarHealthAndCombat>(out var health) && health.IsDead) ||
+                (Worlzz.UI.PlayerHUDController.Instance != null && Worlzz.UI.PlayerHUDController.Instance.IsPaused))
             {
+                FlushZeroInputIfNeeded();
                 return;
             }
 
@@ -80,11 +79,12 @@ namespace Worlzz.Network
             bool cannotDrive = Worlzz.Race.RaceManager.Instance != null && !Worlzz.Race.RaceManager.Instance.CanDrive;
             if (cannotDrive && !isCountdown)
             {
+                FlushZeroInputIfNeeded();
                 return;
             }
 
-            Vector2 input = ReadLocalInput();
-            bool handbrake = ReadLocalHandbrake();
+            bool unusedPadState = false;
+            CarInputHandler.SampleCombinedControls(out Vector2 input, out bool handbrake, out _, out _, ref unusedPadState, false);
 
             if (isCountdown)
             {
@@ -113,6 +113,23 @@ namespace Worlzz.Network
                 {
                     SubmitInputServerRpc(input, handbrake);
                 }
+            }
+        }
+
+        private void FlushZeroInputIfNeeded()
+        {
+            if (lastSentInput == Vector2.zero && !lastSentHandbrake) return;
+            lastSentInput = Vector2.zero;
+            lastSentHandbrake = false;
+            lastSendTime = Time.time;
+
+            if (carController != null)
+            {
+                carController.SetInput(Vector2.zero, false);
+            }
+            if (!IsServer)
+            {
+                SubmitInputServerRpc(Vector2.zero, false);
             }
         }
 
@@ -203,75 +220,6 @@ namespace Worlzz.Network
             {
                 carController.SetInput(input, handbrake);
             }
-        }
-
-        private Vector2 ReadLocalInput()
-        {
-            Vector2 input = Vector2.zero;
-
-#if ENABLE_INPUT_SYSTEM
-            if (Keyboard.current != null)
-            {
-                if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed) input.y += 1f;
-                if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) input.y -= 1f;
-                if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) input.x -= 1f;
-                if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) input.x += 1f;
-            }
-
-            if (Gamepad.current != null)
-            {
-                Vector2 stick = Gamepad.current.leftStick.ReadValue();
-                if (Mathf.Abs(stick.x) > 0.12f) input.x = Mathf.Clamp(input.x + stick.x, -1f, 1f);
-                if (Mathf.Abs(stick.y) > 0.12f) input.y = Mathf.Clamp(input.y + stick.y, -1f, 1f);
-
-                float rt = Gamepad.current.rightTrigger.ReadValue();
-                float lt = Gamepad.current.leftTrigger.ReadValue();
-                if (rt > 0.1f) input.y = Mathf.Clamp(input.y + rt, -1f, 1f);
-                if (lt > 0.1f) input.y = Mathf.Clamp(input.y - lt, -1f, 1f);
-                if (Gamepad.current.buttonSouth.isPressed) input.y = 1f;
-            }
-#endif
-            if (input == Vector2.zero)
-            {
-                try
-                {
-                    float h = Input.GetAxisRaw("Horizontal");
-                    float v = Input.GetAxisRaw("Vertical");
-                    if (Mathf.Abs(h) > 0.1f || Mathf.Abs(v) > 0.1f)
-                    {
-                        input = new Vector2(h, v);
-                    }
-                }
-                catch { }
-            }
-
-            return input;
-        }
-
-        private bool ReadLocalHandbrake()
-        {
-#if ENABLE_INPUT_SYSTEM
-            if (Keyboard.current != null)
-            {
-                // Dành riêng phím Shift cho Phanh tay / Drift; phím Ctrl & E cho N2O; phím Space cho Vũ khí
-                if (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed)
-                    return true;
-            }
-
-            if (Gamepad.current != null)
-            {
-                if (Gamepad.current.buttonWest.isPressed || Gamepad.current.leftShoulder.isPressed)
-                    return true;
-            }
-#endif
-            try
-            {
-                if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
-                    return true;
-            }
-            catch { }
-
-            return false;
         }
     }
 }

@@ -6,6 +6,13 @@ using Worlzz.Audio;
 
 namespace Worlzz.Settings
 {
+    public enum TouchControlMode
+    {
+        Auto = 0,
+        AlwaysOn = 1,
+        Off = 2
+    }
+
     /// <summary>
     /// Singleton quản lý toàn bộ cấu hình Cài đặt (Settings) của trò chơi:
     /// 1. Âm thanh (Audio): Master, Music (BGM), SFX liên kết với Unity AudioMixer & AudioManager.
@@ -47,6 +54,7 @@ namespace Worlzz.Settings
         private const string PREF_KEY_FULLSCREEN = "Worlzz_Settings_Fullscreen";
         private const string PREF_KEY_VSYNC = "Worlzz_Settings_VSync";
         private const string PREF_KEY_QUALITY = "Worlzz_Settings_Quality";
+        private const string PREF_KEY_TOUCH = "Worlzz_Settings_TouchMode";
 
         // Current Active Settings
         public float MasterVolume { get; private set; }
@@ -55,6 +63,7 @@ namespace Worlzz.Settings
         public bool IsFullscreen { get; private set; }
         public bool IsVSync { get; private set; }
         public int QualityLevel { get; private set; }
+        public TouchControlMode TouchMode { get; private set; } = TouchControlMode.Auto;
         public Resolution CurrentResolution { get; private set; }
 
         // Danh sách độ phân giải đã lọc trùng lặp
@@ -251,6 +260,23 @@ namespace Worlzz.Settings
 
             QualitySettings.vSyncCount = IsVSync ? 1 : 0;
         }
+
+        public void SetTouchControlMode(TouchControlMode mode)
+        {
+            TouchMode = mode;
+            OnSettingsChanged?.Invoke();
+        }
+
+        public bool ShouldShowTouchControls()
+        {
+            if (TouchMode == TouchControlMode.AlwaysOn) return true;
+            if (TouchMode == TouchControlMode.Off) return false;
+#if ENABLE_INPUT_SYSTEM
+            return UnityEngine.InputSystem.Touchscreen.current != null && Application.isMobilePlatform;
+#else
+            return Input.touchSupported && Application.isMobilePlatform;
+#endif
+        }
         #endregion
 
         #region PlayerPrefs Persistence
@@ -272,6 +298,7 @@ namespace Worlzz.Settings
             PlayerPrefs.SetInt(PREF_KEY_FULLSCREEN, IsFullscreen ? 1 : 0);
             PlayerPrefs.SetInt(PREF_KEY_VSYNC, IsVSync ? 1 : 0);
             PlayerPrefs.SetInt(PREF_KEY_QUALITY, QualityLevel);
+            PlayerPrefs.SetInt(PREF_KEY_TOUCH, (int)TouchMode);
 
             PlayerPrefs.Save();
             Debug.Log("[GameSettingsManager] Đã lưu cấu hình cài đặt vào PlayerPrefs thành công!");
@@ -291,6 +318,8 @@ namespace Worlzz.Settings
             IsFullscreen = PlayerPrefs.GetInt(PREF_KEY_FULLSCREEN, defaultFullscreen ? 1 : 0) == 1;
             IsVSync = PlayerPrefs.GetInt(PREF_KEY_VSYNC, defaultVSync ? 1 : 0) == 1;
             QualityLevel = PlayerPrefs.GetInt(PREF_KEY_QUALITY, defaultQualityLevel);
+            int savedTouch = PlayerPrefs.GetInt(PREF_KEY_TOUCH, (int)TouchControlMode.Auto);
+            TouchMode = (TouchControlMode)Mathf.Clamp(savedTouch, 0, 2);
 
             // 3. Tải Độ phân giải
             int savedWidth = PlayerPrefs.GetInt(PREF_KEY_RES_WIDTH, Screen.currentResolution.width);
@@ -337,6 +366,7 @@ namespace Worlzz.Settings
             IsFullscreen = defaultFullscreen;
             IsVSync = defaultVSync;
             QualityLevel = defaultQualityLevel;
+            TouchMode = TouchControlMode.Auto;
 
             CurrentResolutionIndex = FilteredResolutions.Count > 0 ? FilteredResolutions.Count - 1 : 0;
             if (CurrentResolutionIndex < FilteredResolutions.Count)

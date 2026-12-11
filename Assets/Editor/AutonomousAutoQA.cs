@@ -15,6 +15,9 @@ using Worlzz.Settings;
 using Worlzz.UI;
 using Worlzz.AI;
 using Worlzz.Environment;
+using Worlzz.GameModes;
+using Worlzz.Gameplay;
+using Worlzz.Progression;
 using Worlzz.SceneManagement;
 
 /// <summary>
@@ -95,6 +98,7 @@ public static class AutonomousAutoQA
             RunOnlineMultiplayerTests();
             RunGameModesAndTrackCatalogTests();
             RunZingSpeedAndMapUpgradeTests();
+            RunP10ProductPolishTests();
 
             // 3. Chạy Kiểm Thử Từng Scene & Giao Diện UI/UX Trực Quan (Visual Tests)
             TestMainMenuSceneAndUI();
@@ -844,6 +848,159 @@ public static class AutonomousAutoQA
                 UnityEngine.Object.DestroyImmediate(arenaObj);
                 AddTest("BugFixes", "BattleArenaEliminationTracking", arenaEliminated,
                     "BattleArenaManager theo dõi chính xác 3 mạng, cộng điểm Kills và loại tay đua khi hết mạng");
+
+                // 14. Kiểm thử Khiên Năng Lượng (Shield) chặn 100% sát thương & tiêu thụ sạch sẽ
+                health.ResetHealthOffline();
+                int hpBeforeShield = health.CurrentHealth;
+                var weapon = carObj.GetComponent<CarWeaponController>() ?? carObj.AddComponent<CarWeaponController>();
+                weapon.EnsureComponents();
+                weapon.GiveItem(ItemType.Shield);
+                weapon.TriggerUseItem();
+                bool shieldActivated = health.IsShieldActive && weapon.CurrentItem == ItemType.None;
+                health.TakeDamage(45, 101UL);
+                bool shieldBlockedDmg = !health.IsShieldActive && health.CurrentHealth == hpBeforeShield;
+                AddTest("Combat", "ShieldBlocksDamageAndClears", shieldActivated && shieldBlockedDmg,
+                    $"Khiên Năng Lượng kích hoạt={shieldActivated}, chặn nguyên 45 sát thương giữ HP={health.CurrentHealth}/{hpBeforeShield}");
+
+                // 15. Kiểm thử Sóng Xung Kích EMP làm chậm/gây sát thương đối thủ gần & phá Tên lửa đang đuổi
+                GameObject empRivalObj = new GameObject("Car_Bot_99");
+                GameObject empRocketObj = new GameObject("QA_EmpTargetRocket");
+                try
+                {
+                    empRivalObj.transform.position = carObj.transform.position + new Vector3(5f, 0f, 0f);
+                    empRivalObj.AddComponent<Rigidbody2D>();
+                    empRivalObj.AddComponent<BoxCollider2D>();
+                    var rivalCtrl = empRivalObj.AddComponent<TopDownCarController>();
+                    rivalCtrl.EnsureComponents();
+                    empRivalObj.AddComponent<CarAIController>();
+                    var rivalHealth = empRivalObj.AddComponent<CarHealthAndCombat>();
+                    rivalHealth.ResetHealthOffline();
+                    rivalHealth.SetAssignedRacerId(199UL);
+                    int rivalStartHp = rivalHealth.CurrentHealth;
+
+                    empRocketObj.transform.position = carObj.transform.position + new Vector3(4f, 0f, 0f);
+                    empRocketObj.AddComponent<Rigidbody2D>();
+                    empRocketObj.AddComponent<BoxCollider2D>().isTrigger = true;
+                    var empRocket = empRocketObj.AddComponent<HomingRocket>();
+                    empRocket.EnsureComponents();
+                    empRocket.SetTargetForTest(health.EffectiveRacerId, carObj.transform);
+
+                    weapon.GiveItem(ItemType.EmpShockwave);
+                    weapon.TriggerUseItem();
+
+                    bool rivalHit = rivalHealth.CurrentHealth == Mathf.Max(0, rivalStartHp - 22);
+                    bool rocketCleared = empRocketObj == null || !HomingRocket.ActiveRockets.Contains(empRocket);
+                    AddTest("Combat", "EmpShockwaveNeutralizesRocketAndDamagesRival", rivalHit && rocketCleared,
+                        $"EMP gây 22 dmg lên đối thủ (HP {rivalStartHp}->{rivalHealth.CurrentHealth}) & phá tên lửa={rocketCleared}");
+                }
+                finally
+                {
+                    if (empRocketObj != null) UnityEngine.Object.DestroyImmediate(empRocketObj);
+                    if (empRivalObj != null) UnityEngine.Object.DestroyImmediate(empRivalObj);
+                }
+
+                // 16. Kiểm thử Hệ thống Style Combo & Xu Tăng Tốc Mario Kart 8 (+10% Top Speed tại 10 xu)
+                GameObject styleObj = new GameObject("QA_StyleCombo_Test");
+                try
+                {
+                    var styleSys = styleObj.AddComponent<RaceStyleAndComboSystem>();
+                    styleSys.RegisterStyleAction(Vector3.zero, "QA DRIFT", Color.cyan, 100, 0f, 0);
+                    styleSys.RegisterStyleAction(Vector3.zero, "QA OVERTAKE", Color.green, 120, 0f, 0);
+                    styleSys.RegisterStyleAction(Vector3.zero, "QA NEAR MISS", Color.yellow, 110, 0f, 0);
+                    for (int c = 0; c < 12; c++)
+                    {
+                        styleSys.NotifyCoinPickedUp(Vector3.zero, 0);
+                    }
+                    bool styleOk = styleSys.ComboCount == 3 && styleSys.StyleScore == 440 &&
+                                   styleSys.CoinSpeedStacks == 10 && Mathf.Approximately(styleSys.CoinSpeedMultiplier, 1.10f);
+                    AddTest("Gameplay", "StyleComboAndCoinBonusProgression", styleOk,
+                        $"Combo={styleSys.ComboCount}, Style={styleSys.StyleScore}, CoinStacks={styleSys.CoinSpeedStacks}/10 (x{styleSys.CoinSpeedMultiplier:F2})");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(styleObj);
+                }
+
+                // 17. Kiểm thử Ghost Car nội suy & Tùy biến Đèn Gầm Underglow
+                GameObject ttObj = new GameObject("QA_Ghost_Test");
+                GameObject pmObj = new GameObject("QA_Prog_Test");
+                try
+                {
+                    var ttMgr = ttObj.AddComponent<TimeTrialManager>();
+                    var testFrames = new List<TimeTrialManager.GhostFrame>
+                    {
+                        new TimeTrialManager.GhostFrame { t = 0f, x = 0f, y = 0f, zRot = 0f },
+                        new TimeTrialManager.GhostFrame { t = 2f, x = 20f, y = 10f, zRot = 90f }
+                    };
+                    ttMgr.SetGhostFramesForTest("QA_Ghost_Test", 2f, 0, testFrames, persist: false);
+                    bool ghostOk = ttMgr.HasGhostRecording &&
+                                   ttMgr.TrySampleGhostPose(1f, out Vector3 gPos, out float gRot) &&
+                                   Mathf.Abs(gPos.x - 10f) < 0.05f &&
+                                   Mathf.Abs(gPos.y - 5f) < 0.05f &&
+                                   Mathf.Abs(gRot - 45f) < 0.5f;
+                    ttMgr.ClearGhostDataForTrack("QA_Ghost_Test");
+
+                    var pm = pmObj.AddComponent<ProgressionManager>();
+                    pm.LoadOrCreateSave();
+                    int oldGlow = pm.SelectedUnderglowId;
+                    pm.SetUnderglow(5);
+                    bool glowOk = pm.SelectedUnderglowId == 5 &&
+                                  ProgressionManager.UnderglowNames.Length == 7 &&
+                                  ProgressionManager.CareerMilestones.Length >= 6;
+                    pm.SetUnderglow(oldGlow);
+
+                    AddTest("Progression", "TimeTrialGhostInterpolationAndUnderglow", ghostOk && glowOk,
+                        $"Ghost Car nội suy t=1.0s chuẩn xác ({ghostOk}) & Underglow/Achievements lưu ổn định ({glowOk})");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(ttObj);
+                    UnityEngine.Object.DestroyImmediate(pmObj);
+                }
+
+                // 18. Kiểm thử Khóa Di Chuyển Xe Trong Thời Gian Chờ & Đếm Ngược (3-2-1) Dù Người Chơi Nhấn Ga
+                GameObject raceLockObj = new GameObject("QA_RaceLock_Test");
+                try
+                {
+                    var rm = raceLockObj.AddComponent<RaceManager>();
+                    var fixedUpdateMethod = typeof(TopDownCarController).GetMethod("FixedUpdate",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+                    ctrl.ResetPhysics();
+                    ctrl.SetInput(new Vector2(0.5f, 1f), true);
+
+                    rm.SetMatchStateForTest(MatchState.Waiting, 3f);
+                    ctrl.Velocity = new Vector2(0f, 5f);
+                    fixedUpdateMethod?.Invoke(ctrl, null);
+                    bool lockedInWaiting = ctrl.Velocity == Vector2.zero && ctrl.IsControlLockedByMatchState();
+
+                    rm.SetMatchStateForTest(MatchState.Countdown, 2f);
+                    ctrl.Velocity = new Vector2(0f, 8f);
+                    fixedUpdateMethod?.Invoke(ctrl, null);
+                    ctrl.ApplyNitro(20f, 1.4f, 1.5f);
+                    bool lockedInCountdown = ctrl.Velocity == Vector2.zero && !ctrl.IsNitroActive && ctrl.ThrottleInput > 0.9f;
+
+                    rm.SetMatchStateForTest(MatchState.Racing, 0f);
+                    bool unlockedInRacing = !ctrl.IsControlLockedByMatchState() && rm.CanDrive;
+
+                    AddTest("BugFixes", "PreCountdownBlocksMovementWhilePreservingRocketStart",
+                        lockedInWaiting && lockedInCountdown && unlockedInRacing,
+                        $"Khóa tuyệt đối vận tốc trước GO! (Waiting={lockedInWaiting}, Countdown={lockedInCountdown}, Unlocked={unlockedInRacing})");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(raceLockObj);
+                }
+
+                // 19. Kiểm thử Hồi Sinh Tự Động Không Bị Kẹt 0.0s Khi Xe Nổ Do Cạn Máu
+                health.ResetHealthOffline();
+                health.TakeDamage(health.MaxHealth + 25, 101UL);
+                bool diedCleanly = health.IsDead && health.CurrentHealth == 0 && !ctrl.enabled;
+                health.AdvanceRespawnTimerForTest(5.0f);
+                bool respawnedCleanly = !health.IsDead && health.CurrentHealth == health.MaxHealth && ctrl.enabled;
+                AddTest("BugFixes", "CarDeathRespawnsCleanlyAndClearsDeadState",
+                    diedCleanly && respawnedCleanly,
+                    $"Nổ xe (isDead={diedCleanly}) -> tự hồi sinh đầy {health.CurrentHealth}/{health.MaxHealth} HP & mở khóa điều khiển ({respawnedCleanly})");
             }
             finally
             {
@@ -859,6 +1016,72 @@ public static class AutonomousAutoQA
             UnityEngine.Object.DestroyImmediate(carObj);
             UnityEngine.Object.DestroyImmediate(padObj);
         }
+    }
+
+    private static void RunP10ProductPolishTests()
+    {
+        Debug.Log("\n--- [AutonomousAutoQA] KIỂM THỬ P10 (AUDIO WAV, IP:PORT, PROFILE, QUICK CHAT, TOUCH) ---");
+
+        // 1. Verify all 15 Resource WAV audio files exist cleanly on disk
+        string[] expectedWavs = new string[]
+        {
+            "LobbyBGM.wav", "RaceBGM.wav", "CountdownBeep.wav", "CountdownGo.wav",
+            "ItemPickup.wav", "RouletteTick.wav", "ItemFanfare.wav", "StarPower.wav",
+            "CrashSoft.wav", "CrashHard.wav", "Explosion.wav", "RocketLaunch.wav",
+            "NitroBoost.wav", "OilSlip.wav", "CrateBreak.wav"
+        };
+        int foundWavs = 0;
+        foreach (string wav in expectedWavs)
+        {
+            if (File.Exists(Path.Combine("Assets/Resources/Audio", wav))) foundWavs++;
+        }
+        AddTest("P10_Audio", "ResourceWavFilesGenerated", foundWavs == expectedWavs.Length,
+            $"Đã xác nhận {foundWavs}/{expectedWavs.Length} tệp âm thanh .wav trong Assets/Resources/Audio");
+
+        // 2. Verify Direct IP & IP:Port decoding alongside Base32 WZ-XXXX-XXXXX
+        bool ipPortOk = RoomCodeManager.TryDecodeRoomCode("192.168.1.50:7778", out string decIp, out ushort decPort, out string _)
+            && decIp == "192.168.1.50" && decPort == 7778;
+        bool ipDefaultOk = RoomCodeManager.TryDecodeRoomCode("10.0.0.8", out string decIp2, out ushort decPort2, out string _)
+            && decIp2 == "10.0.0.8" && decPort2 == 7777;
+        bool badPortRejected = !RoomCodeManager.TryDecodeRoomCode("192.168.1.50:99999", out _, out _, out _);
+        AddTest("P10_Online", "DirectIPAndPortDecoding", ipPortOk && ipDefaultOk && badPortRejected,
+            $"IP:Port={ipPortOk}, IP={ipDefaultOk}, RejectInvalidPort={badPortRejected}");
+
+        // 3. Verify Progression Profile Name & 10-track BestLap persistence helpers
+        var progGo = new GameObject("QA_ProgProfile_Test");
+        try
+        {
+            var pm = progGo.AddComponent<ProgressionManager>();
+            pm.LoadOrCreateSave();
+            string prevName = pm.PlayerName;
+            pm.SetPlayerName("WorlzzProRacer2026Champion");
+            bool truncatedOk = pm.PlayerName.Length <= 20 && pm.PlayerName == "WorlzzProRacer2026Ch";
+            pm.SetPlayerName(string.IsNullOrWhiteSpace(prevName) ? "Tay đua Worlzz" : prevName);
+            pm.RecordBestLapTime("track_01_city", 42.34f, false);
+            var rec = pm.GetBestLapRecord("track_01_city");
+            bool recOk = rec != null && rec.bestLapSeconds > 0f && rec.bestLapSeconds <= 42.34f;
+            AddTest("P10_Profile", "NicknameAndBestLapHelpers", truncatedOk && recOk,
+                $"Sanitize<=20chars={truncatedOk}, BestLapRecorded={recOk}");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(progGo);
+        }
+
+        // 4. Verify Quick Chat JSON Serialization & Touch Control Virtual Bridge
+        var chatMsg = new LobbyManager.LobbyChatMessage { senderName = "Tester", message = "Sẵn sàng!", timestamp = "12:00" };
+        var parsedChat = JsonUtility.FromJson<LobbyManager.LobbyChatMessage>(JsonUtility.ToJson(chatMsg));
+        bool chatRoundTrip = parsedChat != null && parsedChat.senderName == "Tester" && parsedChat.message == "Sẵn sàng!";
+
+        CarInputHandler.ResetVirtualInputs();
+        CarInputHandler.VirtualSteerX = -0.8f;
+        CarInputHandler.VirtualThrottleY = 1.0f;
+        CarInputHandler.QueueVirtualWeaponUse();
+        bool consumedWeapon = CarInputHandler.ConsumeVirtualWeaponUse() && !CarInputHandler.ConsumeVirtualWeaponUse();
+        bool touchBridgeOk = Mathf.Approximately(CarInputHandler.VirtualSteerX, -0.8f) && consumedWeapon;
+        CarInputHandler.ResetVirtualInputs();
+        AddTest("P10_UX", "QuickChatAndTouchInputBridge", chatRoundTrip && touchBridgeOk,
+            $"ChatRoundTrip={chatRoundTrip}, VirtualTouchInput={touchBridgeOk}");
     }
     #endregion
 
@@ -1074,7 +1297,7 @@ public static class AutonomousAutoQA
         AddTest("Track03_Visual", "MainCameraExists", cam != null, "Camera chính tồn tại");
 
         bool hasWaypoints = UnityEngine.Object.FindAnyObjectByType<TrackWaypoints>() != null;
-        AddTest("Track03_Road", "TrackWaypointsExists", hasWaypoints, "Chuỗi Waypoint tim đường đua F1");
+        AddTest("Track03_Road", "TrackWaypointsExists", hasWaypoints, "Chuỗi Waypoint tim đường đua Grand Prix");
 
         bool hasCheckpoints = UnityEngine.Object.FindObjectsByType<TrackCheckpoint>().Length >= 8;
         AddTest("Track03_Road", "TrackCheckpointsComplete", hasCheckpoints, "Hệ thống Checkpoint đường đua đầy đủ");
@@ -1083,7 +1306,7 @@ public static class AutonomousAutoQA
         AddTest("Track03_Road", "TrackSpawnPointsExists", hasSpawns, "Vạch lưới xuất phát 8 xe (Starting Grid)");
 
         int boostPadCount = UnityEngine.Object.FindObjectsByType<SpeedBoostPad>().Length;
-        AddTest("Track03_Road", "SpeedBoostPadsInstalled", boostPadCount >= 6, $"Đã lắp đặt {boostPadCount} Dải Tăng Tốc (SpeedBoostPad) trên đường đua F1");
+        AddTest("Track03_Road", "SpeedBoostPadsInstalled", boostPadCount >= 6, $"Đã lắp đặt {boostPadCount} Dải Tăng Tốc (SpeedBoostPad) trên đường đua Grand Prix");
 
         bool hasEnvMgr = UnityEngine.Object.FindAnyObjectByType<TrackEnvironmentManager>() != null;
         AddTest("Track03_Visual", "TrackEnvironmentManagerAttached", hasEnvMgr, "Đã tích hợp TrackEnvironmentManager điều phối 10 chủ đề bản đồ");
@@ -1092,7 +1315,7 @@ public static class AutonomousAutoQA
         PrepareCanvasForCameraRender(canvas, cam);
 
         string shot1 = $"{SCREENSHOTS_DIR}/Track03_GrandPrix_overview.png";
-        CaptureCameraToPNG(cam, shot1, 1920, 1080, "Toàn cảnh đường đua F1 Grand Prix Mini Pixel Pack 2");
+        CaptureCameraToPNG(cam, shot1, 1920, 1080, "Toàn cảnh đường đua Grand Prix Speedway");
     }
 
     private static void PrepareCanvasForCameraRender(Canvas canvas, Camera cam)
@@ -1151,7 +1374,6 @@ public static class AutonomousAutoQA
     }
     #endregion
 
-    [MenuItem("Worlzz/📦 Build Standalone Windows 64-bit")]
     public static void BuildStandaloneWindows64()
     {
         string buildDir = "Builds/Windows";

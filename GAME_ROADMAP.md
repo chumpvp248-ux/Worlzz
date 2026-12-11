@@ -176,3 +176,22 @@ Kế hoạch triển khai và tiến độ thực tế theo các giai đoạn ho
   - Modal chọn chế độ tích hợp trên Main Menu.
   - Nâng cấp bộ Test tự động lên **82 / 82 Test Cases PASS (100%)**.
   - Đóng gói và xác minh thành công bản build Windows `Builds/Windows/Worlzz.exe`.
+
+---
+
+### [P10] HOÀN THIỆN SẢN PHẨM, TÀI LIỆU, ÂM THANH THẬT & MỞ RỘNG NÂNG CAO
+- [x] **P10.1: Dọn sạch bản quyền UI & Đồng bộ giao diện Neo-Arcade**
+  - Gỡ bỏ các nhãn thương hiệu bên thứ ba khỏi UI, dữ liệu đường đua, tiêu đề giải Cúp và bảng tạm dừng.
+  - Sửa triệt để lỗi ẩn thiếu container cha (`HP_Group`, `Speed_Group`, `Rank_Group`, `InfoPanel`), lỗi rớt dòng thanh điều khiển Lobby và thứ tự hiển thị Modal Settings.
+- [x] **P10.2: Âm thanh `.wav` thực tế (`Assets/Resources/Audio/`)**
+  - Sinh và tích hợp 15 tệp âm thanh PCM 44.1kHz (`LobbyBGM.wav`, `RaceBGM.wav`, cùng đầy đủ SFX chiến đấu & đếm ngược) nạp trực tiếp từ `Resources/Audio/` với fallback an toàn.
+- [x] **P10.3: Hồ sơ Tay đua, Đồng bộ Biệt danh & Bảng Kỷ lục 10 Đường đua**
+  - Lưu tùy biến `playerName` trong `SaveData`/`ProgressionManager`, đồng bộ vào `LobbyManager`, `MainMenuUI`, `PostRaceUI`.
+  - Tạo giao diện `ProfileAndLeaderboardUI` hiển thị thống kê sự nghiệp, danh hiệu 3 Giải Cúp và bảng Best Lap 10 đường đua.
+- [x] **P10.4: Kết nối IP:Port trực tiếp, UGS Relay Guard & Quick Chat Lobby**
+  - Hỗ trợ nhập trực tiếp `IP` / `IP:Port` song song mã `WZ-XXXX-XXXXX` trong `RoomCodeManager`, bổ sung conditional hook `WORLZZ_UGS_RELAY` trong `UnityRelayProvider`.
+  - Bổ sung thanh Chat nhanh 4 mẫu câu đồng bộ qua NGO `CustomMessagingManager` trong Lobby.
+- [x] **P10.5: Thời tiết hạt 2D, Đạo cụ bản đồ, Đấu trường Colosseum & Điều khiển Cảm ứng**
+  - Render đầy đủ các hiệu ứng `TrackWeatherType`, cột/đèn cảnh quan theo chủ đề, vòng trung tâm + 4 Boost Pad cho `Battle Colosseum`, và bộ nút cảm ứng ảo (`Auto / AlwaysOn / Off`).
+- [x] **P10.6: Cập nhật tài liệu & Mở rộng Bộ kiểm thử QA**
+  - Cập nhật đồng bộ `README.md`, `BUILD_AND_RUN.md`, `ProjectSettings` (`Worlzz Studio`) và bổ sung các nhóm test mới trong `AutonomousAutoQA.cs`.

@@ -1,6 +1,8 @@
 using Unity.Netcode;
 using UnityEngine;
+using Worlzz.AI;
 using Worlzz.Car;
+using Worlzz.Gameplay;
 
 namespace Worlzz.Environment
 {
@@ -43,12 +45,15 @@ namespace Worlzz.Environment
                 float impactSpeed = collision.relativeVelocity.magnitude;
                 if (impactSpeed >= minBreakSpeed)
                 {
-                    BreakCrate();
+                    bool byLocalPlayer = RaceStyleAndComboSystem.Instance != null
+                        ? RaceStyleAndComboSystem.Instance.IsLocalPlayerCar(car)
+                        : (!car.TryGetComponent<CarAIController>(out var ai) || !ai.enabled);
+                    BreakCrate(byLocalPlayer);
                 }
             }
         }
 
-        public void TakeDamage(int damage)
+        public void TakeDamage(int damage, bool byLocalPlayer = false)
         {
             bool isServer = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsServer : true;
             if (!isServer || isBroken) return;
@@ -56,14 +61,20 @@ namespace Worlzz.Environment
             health -= damage;
             if (health <= 0)
             {
-                BreakCrate();
+                BreakCrate(byLocalPlayer);
             }
         }
 
-        private void BreakCrate()
+        private void BreakCrate(bool notifyLocalPlayer = false)
         {
             if (isBroken) return;
             isBroken = true;
+
+            RaceStyleAndComboSystem.SpawnBurstCoins(transform.position, 2);
+            if (notifyLocalPlayer)
+            {
+                RaceStyleAndComboSystem.EnsureInstance()?.NotifyCrateSmashed(transform.position, true);
+            }
 
             if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
             {

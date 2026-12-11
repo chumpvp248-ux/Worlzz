@@ -67,6 +67,8 @@ namespace Worlzz.UI
         [Header("Feedback Toast (Optional)")]
         [SerializeField] private TextMeshProUGUI feedbackToastText;
 
+        private Button touchModeButton;
+        private TextMeshProUGUI touchModeLabel;
         private float feedbackTimer = 0f;
         private float lastGamepadCheckTime = 0f;
 
@@ -174,7 +176,67 @@ namespace Worlzz.UI
             if (applyButton != null) applyButton.onClick.AddListener(OnApplyClicked);
             if (resetDefaultsButton != null) resetDefaultsButton.onClick.AddListener(OnResetDefaultsClicked);
             if (closeButton != null) closeButton.onClick.AddListener(Close);
+
+            EnsureTouchControlToggleUI();
         }
+
+        private void EnsureTouchControlToggleUI()
+        {
+            if (controlsPanel == null || touchModeButton != null) return;
+            Transform deviceCard = controlsPanel.transform.Find("GamepadStatusCard");
+            if (deviceCard == null) return;
+
+            Transform existingBtn = deviceCard.Find("TouchModeToggleBtn");
+            if (existingBtn != null)
+            {
+                touchModeButton = existingBtn.GetComponent<Button>();
+                touchModeLabel = touchModeButton != null ? touchModeButton.GetComponentInChildren<TextMeshProUGUI>() : null;
+            }
+            else
+            {
+                if (gamepadStatusText != null)
+                {
+                    var grt = gamepadStatusText.rectTransform;
+                    grt.anchoredPosition = new Vector2(-110f, 0f);
+                    grt.sizeDelta = new Vector2(465f, 48f);
+                }
+                TMP_FontAsset font = gamepadStatusText != null ? gamepadStatusText.font : ModernUITheme.ResolveFont(controlsPanel.transform);
+                touchModeButton = ModernUITheme.CreateModernButton(deviceCard, "TouchModeToggleBtn",
+                    "CẢM ỨNG: TỰ ĐỘNG", new Vector2(268f, 0f), new Vector2(252f, 42f), ModernUITheme.AccentCyan, font, 13f, false, true);
+                touchModeLabel = touchModeButton.GetComponentInChildren<TextMeshProUGUI>();
+            }
+
+            if (touchModeButton != null)
+            {
+                touchModeButton.onClick.RemoveAllListeners();
+                touchModeButton.onClick.AddListener(OnCycleTouchModeClicked);
+            }
+            UpdateTouchModeButtonLabel();
+        }
+
+        private void OnCycleTouchModeClicked()
+        {
+            var mgr = GameSettingsManager.Instance;
+            if (mgr == null) return;
+            TouchControlMode next = (TouchControlMode)(((int)mgr.TouchMode + 1) % 3);
+            mgr.SetTouchControlMode(next);
+            UpdateTouchModeButtonLabel();
+            ShowFeedbackToast($"Điều khiển cảm ứng: {GetTouchModeLabel(next)}");
+        }
+
+        private void UpdateTouchModeButtonLabel()
+        {
+            if (touchModeLabel == null) return;
+            TouchControlMode mode = GameSettingsManager.Instance != null ? GameSettingsManager.Instance.TouchMode : TouchControlMode.Auto;
+            touchModeLabel.text = $"CẢM ỨNG: {GetTouchModeLabel(mode)}";
+        }
+
+        private static string GetTouchModeLabel(TouchControlMode mode) => mode switch
+        {
+            TouchControlMode.AlwaysOn => "LUÔN BẬT",
+            TouchControlMode.Off => "TẮT",
+            _ => "TỰ ĐỘNG"
+        };
 
         /// <summary>
         /// Chuyển đổi giữa 3 Tab: 0 = Audio, 1 = Display, 2 = Controls.
@@ -202,13 +264,19 @@ namespace Worlzz.UI
             Image img = btn.GetComponent<Image>();
             if (img != null)
             {
-                img.color = isActive ? activeTabColor : inactiveTabColor;
+                img.color = isActive
+                    ? new Color(0.08f, 0.42f, 0.62f, 0.98f)
+                    : new Color(0.07f, 0.10f, 0.18f, 0.45f);
             }
+
+            ModernUITheme.SetGlassBorderColor(btn.gameObject, isActive
+                ? ModernUITheme.AccentCyan
+                : new Color(0f, 0f, 0f, 0f));
 
             TextMeshProUGUI txt = btn.GetComponentInChildren<TextMeshProUGUI>();
             if (txt != null)
             {
-                txt.color = isActive ? Color.white : new Color(0.85f, 0.85f, 0.85f, 0.7f);
+                txt.color = isActive ? Color.white : ModernUITheme.TextSecondary;
             }
         }
         #endregion
@@ -219,9 +287,25 @@ namespace Worlzz.UI
         /// </summary>
         public void RefreshUIFromSettings()
         {
-            if (GameSettingsManager.Instance == null) return;
-
             var mgr = GameSettingsManager.Instance;
+            if (mgr == null)
+            {
+                if (resolutionDropdown != null && resolutionDropdown.options.Count == 0)
+                {
+                    resolutionDropdown.AddOptions(new List<string> { "1920 x 1080", "1600 x 900", "1280 x 720" });
+                    resolutionDropdown.SetValueWithoutNotify(0);
+                    resolutionDropdown.RefreshShownValue();
+                }
+                if (qualityDropdown != null)
+                {
+                    qualityDropdown.ClearOptions();
+                    qualityDropdown.AddOptions(new List<string>(QualitySettings.names));
+                    qualityDropdown.SetValueWithoutNotify(Mathf.Clamp(QualitySettings.GetQualityLevel(), 0, Mathf.Max(0, QualitySettings.names.Length - 1)));
+                    qualityDropdown.RefreshShownValue();
+                }
+                UpdateGamepadStatus();
+                return;
+            }
 
             // 1. Audio Sliders
             if (masterSlider != null)
@@ -279,6 +363,7 @@ namespace Worlzz.UI
             }
 
             UpdateGamepadStatus();
+            UpdateTouchModeButtonLabel();
         }
 
         private void UpdateVolumeLabel(TextMeshProUGUI text, float linearVolume)
@@ -371,9 +456,9 @@ namespace Worlzz.UI
 #endif
             string deviceLine = hasGamepad
                 ? $"<color=#33FF77><b>[TAY CẦM GAMEPAD ĐÃ KẾT NỐI]:</b></color> {gpName} + Bàn phím"
-                : "<color=#00D8FF><b>[THIẾT BỊ ĐIỀU KHIỂN]:</b></color> Bàn phím máy tính (Keyboard)";
+                : "<color=#1EDBFF><b>[THIẾT BỊ ĐIỀU KHIỂN]:</b></color> Bàn phím máy tính & Chuột (Sẵn sàng)";
 
-            gamepadStatusText.text = $"{deviceLine}\n<size=11>WASD / Mũi tên: Lái • Shift: Drift tích N2O • W-W: Double Jet • E / Ctrl: Bung N2O • Space / Enter: Vũ khí • C: Camera • M: Minimap</size>";
+            gamepadStatusText.text = $"{deviceLine}";
             if (gamepadStatusIcon != null) gamepadStatusIcon.color = hasGamepad ? gamepadConnectedColor : keyboardActiveColor;
         }
         #endregion
@@ -389,6 +474,7 @@ namespace Worlzz.UI
             if (settingsPanel != null)
             {
                 settingsPanel.SetActive(true);
+                settingsPanel.transform.SetAsLastSibling();
             }
             RefreshUIFromSettings();
         }

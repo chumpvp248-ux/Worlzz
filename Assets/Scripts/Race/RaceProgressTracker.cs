@@ -181,6 +181,10 @@ namespace Worlzz.Race
         public override void OnDestroy()
         {
             base.OnDestroy();
+            if (carHealth != null)
+            {
+                carHealth.OnRespawned -= HandleCarRespawned;
+            }
             if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
             {
                 if (RaceManager.Instance != null)
@@ -234,10 +238,15 @@ namespace Worlzz.Race
             if (!isArenaMode)
             {
                 UpdateProgressScore();
+                if (RaceManager.Instance == null || RaceManager.Instance.CanDrive)
+                {
+                    EvaluateOffTrackBounds(Time.deltaTime);
+                }
             }
-            if (RaceManager.Instance == null || RaceManager.Instance.CanDrive)
+            else
             {
-                EvaluateOffTrackBounds(Time.deltaTime);
+                isOffTrackWarning = false;
+                offTrackTimer = 0f;
             }
         }
 
@@ -642,79 +651,5 @@ namespace Worlzz.Race
                 offlineRank = rank;
             }
         }
-
-        #region HUD Hiển Thị Thứ Hạng & Vòng Đua
-        [Header("Debug IMGUI Overlay")]
-        [SerializeField] private bool showDebugGUI = false;
-
-        private void OnGUI()
-        {
-            if (!showDebugGUI) return;
-
-            // Chỉ vẽ HUD trên màn hình của người sở hữu xe này
-            bool isLocal = (IsSpawned && NetworkManager != null && NetworkManager.IsListening) ? IsOwner : true;
-            if (!isLocal) return;
-
-            // Bảng thứ hạng góc trên bên trái
-            float x = 20f;
-            float y = 20f;
-            float width = 230f;
-            float height = 95f;
-
-            GUI.Box(new Rect(x, y, width, height), string.Empty);
-            GUILayout.BeginArea(new Rect(x + 10, y + 8, width - 20, height - 16));
-
-            int rank = currentRank.Value;
-            string rankSuffix = (rank == 1) ? "st" : (rank == 2) ? "nd" : (rank == 3) ? "rd" : "th";
-
-            // Đổi màu thứ hạng: Hạng 1 (Vàng), Hạng 2-3 (Xanh sáng), Hạng khác (Trắng)
-            Color rankColor = (rank == 1) ? new Color(1f, 0.85f, 0.2f) :
-                              (rank <= 3) ? new Color(0.3f, 0.9f, 1f) : Color.white;
-
-            GUI.color = rankColor;
-            GUILayout.Label($"<size=22><b>🏆 HẠNG: {rank}{rankSuffix} / 8</b></size>");
-            GUI.color = Color.white;
-
-            string lapText = isFinished.Value ? "<color=green>ĐÃ HOÀN THÀNH!</color>" : $"{currentLap.Value} / {maxLaps}";
-            GUILayout.Label($"<size=14><b>🏁 VÒNG ĐUA: {lapText}</b></size>");
-
-            GUILayout.EndArea();
-
-            // Cảnh báo ĐI NGƯỢC CHIỀU nhấp nháy giữa màn hình
-            if (isWrongWay.Value && !isFinished.Value)
-            {
-                if (Mathf.PingPong(Time.time * 4f, 1f) > 0.4f)
-                {
-                    float warnWidth = 400f;
-                    float warnHeight = 50f;
-                    float warnX = (Screen.width - warnWidth) / 2f;
-                    float warnY = 120f;
-
-                    GUI.color = Color.red;
-                    GUI.Box(new Rect(warnX, warnY, warnWidth, warnHeight), string.Empty);
-                    GUI.Label(new Rect(warnX, warnY + 10, warnWidth, 30),
-                        "<size=18><b>⚠️ CẢNH BÁO: ĐI NGƯỢC CHIỀU! QUAY LẠI! ⚠️</b></size>",
-                        new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
-                    GUI.color = Color.white;
-                }
-            }
-
-            // Banner chúc mừng về đích
-            if (isFinished.Value)
-            {
-                float winWidth = 460f;
-                float winHeight = 70f;
-                float winX = (Screen.width - winWidth) / 2f;
-                float winY = 110f;
-
-                GUI.color = new Color(0.2f, 1f, 0.3f);
-                GUI.Box(new Rect(winX, winY, winWidth, winHeight), string.Empty);
-                GUI.Label(new Rect(winX, winY + 12, winWidth, 45),
-                    $"<size=20><b>🏁 BẠN ĐÃ CÁN ĐÍCH Ở VỊ TRÍ HẠNG {rank}! 🏁</b></size>",
-                    new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter });
-                GUI.color = Color.white;
-            }
-        }
-        #endregion
     }
 }
